@@ -1,0 +1,79 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/anchor/properties_only_nodes.yml
+---
+STREAM@0..79
+  DOCUMENT@0..78
+    BLOCK_MAPPING@0..78
+      BLOCK_MAPPING_ENTRY@0..13
+        SCALAR@0..9
+          PLAIN_SCALAR@0..9 "same_line"
+        COLON@9..10 ":"
+        WHITESPACE@10..11 " "
+        NODE_PROPERTIES@11..13
+          ANCHOR@11..13 "&x"
+        NULL_SCALAR@13..13
+      NEWLINE@13..14 "\n"
+      BLOCK_MAPPING_ENTRY@14..29
+        SCALAR@14..23
+          PLAIN_SCALAR@14..23 "next_line"
+        COLON@23..24 ":"
+        NEWLINE@24..25 "\n"
+        WHITESPACE@25..27 "  "
+        NODE_PROPERTIES@27..29
+          ANCHOR@27..29 "&y"
+        NULL_SCALAR@29..29
+      NEWLINE@29..30 "\n"
+      BLOCK_MAPPING_ENTRY@30..56
+        SCALAR@30..33
+          PLAIN_SCALAR@30..33 "seq"
+        COLON@33..34 ":"
+        NEWLINE@34..35 "\n"
+        BLOCK_SEQUENCE@35..56
+          BLOCK_SEQUENCE_ENTRY@35..39
+            DASH@35..36 "-"
+            WHITESPACE@36..37 " "
+            NODE_PROPERTIES@37..39
+              ANCHOR@37..39 "&z"
+            NULL_SCALAR@39..39
+          NEWLINE@39..40 "\n"
+          BLOCK_SEQUENCE_ENTRY@40..49
+            DASH@40..41 "-"
+            NEWLINE@41..42 "\n"
+            WHITESPACE@42..44 "  "
+            NODE_PROPERTIES@44..49
+              TAG@44..49 "!!str"
+            NULL_SCALAR@49..49
+          NEWLINE@49..50 "\n"
+          BLOCK_SEQUENCE_ENTRY@50..56
+            DASH@50..51 "-"
+            WHITESPACE@51..52 " "
+            SCALAR@52..56
+              PLAIN_SCALAR@52..56 "last"
+      NEWLINE@56..57 "\n"
+      BLOCK_MAPPING_ENTRY@57..78
+        SCALAR@57..61
+          PLAIN_SCALAR@57..61 "flow"
+        COLON@61..62 ":"
+        WHITESPACE@62..63 " "
+        FLOW_SEQUENCE@63..78
+          L_BRACKET@63..64 "["
+          FLOW_SEQUENCE_ENTRY@64..66
+            NODE_PROPERTIES@64..66
+              ANCHOR@64..66 "&f"
+            NULL_SCALAR@66..66
+          COMMA@66..67 ","
+          WHITESPACE@67..68 " "
+          FLOW_SEQUENCE_ENTRY@68..74
+            NODE_PROPERTIES@68..73
+              TAG@68..73 "!!str"
+            NULL_SCALAR@73..73
+            WHITESPACE@73..74 " "
+          COMMA@74..75 ","
+          WHITESPACE@75..76 " "
+          FLOW_SEQUENCE_ENTRY@76..77
+            SCALAR@76..77
+              PLAIN_SCALAR@76..77 "b"
+          R_BRACKET@77..78 "]"
+  NEWLINE@78..79 "\n"

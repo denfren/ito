@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval_err(\"return json.to_string({a = {1, x = 2}})\")"
+---
+runtime error: json serialize error at `a`: mixed table (1 array items and 1 string keys)

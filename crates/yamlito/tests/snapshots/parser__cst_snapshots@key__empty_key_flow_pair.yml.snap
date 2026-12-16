@@ -1,0 +1,81 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/key/empty_key_flow_pair.yml
+---
+STREAM@0..49
+  DOCUMENT@0..48
+    BLOCK_SEQUENCE@0..48
+      BLOCK_SEQUENCE_ENTRY@0..17
+        DASH@0..1 "-"
+        WHITESPACE@1..2 " "
+        FLOW_SEQUENCE@2..17
+          L_BRACKET@2..3 "["
+          WHITESPACE@3..4 " "
+          FLOW_SEQUENCE_ENTRY@4..16
+            FLOW_MAPPING@4..16
+              FLOW_MAPPING_ENTRY@4..16
+                NULL_SCALAR@4..4
+                COLON@4..5 ":"
+                WHITESPACE@5..6 " "
+                SCALAR@6..15
+                  PLAIN_SCALAR@6..15 "empty key"
+                WHITESPACE@15..16 " "
+          R_BRACKET@16..17 "]"
+      NEWLINE@17..18 "\n"
+      BLOCK_SEQUENCE_ENTRY@18..36
+        DASH@18..19 "-"
+        WHITESPACE@19..20 " "
+        FLOW_SEQUENCE@20..36
+          L_BRACKET@20..21 "["
+          FLOW_SEQUENCE_ENTRY@21..24
+            FLOW_MAPPING@21..24
+              FLOW_MAPPING_ENTRY@21..24
+                NULL_SCALAR@21..21
+                COLON@21..22 ":"
+                WHITESPACE@22..23 " "
+                SCALAR@23..24
+                  PLAIN_SCALAR@23..24 "x"
+          COMMA@24..25 ","
+          WHITESPACE@25..26 " "
+          FLOW_SEQUENCE_ENTRY@26..32
+            FLOW_MAPPING@26..32
+              FLOW_MAPPING_ENTRY@26..32
+                NODE_PROPERTIES@26..28
+                  ANCHOR@26..28 "&a"
+                WHITESPACE@28..29 " "
+                NULL_SCALAR@29..29
+                COLON@29..30 ":"
+                WHITESPACE@30..31 " "
+                SCALAR@31..32
+                  PLAIN_SCALAR@31..32 "y"
+          COMMA@32..33 ","
+          WHITESPACE@33..34 " "
+          FLOW_SEQUENCE_ENTRY@34..35
+            FLOW_MAPPING@34..35
+              FLOW_MAPPING_ENTRY@34..35
+                NULL_SCALAR@34..34
+                COLON@34..35 ":"
+                NULL_SCALAR@35..35
+          R_BRACKET@35..36 "]"
+      NEWLINE@36..37 "\n"
+      BLOCK_SEQUENCE_ENTRY@37..48
+        DASH@37..38 "-"
+        WHITESPACE@38..39 " "
+        FLOW_MAPPING@39..48
+          L_BRACE@39..40 "{"
+          FLOW_MAPPING_ENTRY@40..41
+            NULL_SCALAR@40..40
+            COLON@40..41 ":"
+            NULL_SCALAR@41..41
+          COMMA@41..42 ","
+          WHITESPACE@42..43 " "
+          FLOW_MAPPING_ENTRY@43..47
+            SCALAR@43..44
+              PLAIN_SCALAR@43..44 "a"
+            COLON@44..45 ":"
+            WHITESPACE@45..46 " "
+            SCALAR@46..47
+              PLAIN_SCALAR@46..47 "1"
+          R_BRACE@47..48 "}"
+  NEWLINE@48..49 "\n"

@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/json_in_hcl.tf
+---
+1:0 Syntax expected an attribute or block
+-- value: Syntax at byte 0: expected an attribute or block

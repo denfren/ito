@@ -1,0 +1,9 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/only_comment.tf
+---
+== layer 1
+ROOT@0..16
+  BODY@0..16
+    COMMENT@0..16 "# only a comment"

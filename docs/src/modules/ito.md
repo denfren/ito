@@ -15,7 +15,7 @@ their own modules ([`fs`](fs.md) and [`proc`](proc.md) respectively).
 ## Example
 
 ```lua
-ito.version_check("0.7.0")            -- fail fast on an incompatible ito
+ito.version_check("0.9.0")            -- fail fast on an incompatible ito
 
 local settings = json.parse(fs.read("settings.json"))
 ```
@@ -73,7 +73,7 @@ or if the running version does not satisfy it. The error message names
 both the requirement and the running version.
 
 ```lua
-ito.version_check("0.7.0")   -- this ito, or a compatible 0.7.x
+ito.version_check("0.9.0")   -- this ito, or a compatible 0.9.x
 ```
 
 ## `ito.slug`

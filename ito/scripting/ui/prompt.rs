@@ -1,28 +1,5 @@
-//! `ui.prompt` — interactive terminal prompts, backed by `dialoguer`.
-//!
-//! The chapter `docs/src/modules/ui-prompt.md` is the surface description.
-//! Implementation notes:
-//!
-//! - Two layers: a **shorthand** per kind, and a **builder** exposing the
-//!   dialoguer knobs. Both fill the same `*Spec` and run through the same
-//!   `*_run` function, so they cannot drift. Specs hold the script's raw
-//!   values (1-based indices included); everything is validated at
-//!   `:interact()`, so setter call order never matters.
-//! - All prompts run on a blocking thread (`spawn_blocking`): a terminal read
-//!   has no async form and the runtime is single-threaded.
-//! - Prompts are serialised by an async mutex (a terminal has one cursor) and
-//!   run with live `ui.progress` bars paused.
-//! - **Ctrl-C** raises a Luau error: dialoguer/console `raise(SIGINT)` on it,
-//!   so SIGINT is given a no-op handler for the duration of the prompt and the
-//!   read then fails with `Interrupted`. A guard restores the previous handler
-//!   and the cursor however the prompt ends.
-//! - An abandoned prompt (its task cancelled) cannot be interrupted: the
-//!   blocking read keeps going until a key arrives.
-//! - No custom themes, live validators or history/completion: those take Rust
-//!   callbacks run on the reading thread, which a `!Send` Lua cannot serve.
-//!
-//! Host-only (`ito`); see [`crate::scripting::ui`].
-
+use crate::scripting::argcheck::strict_bool;
+use crate::scripting::args::{LuaExt, Methods};
 use crate::scripting::fmt::ansi;
 use dialoguer::theme::{ColorfulTheme, SimpleTheme, Theme};
 use dialoguer::{Confirm, Input, MultiSelect, Password, Select};
@@ -31,29 +8,12 @@ use std::cell::RefCell;
 use std::io::IsTerminal;
 use std::rc::Rc;
 
-// ---------------------------------------------------------------------------
-// Shared plumbing
-// ---------------------------------------------------------------------------
-
-/// One prompt at a time.
 static PROMPT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// A bool argument: `true`/`false` only -- no truthiness coercion.
-fn flag(v: &Value, what: &str) -> LuaResult<bool> {
-    match v {
-        Value::Boolean(b) => Ok(*b),
-        other => Err(mlua::Error::runtime(format!(
-            "ui.prompt: {what} expects a boolean, got {}",
-            other.type_name()
-        ))),
-    }
-}
-
-/// An optional bool argument: `nil` is absent, anything else must be a boolean.
 fn opt_flag(v: Option<Value>, what: &str) -> LuaResult<Option<bool>> {
     match v {
         None | Some(Value::Nil) => Ok(None),
-        Some(v) => flag(&v, what).map(Some),
+        Some(v) => strict_bool("ui.prompt", what, &v).map(Some),
     }
 }
 
@@ -77,7 +37,6 @@ impl ThemeChoice {
         }
     }
 
-    /// `auto` tracks `fmt.colors()`, detected against stderr.
     fn build(self) -> Box<dyn Theme> {
         let colorful = match self {
             ThemeChoice::Auto => ansi::enabled_stderr(),
@@ -92,22 +51,22 @@ impl ThemeChoice {
     }
 }
 
-/// Prompts draw on stderr; without a terminal there is nobody to ask.
 fn attended() -> bool {
-    // Tests never prompt.
     !cfg!(test) && std::io::stderr().is_terminal()
 }
 
 extern "C" fn ignore_sigint(_: libc::c_int) {}
 
-/// While alive: SIGINT is a no-op (so Ctrl-C surfaces as an `Interrupted` read
-/// error instead of killing the process). Dropping restores the previous
-/// handler and shows the cursor dialoguer may have left hidden.
 struct TermGuard(libc::sighandler_t);
 
 impl TermGuard {
     fn new() -> Self {
-        Self(unsafe { libc::signal(libc::SIGINT, ignore_sigint as *const () as libc::sighandler_t) })
+        Self(unsafe {
+            libc::signal(
+                libc::SIGINT,
+                ignore_sigint as *const () as libc::sighandler_t,
+            )
+        })
     }
 }
 
@@ -118,9 +77,6 @@ impl Drop for TermGuard {
     }
 }
 
-/// Run a dialoguer interaction. `f(opt)` returns `Some` on an answer and
-/// `None` for Escape (only when `opt`). `fallback` is what a non-terminal
-/// session answers (from `:or_default()`), else it is an error.
 async fn run_prompt<T, F>(name: &'static str, fallback: Option<T>, f: F) -> LuaResult<Option<T>>
 where
     T: Send + 'static,
@@ -146,7 +102,6 @@ where
     .map_err(|e| mlua::Error::runtime(format!("ui.prompt.{name}: {e}")))
 }
 
-/// 1-based index argument to 0-based; `None` stays `None`.
 fn to_zero_based(arg_name: &str, one_based: Option<i64>, len: usize) -> LuaResult<Option<usize>> {
     let Some(i) = one_based else { return Ok(None) };
     if i < 1 || i as usize > len {
@@ -167,11 +122,10 @@ fn require_items(name: &'static str, items: &[String]) -> LuaResult<()> {
     }
 }
 
-/// Builder methods every kind shares: `report`, `theme`.
 macro_rules! common_setters {
     ($m:ident) => {
         $m.add_method("report", |_, this, v: Value| {
-            this.0.borrow_mut().report = flag(&v, "report")?;
+            this.0.borrow_mut().report = strict_bool("ui.prompt", "report", &v)?;
             Ok(this.clone())
         });
         $m.add_method("theme", |_, this, name: String| {
@@ -181,19 +135,14 @@ macro_rules! common_setters {
     };
 }
 
-/// A boolean setter for field `$f`, exposed as `$name`.
 macro_rules! flag_setter {
     ($m:ident, $name:literal, $f:ident) => {
         $m.add_method($name, |_, this, v: Value| {
-            this.0.borrow_mut().$f = flag(&v, $name)?;
+            this.0.borrow_mut().$f = strict_bool("ui.prompt", $name, &v)?;
             Ok(this.clone())
         });
     };
 }
-
-// ---------------------------------------------------------------------------
-// Confirm
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct ConfirmSpec {
@@ -232,7 +181,11 @@ async fn confirm_run(s: ConfirmSpec, opt: bool) -> LuaResult<Option<bool>> {
         if let Some(d) = s.default {
             p = p.default(d);
         }
-        if opt { p.interact_opt() } else { p.interact().map(Some) }
+        if opt {
+            p.interact_opt()
+        } else {
+            p.interact().map(Some)
+        }
     })
     .await
 }
@@ -242,12 +195,13 @@ struct ConfirmBuilder(Rc<RefCell<ConfirmSpec>>);
 
 impl UserData for ConfirmBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "confirm");
         methods.add_method("prompt", |_, this, v: String| {
             this.0.borrow_mut().prompt = v;
             Ok(this.clone())
         });
         methods.add_method("default", |_, this, v: Value| {
-            this.0.borrow_mut().default = Some(flag(&v, "default")?);
+            this.0.borrow_mut().default = Some(strict_bool("ui.prompt", "default", &v)?);
             Ok(this.clone())
         });
         flag_setter!(methods, "show_default", show_default);
@@ -264,10 +218,6 @@ impl UserData for ConfirmBuilder {
         });
     }
 }
-
-// ---------------------------------------------------------------------------
-// Input
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct InputSpec {
@@ -327,6 +277,7 @@ struct InputBuilder(Rc<RefCell<InputSpec>>);
 
 impl UserData for InputBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "input");
         methods.add_method("prompt", |_, this, v: String| {
             this.0.borrow_mut().prompt = v;
             Ok(this.clone())
@@ -353,10 +304,6 @@ impl UserData for InputBuilder {
         });
     }
 }
-
-// ---------------------------------------------------------------------------
-// Password
-// ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct PasswordSpec {
@@ -400,6 +347,7 @@ struct PasswordBuilder(Rc<RefCell<PasswordSpec>>);
 
 impl UserData for PasswordBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "password");
         methods.add_method("prompt", |_, this, v: String| {
             this.0.borrow_mut().prompt = v;
             Ok(this.clone())
@@ -420,15 +368,11 @@ impl UserData for PasswordBuilder {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Select
-// ---------------------------------------------------------------------------
-
 #[derive(Clone)]
 struct SelectSpec {
     prompt: Option<String>,
     items: Vec<String>,
-    /// 1-based, validated at run time.
+
     default: Option<i64>,
     max_length: Option<usize>,
     clear: bool,
@@ -452,7 +396,6 @@ impl Default for SelectSpec {
     }
 }
 
-/// The chosen 1-based index and its item, or `None` on Escape.
 async fn select_run(s: SelectSpec, opt: bool) -> LuaResult<Option<(i64, String)>> {
     require_items("select", &s.items)?;
     let default = to_zero_based("default", s.default, s.items.len())?;
@@ -471,7 +414,11 @@ async fn select_run(s: SelectSpec, opt: bool) -> LuaResult<Option<(i64, String)>
         if let Some(m) = s.max_length {
             p = p.max_length(m);
         }
-        if opt { p.interact_opt() } else { p.interact().map(Some) }
+        if opt {
+            p.interact_opt()
+        } else {
+            p.interact().map(Some)
+        }
     })
     .await?;
     Ok(index.map(|i| (i as i64 + 1, items[i].clone())))
@@ -482,6 +429,7 @@ struct SelectBuilder(Rc<RefCell<SelectSpec>>);
 
 impl UserData for SelectBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "select");
         methods.add_method("prompt", |_, this, v: String| {
             this.0.borrow_mut().prompt = Some(v);
             Ok(this.clone())
@@ -518,15 +466,11 @@ impl UserData for SelectBuilder {
     }
 }
 
-// ---------------------------------------------------------------------------
-// MultiSelect
-// ---------------------------------------------------------------------------
-
 #[derive(Clone)]
 struct MultiSelectSpec {
     prompt: Option<String>,
     items: Vec<String>,
-    /// Pre-checked, 1-based, validated at run time.
+
     checked: Vec<i64>,
     all: bool,
     max_length: Option<usize>,
@@ -570,7 +514,11 @@ async fn multi_select_run(s: MultiSelectSpec, opt: bool) -> LuaResult<Option<Vec
         if let Some(m) = s.max_length {
             p = p.max_length(m);
         }
-        if opt { p.interact_opt() } else { p.interact().map(Some) }
+        if opt {
+            p.interact_opt()
+        } else {
+            p.interact().map(Some)
+        }
     })
     .await?;
     Ok(picked.map(|v| v.into_iter().map(|i| i as i64 + 1).collect()))
@@ -581,6 +529,7 @@ struct MultiSelectBuilder(Rc<RefCell<MultiSelectSpec>>);
 
 impl UserData for MultiSelectBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "multi_select");
         methods.add_method("prompt", |_, this, v: String| {
             this.0.borrow_mut().prompt = Some(v);
             Ok(this.clone())
@@ -628,54 +577,58 @@ impl UserData for MultiSelectBuilder {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Module
-// ---------------------------------------------------------------------------
-
-/// Build the `ui.prompt` table: shorthands plus builders.
 pub fn module(lua: &Lua) -> LuaResult<Table> {
     let module = lua.create_table()?;
 
-    // Shorthands fill the same specs as the builders, with the auto theme.
     module.set(
         "confirm",
-        lua.create_async_function(async |_, (msg, default): (String, Option<Value>)| {
-            let default = opt_flag(default, "default")?;
-            let spec = ConfirmSpec {
-                prompt: msg,
-                default,
-                ..Default::default()
-            };
-            Ok(confirm_run(spec, false).await?.unwrap_or_default())
-        })?,
+        lua.async_function(
+            "ui.prompt.confirm",
+            async |_, (msg, default): (String, Option<Value>)| {
+                let default = opt_flag(default, "default")?;
+                let spec = ConfirmSpec {
+                    prompt: msg,
+                    default,
+                    ..Default::default()
+                };
+                Ok(confirm_run(spec, false).await?.unwrap_or_default())
+            },
+        )?,
     )?;
     module.set(
         "input",
-        lua.create_async_function(async |_, (msg, default): (String, Option<String>)| {
-            input_run(InputSpec {
-                prompt: msg,
-                default,
-                ..Default::default()
-            })
-            .await
-        })?,
+        lua.async_function(
+            "ui.prompt.input",
+            async |_, (msg, default): (String, Option<String>)| {
+                input_run(InputSpec {
+                    prompt: msg,
+                    default,
+                    ..Default::default()
+                })
+                .await
+            },
+        )?,
     )?;
     module.set(
         "password",
-        lua.create_async_function(async |_, (msg, confirm): (String, Option<Value>)| {
-            let confirm = opt_flag(confirm, "confirm")?.unwrap_or(false);
-            password_run(PasswordSpec {
-                prompt: msg,
-                confirmation: confirm
-                    .then(|| ("Confirm".to_string(), "passwords didn't match".to_string())),
-                ..Default::default()
-            })
-            .await
-        })?,
+        lua.async_function(
+            "ui.prompt.password",
+            async |_, (msg, confirm): (String, Option<Value>)| {
+                let confirm = opt_flag(confirm, "confirm")?.unwrap_or(false);
+                password_run(PasswordSpec {
+                    prompt: msg,
+                    confirmation: confirm
+                        .then(|| ("Confirm".to_string(), "passwords didn't match".to_string())),
+                    ..Default::default()
+                })
+                .await
+            },
+        )?,
     )?;
     module.set(
         "select",
-        lua.create_async_function(
+        lua.async_function(
+            "ui.prompt.select",
             async |_, (msg, items, default): (String, Vec<String>, Option<i64>)| {
                 let spec = SelectSpec {
                     prompt: Some(msg),
@@ -690,7 +643,8 @@ pub fn module(lua: &Lua) -> LuaResult<Table> {
     )?;
     module.set(
         "multi_select",
-        lua.create_async_function(
+        lua.async_function(
+            "ui.prompt.multi_select",
             async |_, (msg, items, defaults): (String, Vec<String>, Option<Vec<i64>>)| {
                 let spec = MultiSelectSpec {
                     prompt: Some(msg),
@@ -705,17 +659,21 @@ pub fn module(lua: &Lua) -> LuaResult<Table> {
 
     module.set(
         "confirm_builder",
-        lua.create_function(|_, ()| {
-            Ok(ConfirmBuilder(Rc::new(RefCell::new(ConfirmSpec::default()))))
+        lua.function("ui.prompt.confirm_builder", |_, ()| {
+            Ok(ConfirmBuilder(Rc::new(
+                RefCell::new(ConfirmSpec::default()),
+            )))
         })?,
     )?;
     module.set(
         "input_builder",
-        lua.create_function(|_, ()| Ok(InputBuilder(Rc::new(RefCell::new(InputSpec::default())))))?,
+        lua.function("ui.prompt.input_builder", |_, ()| {
+            Ok(InputBuilder(Rc::new(RefCell::new(InputSpec::default()))))
+        })?,
     )?;
     module.set(
         "password_builder",
-        lua.create_function(|_, ()| {
+        lua.function("ui.prompt.password_builder", |_, ()| {
             Ok(PasswordBuilder(Rc::new(RefCell::new(
                 PasswordSpec::default(),
             ))))
@@ -723,13 +681,13 @@ pub fn module(lua: &Lua) -> LuaResult<Table> {
     )?;
     module.set(
         "select_builder",
-        lua.create_function(|_, ()| {
+        lua.function("ui.prompt.select_builder", |_, ()| {
             Ok(SelectBuilder(Rc::new(RefCell::new(SelectSpec::default()))))
         })?,
     )?;
     module.set(
         "multi_select_builder",
-        lua.create_function(|_, ()| {
+        lua.function("ui.prompt.multi_select_builder", |_, ()| {
             Ok(MultiSelectBuilder(Rc::new(RefCell::new(
                 MultiSelectSpec::default(),
             ))))
@@ -743,8 +701,6 @@ pub fn module(lua: &Lua) -> LuaResult<Table> {
 mod tests {
     use super::*;
 
-    /// Validation happens before the terminal is touched, and tests are never
-    /// "attended", so everything here runs without a TTY.
     fn eval(script: &str) -> LuaResult<()> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -778,7 +734,10 @@ mod tests {
     #[test]
     fn multi_select_validation() {
         fails(r#"prompt.multi_select("x", {})"#, "items must not be empty");
-        fails(r#"prompt.multi_select("x", {"a", "b"}, {1, 5})"#, "out of range");
+        fails(
+            r#"prompt.multi_select("x", {"a", "b"}, {1, 5})"#,
+            "out of range",
+        );
     }
 
     #[test]
@@ -788,7 +747,6 @@ mod tests {
 
     #[test]
     fn index_validation_is_deferred_to_interact_so_order_is_free() {
-        // default before items is fine; the bound is checked when it runs.
         fails(
             r#"prompt.select_builder():default(2):items({"a"}):interact()"#,
             "out of range",
@@ -797,13 +755,22 @@ mod tests {
             r#"prompt.multi_select_builder():checked(3):items({"a"}):interact()"#,
             "out of range",
         );
-        fails(r#"prompt.select_builder():interact()"#, "items must not be empty");
+        fails(
+            r#"prompt.select_builder():interact()"#,
+            "items must not be empty",
+        );
     }
 
     #[test]
     fn bools_are_not_coerced() {
-        fails(r#"prompt.confirm_builder():report("false")"#, "expects a boolean");
-        fails(r#"prompt.confirm_builder():default(1)"#, "expects a boolean");
+        fails(
+            r#"prompt.confirm_builder():report("false")"#,
+            "expects a boolean",
+        );
+        fails(
+            r#"prompt.confirm_builder():default(1)"#,
+            "expects a boolean",
+        );
         fails(r#"prompt.confirm("x", "yes")"#, "expects a boolean");
         fails(r#"prompt.password("x", 1)"#, "expects a boolean");
         fails(r#"prompt.select_builder():clear(nil)"#, "expects a boolean");
@@ -812,7 +779,10 @@ mod tests {
     #[test]
     fn no_terminal_is_a_clear_error_unless_or_default() {
         fails(r#"prompt.confirm("go?")"#, "not a terminal");
-        fails(r#"prompt.input_builder():prompt("n"):or_default(true):interact()"#, "not a terminal");
+        fails(
+            r#"prompt.input_builder():prompt("n"):or_default(true):interact()"#,
+            "not a terminal",
+        );
         eval(
             r#"
             assert(prompt.confirm_builder():default(true):or_default(true):interact() == true)

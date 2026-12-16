@@ -1,0 +1,406 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/heredocs.tf
+---
+=== insert_member (end)
+plain = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+added = "v"
+
+=== insert_member (front)
+added = [1, 2]
+plain = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+
+=== insert_item (block)
+plain = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+added_block "l" {
+  k = 1
+}
+
+=== set (first)
+plain = { x = 1 }
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+
+=== remove (first)
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+
+=== rename (first)
+renamed = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+
+=== leading comment (first)
+# a note
+plain = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+
+=== trailing comment (first)
+refused: cannot set a trailing comment: a heredoc ends its line, so nothing can follow it there
+=== move (first to end)
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+plain = <<EOT
+line one
+  line two
+EOT
+
+=== remove (middle)
+plain = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+
+=== remove, keeping comments (middle)
+plain = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+
+=== move (middle to front)
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+plain = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+
+=== leading comment (middle)
+plain = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+# a note
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+
+=== clear leading comment (middle)
+plain = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 1
+
+=== remove (last)
+plain = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+=== insert after last, then set last
+plain = <<EOT
+line one
+  line two
+EOT
+
+indented = <<-EOT
+    stripped
+      keeps relative
+    EOT
+
+templated = <<EOT
+hello ${name}
+%{ if enabled }on%{ else }off%{ endif }
+%{ for item in items ~}
+- ${item}
+%{ endfor ~}
+escaped $${not} and %%{not}
+EOT
+
+block {
+  inner = <<-EOT
+    nested ${var.x}
+  EOT
+}
+
+after = 0
+added = 1

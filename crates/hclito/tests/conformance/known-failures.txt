@@ -1,0 +1,22 @@
+# Known conformance gaps. See the header of tests/conformance.rs.
+#   <check> <fixture-id> -- <reason>
+# The test fails if a listed entry starts passing (delete it) or if an
+# unlisted one fails (fix it or add it here with a reason).
+# Checks: roundtrip valid invalid value diff (diff: no label anywhere and
+# no reference verdict; compared with hcl-rs) ref_false_accept ref_false_reject. `ratchet` lines are counts.
+
+
+# Mutation differential.
+# `reference-verdicts.txt` (HashiCorp's own Go parser, `just reference`) is
+# the authority: it also settles every fixture the sources leave unlabeled,
+# and our own fixtures (`tests/hcl`, `tests/hcl-errors`, ids `own/...`).
+#  - `ref_false_accept` / `ref_false_reject <mutant id> -- reason`: hclito
+#    against that parser, one line per disagreeing mutant (none today; a new
+#    one fails the test and a fixed one has to be deleted, so one cannot hide
+#    behind the other as it could in a count).
+#  - mutant_*: hclito against hcl-rs, kept as a second opinion. hcl-rs is not
+#    authoritative: false_reject is hcl-rs being lenient (e.g. a raw line
+#    break in a quoted string), false_accept is what hcl-rs rejects that Go
+#    accepts or that hclito also accepts. Counts, not individual cases.
+ratchet mutant_false_accept 48 -- hclito accepts what hcl-rs rejects
+ratchet mutant_false_reject 256 -- hclito rejects what hcl-rs accepts

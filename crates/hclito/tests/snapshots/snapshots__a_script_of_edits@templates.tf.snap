@@ -1,0 +1,200 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/templates.tf
+---
+=== insert_member (end)
+simple   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+added    = "v"
+
+=== insert_member (front)
+added    = [1, 2]
+simple   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+
+=== insert_item (block)
+simple   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+added_block "l" {
+  k = 1
+}
+
+=== set (first)
+simple   = { x = 1 }
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+
+=== remove (first)
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+
+=== rename (first)
+renamed   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+
+=== leading comment (first)
+# a note
+simple   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+
+=== trailing comment (first)
+simple   = "plain" # a note
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+
+=== move (first to end)
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+simple   = "plain"
+
+=== remove (middle)
+simple   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+
+=== remove, keeping comments (middle)
+simple   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+
+=== move (middle to front)
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+simple   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+
+=== leading comment (middle)
+simple   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+# a note
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+
+=== clear leading comment (middle)
+simple   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = "ünïcödé ✓ 日本語"
+
+=== remove (last)
+simple   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+
+=== insert after last, then set last
+simple   = "plain"
+escapes  = "tab\there \"quoted\" back\\slash\nnewline \u00e9 \U0001F600"
+interp   = "hello ${name}!"
+nested   = "outer ${inner("x ${deep}")} end"
+strip    = "a ${~ b ~} c"
+if_else  = "%{ if x }yes%{ else }no%{ endif }"
+loop     = "%{ for k, v in m }${k}=${v},%{ endfor }"
+dollars  = "cost: $${5} and %%{x} and $5 and 100%"
+empty    = ""
+unicode  = 0
+added    = 1

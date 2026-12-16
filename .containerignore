@@ -1,0 +1,2 @@
+# The image only needs the Containerfile; sources are mounted at run time.
+*

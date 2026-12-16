@@ -1,51 +1,30 @@
-//! `print` and the one sink every script write to stdout/stderr goes through.
-//!
-//! `print` is vanilla: `tostring` on each argument (so `__tostring` is
-//! honoured and a plain table renders as `table: 0x…`), joined with tabs, a
-//! newline appended, written to stdout. It is never rerouted to the log.
-//!
-//! [`emit`] is the single sink, shared with the `io` handles. It pauses live
-//! `ui.progress` bars, flushes every write (so output interleaves correctly
-//! with log lines and bars, unlike vanilla's buffering), and turns a closed
-//! pipe (`| head`) into a quiet exit `141` (128 + SIGPIPE): the run was cut
-//! short, and whoever reads the exit code should be able to tell.
-
+use crate::scripting::args::LuaExt;
 #[cfg(not(test))]
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use mlua::{Lua, Value};
 
-/// Exit status of a run whose output pipe went away: 128 + SIGPIPE, as a shell
-/// reports a process killed by it.
 pub const SIGPIPE_EXIT: i32 = 141;
 
-/// Set once a write hit a broken pipe, so the run still ends with
-/// [`SIGPIPE_EXIT`] when the script `pcall`ed the error away.
 static PIPE_BROKEN: AtomicBool = AtomicBool::new(false);
 
 pub fn pipe_broken() -> bool {
     PIPE_BROKEN.load(Ordering::Relaxed)
 }
 
-/// Clear the flag; `Engine::build` calls this so two runs in one process do
-/// not inherit each other's state.
 pub fn reset() {
     PIPE_BROKEN.store(false, Ordering::Relaxed);
 }
 
-/// Which standard stream a write targets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Out {
     Stdout,
     Stderr,
 }
 
-/// Write `bytes` to `stream` with the bars paused, flushed. A broken pipe
-/// unwinds the run quietly with exit [`SIGPIPE_EXIT`] (the `cli` exit sentinel,
-/// so tasks still drain and `ied` skips its flush); any other error is raised.
 pub(crate) fn emit(stream: Out, bytes: &[u8]) -> mlua::Result<()> {
-    let r = super::ui::progress::suspended(|| write(stream, bytes));
+    let r = super::ui::progress::suspended(is_terminal(stream), || write(stream, bytes));
     match r {
         Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
             PIPE_BROKEN.store(true, Ordering::Relaxed);
@@ -55,12 +34,14 @@ pub(crate) fn emit(stream: Out, bytes: &[u8]) -> mlua::Result<()> {
     }
 }
 
-/// Write `bytes` to one of the process streams, bypassing the test harness's
-/// capture (which only covers Rust's own `print!` macros).
-///
-/// In tests the bytes go to a thread-local sink instead, so a unit test never
-/// scatters output across the harness's progress lines. [`capture`] turns that
-/// sink into an assertion; without it the bytes are discarded.
+fn is_terminal(stream: Out) -> bool {
+    use std::io::IsTerminal;
+    match stream {
+        Out::Stdout => std::io::stdout().is_terminal(),
+        Out::Stderr => std::io::stderr().is_terminal(),
+    }
+}
+
 pub(crate) fn write(stream: Out, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(test)]
     {
@@ -83,14 +64,12 @@ pub(crate) fn write(stream: Out, bytes: &[u8]) -> std::io::Result<()> {
     }
 }
 
-/// A run's stdout and stderr, as captured by [`capture`].
 #[cfg(test)]
 pub(crate) struct Captured {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
 }
 
-/// Run `f` with process-stream writes collected instead of emitted.
 #[cfg(test)]
 pub(crate) fn capture<R>(f: impl FnOnce() -> R) -> (R, Captured) {
     test_sink::start();
@@ -110,7 +89,6 @@ mod test_sink {
         static SINK: RefCell<Option<Captured>> = const { RefCell::new(None) };
     }
 
-    /// A guard clearing the sink even when the captured closure panics.
     pub(super) struct Active;
 
     impl Drop for Active {
@@ -130,11 +108,10 @@ mod test_sink {
     }
 
     pub(super) fn finish() -> Captured {
-        SINK.with(|s| s.borrow_mut().take())
-            .unwrap_or(Captured {
-                stdout: Vec::new(),
-                stderr: Vec::new(),
-            })
+        SINK.with(|s| s.borrow_mut().take()).unwrap_or(Captured {
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        })
     }
 
     pub(super) fn write(stream: Out, bytes: &[u8]) {
@@ -149,22 +126,14 @@ mod test_sink {
     }
 }
 
-/// `tostring(v)` as the script sees it, as bytes (a string need not be UTF-8).
 pub(crate) fn tostring_bytes(tostring: &mlua::Function, v: Value) -> mlua::Result<Vec<u8>> {
-    let s: mlua::LuaString =tostring.call(v)?;
+    let s: mlua::LuaString = tostring.call(v)?;
     Ok(s.as_bytes().to_vec())
 }
 
-/// Install the vanilla `print` global.
-///
-/// Captures the `tostring` that exists now, so a script reassigning the global
-/// cannot change what `print` renders.
-///
-/// With `enabled` false (`ied -q`, `-d`, `-l`) the arguments are not even
-/// rendered: `print` is a silent no-op.
 pub fn register(lua: &Lua, enabled: bool) -> mlua::Result<()> {
     let tostring: mlua::Function = lua.globals().get("tostring")?;
-    let print = lua.create_function(move |_, args: mlua::Variadic<Value>| {
+    let print = lua.function("print", move |_, args: mlua::Variadic<Value>| {
         if !enabled {
             return Ok(());
         }
@@ -206,7 +175,7 @@ mod tests {
     fn disabled_print_is_a_silent_no_op() {
         let lua = Lua::new();
         register(&lua, false).unwrap();
-        // Not even rendered: a failing `__tostring` is never called.
+
         lua.load("print(setmetatable({}, {__tostring = function() error('boom') end}))")
             .exec()
             .unwrap();

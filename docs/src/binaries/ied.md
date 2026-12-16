@@ -45,7 +45,7 @@ globals are not stubbed or policy-checked — they do not exist, so
 | randomness | `math.random`/`randomseed`, `ansible.vault.encrypt` (fresh salt per call) |
 | environment | `os.getenv`, `fs.cwd`, `fs.script`, `fs.require_root`/`require_dir`, `proc.pid`, `ito.slug` |
 | files outside the work directory | `fs` is rooted at the work directory: `..` and symlink escapes are errors, and `hash.*_file` does not exist |
-| other processes and machines | `proc`, `ssh`, `aws`, `task` |
+| other processes and machines | `proc`, `ssh`, `aws`, `task`, `chan` |
 | the terminal | `io`, `ui`, `fmt.is_tty`; colour auto-detection resolves to off (`fmt.colors(true)` opts in) |
 | effects with no preview | `fs.append`/`mkdir`/`remove_all`/`rename`/`copy`/`chmod`/`symlink`/`temp_*`/`write_new`, `fs.finder():grep()` |
 
@@ -117,8 +117,9 @@ wants.
 | [`fs`](../modules/fs.md) | read, write and remove files under the working directory |
 | [`path`](../modules/path.md) | join, split and inspect paths as strings — no disk access |
 | [`time`](../modules/time.md) | convert between timestamp strings, Unix seconds and duration deltas |
-| [`json`](../modules/json.md) | parse and emit JSON |
-| [`toml`](../modules/toml.md) | parse and emit TOML |
+| [`json`](../modules/json.md) | parse and emit JSON, including format-preserving edits |
+| [`toml`](../modules/toml.md) | parse and emit TOML, including format-preserving edits |
+| [`dotenv`](../modules/dotenv.md) | parse and emit dotenv files, including format-preserving edits |
 | [`yaml`](../modules/yaml.md) | parse and emit YAML, including format-preserving edits |
 | [`hcl`](../modules/hcl.md) | parse and emit HCL, including format-preserving edits |
 | [`j2`](../modules/j2.md) | render Jinja2 templates |
@@ -133,7 +134,7 @@ wants.
 | [`log`](../modules/log.md) | logging to stderr, the only route to it |
 | [`cli`](../modules/cli.md) | declare the script's own options and arguments, with a generated `--help` |
 
-The modules `proc`, `ssh`, `aws`, `task`, `io` and `ui` are absent. Print
+The modules `proc`, `ssh`, `aws`, `task`, `chan`, `io` and `ui` are absent. Print
 any topic with `--doc <topic>`, e.g. `ied --doc fs`.
 
 ## Gotchas
@@ -152,7 +153,7 @@ it already contains is not a change: it does not appear in `--diff` or
 
 **Prefer the format-preserving editors for config you care about.**
 `yaml.parse` + `yaml.to_string` is a lossy round-trip — comments and
-layout are rebuilt, not preserved. Use `yaml.edit` / `hcl.edit` to make
+layout are rebuilt, not preserved. Use `yaml.edit` / `hcl.edit` (or `json.edit` / `toml.edit`) to make
 surgical changes that leave the rest of the file byte-identical.
 
 **A script error is one line.** It is logged as `ERROR <message>` -- what

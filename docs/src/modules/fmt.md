@@ -342,7 +342,9 @@ a row is looked up by and the default header text.
   handle, so calls chain; a bad value (an unknown column, a malformed
   alignment) raises at that call. `:to_string()` is the terminal
   (`tostring(t)` is `t:to_string()`).
-- Constants live on `fmt.table`: alignments `LEFT` `CENTER` `RIGHT`; presets
+- Constants live on `fmt.table`, each holding a plain string: alignments
+  `LEFT` (`"left"`, the default) `CENTER` (`"center"`) `RIGHT` (`"right"`);
+  presets (the string is the constant's own name)
   `ASCII_FULL` `ASCII_FULL_CONDENSED` `ASCII_NO_BORDERS` `ASCII_BORDERS_ONLY`
   `ASCII_BORDERS_ONLY_CONDENSED` `ASCII_HORIZONTAL_ONLY` `ASCII_MARKDOWN`
   `UTF8_FULL` (default) `UTF8_FULL_CONDENSED` `UTF8_NO_BORDERS`
@@ -401,8 +403,9 @@ t:align_header("age", fmt.table.RIGHT)
 
 ## `t:column_width` / `t:padding`
 
-`t:column_width(col, n)` fixes a column's content width (`n >= 1`);
-`t:padding(col, left, right)` sets its padding in characters. Both return
+`t:column_width(col, n)` fixes a column's content width (an integer
+`1..65535`; default: natural width); `t:padding(col, left, right)` sets its
+padding in characters (integers `0..65535`; default `1` each side). Both return
 `t`.
 
 ## `t:preset` / `t:modifier`

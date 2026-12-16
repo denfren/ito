@@ -1,47 +1,4 @@
-//! `fmt.table`: render a list of rows as an aligned text table.
-//!
-//! A pure formatter over [`comfy_table`] -- no filesystem, no ambient state,
-//! so it registers the same way in all three binaries and its output does not
-//! depend on the terminal: without a width the table has its natural width
-//! (no wrapping), with one the columns are arranged to fit it. Named
-//! `fmt.table` rather than `table`, which is Luau's own built-in library.
-//!
-//! ```luau
-//! local t = fmt.table.new({"name", "age"})
-//! t:headers({"Name", "Age"})
-//! t:rows({
-//!     {name = "Ada", age = 36},
-//!     {name = "Grace", age = 85},
-//! })
-//! t:align("age", fmt.table.RIGHT)
-//! print(t:to_string())
-//! ```
-//!
-//! `fmt.table.new(columns)` takes the column *keys*: the names a row's data is
-//! looked up by, and the default header text until [`:headers()`][headers] or
-//! [`:header()`][header] says otherwise. A row is either keyed by those names
-//! (`{name = "Ada", age = 36}`) or plain positional values (`{"Ada", 36}`),
-//! matched against the declared column order -- both forms are accepted on
-//! the same table. A row is **validated**: an unknown key, a positional value
-//! beyond the last column, or an empty row raises.
-//!
-//! `t:headers(nil)` omits the header row entirely; `t:headers()` with no
-//! arguments raises rather than doing so by accident.
-//!
-//! A cell (or header) is a string, number, boolean or `nil` (empty); anything
-//! else raises. A pre-colored string from `("x"):red()` passes through verbatim.
-//! Width measurement is ANSI-aware and is the same Unicode width `fmt.width`
-//! reports (`unicode-width`).
-//!
-//! Presets are the string constants of `fmt.table` (`fmt.table.UTF8_FULL`, …,
-//! one list, [`PRESETS`]), passed to [`:preset()`][Builder::preset]; the two
-//! modifiers `ROUND_CORNERS` and `SOLID_INNER_BORDERS` go to `:modifier()`.
-//! Alignment is `fmt.table.LEFT`, `CENTER`, `RIGHT`.
-//!
-//! `:to_string([width])` (also `tostring(t)`) is the terminal. There is no
-//! `:print`: use `print(t:to_string())`, which goes through the binary's own
-//! stdout handling.
-
+use crate::scripting::args::{LuaExt, Methods};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -53,7 +10,6 @@ use mlua::{Lua, MetaMethod, Table, UserData, UserDataMethods, Value};
 
 type Result<T> = mlua::Result<T>;
 
-/// The one preset list: the constant's name and its style.
 const PRESETS: [(&str, TableStyle); 13] = {
     use comfy_table::presets::*;
     [
@@ -75,12 +31,9 @@ const PRESETS: [(&str, TableStyle); 13] = {
 
 const MODIFIERS: [&str; 2] = ["ROUND_CORNERS", "SOLID_INNER_BORDERS"];
 
-/// One row's cells, resolved from either a column-keyed or positional Luau
-/// table at the time the row is added, so later column/header edits don't
-/// retroactively reshuffle it.
 struct Row {
     cells: Vec<String>,
-    /// Per-cell alignment overrides set via `:align_cell(row, col, ...)`.
+
     alignment: Vec<Option<CellAlignment>>,
 }
 
@@ -129,9 +82,6 @@ impl State {
         }
     }
 
-    /// Resolve a row's data (keyed by column name, or positional) into one
-    /// cell string per declared column, rejecting anything that matches no
-    /// column.
     fn resolve_row(&self, data: &Table) -> Result<Vec<String>> {
         let n = self.columns.len();
         let mut seen = 0;
@@ -188,8 +138,6 @@ impl State {
     }
 }
 
-/// A cell/header value as text: strings, numbers and booleans verbatim (numbers
-/// as `tostring` renders them), `nil` empty; anything else raises.
 fn text_of(ctx: &str, v: &Value) -> Result<String> {
     match v {
         Value::Nil => Ok(String::new()),
@@ -213,9 +161,6 @@ fn width_arg(w: Option<f64>) -> Result<Option<u16>> {
     }
 }
 
-/// The `fmt.table.new(...)` handle. `Rc<RefCell<State>>` so chained methods
-/// share one builder, the way `fs.finder()` shares its state across
-/// `:name()`, `:ext()`, ....
 #[derive(Clone)]
 pub struct Builder(Rc<RefCell<State>>);
 
@@ -231,8 +176,7 @@ impl Builder {
             style = style.with_solid_inner_borders();
         }
         table.load_style(style);
-        // No width: the natural one, so the output does not depend on the
-        // terminal this happens to run in.
+
         match width {
             Some(w) => {
                 table.set_content_arrangement(ContentArrangement::Dynamic);
@@ -262,7 +206,7 @@ impl Builder {
             });
             table.add_row(cells);
         }
-        // Columns exist only once cells do, so column settings go last.
+
         for i in 0..state.columns.len() {
             if let Some(column) = table.column_mut(i) {
                 if let Some(a) = state.column_alignment[i] {
@@ -283,7 +227,8 @@ impl Builder {
 
 impl UserData for Builder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        // t:preset(name) -> t
+        let methods = &mut Methods::new(methods, "t");
+
         methods.add_method("preset", |_, t, name: String| {
             let (_, style) = PRESETS
                 .iter()
@@ -293,7 +238,6 @@ impl UserData for Builder {
             Ok(t.clone())
         });
 
-        // t:modifier(name) -> t
         methods.add_method("modifier", |_, t, name: String| {
             let mut state = t.0.borrow_mut();
             match name.as_str() {
@@ -304,9 +248,6 @@ impl UserData for Builder {
             Ok(t.clone())
         });
 
-        // t:headers(names) -> t
-        // t:headers(nil) -> t (omit the header row)
-        // t:headers(a, b, ...) -> t (same, as varargs)
         methods.add_method("headers", |_, t, args: mlua::Variadic<Value>| {
             let names = match args.first() {
                 None => {
@@ -318,20 +259,18 @@ impl UserData for Builder {
                 _ => Some(text_list("fmt.table:headers", &args)?),
             };
             let mut state = t.0.borrow_mut();
-            if let Some(names) = &names {
-                if names.len() != state.columns.len() {
+            if let Some(names) = &names
+                && names.len() != state.columns.len() {
                     return Err(err(format!(
                         "fmt.table:headers: expected {} names, got {}",
                         state.columns.len(),
                         names.len()
                     )));
                 }
-            }
             state.headers = names;
             Ok(t.clone())
         });
 
-        // t:header(col, pretty_name) -> t
         methods.add_method("header", |_, t, (col, name): (Value, Value)| {
             let name = text_of("fmt.table:header", &name)?;
             let mut state = t.0.borrow_mut();
@@ -339,14 +278,14 @@ impl UserData for Builder {
             match &mut state.headers {
                 Some(headers) => headers[i] = name,
                 None => {
-                    return Err(err("fmt.table:header: headers were omitted via headers(nil)"));
+                    return Err(err(
+                        "fmt.table:header: headers were omitted via headers(nil)",
+                    ));
                 }
             }
             Ok(t.clone())
         });
 
-        // t:row(data) -> t
-        // t:row(a, b, ...) -> t (positional, as varargs)
         methods.add_method("row", |lua, t, args: mlua::Variadic<Value>| {
             let data = match args.as_slice() {
                 [Value::Table(data)] => data.clone(),
@@ -356,7 +295,6 @@ impl UserData for Builder {
             Ok(t.clone())
         });
 
-        // t:rows(data) -> t
         methods.add_method("rows", |_, t, data: Value| {
             let Value::Table(list) = data else {
                 return Err(err(format!(
@@ -384,7 +322,6 @@ impl UserData for Builder {
             Ok(t.clone())
         });
 
-        // t:align(col, alignment) -> t
         methods.add_method("align", |_, t, (col, a): (Value, Value)| {
             let a = alignment_of(&a)?;
             let mut state = t.0.borrow_mut();
@@ -393,7 +330,6 @@ impl UserData for Builder {
             Ok(t.clone())
         });
 
-        // t:align_header(col, alignment) -> t
         methods.add_method("align_header", |_, t, (col, a): (Value, Value)| {
             let a = alignment_of(&a)?;
             let mut state = t.0.borrow_mut();
@@ -402,7 +338,6 @@ impl UserData for Builder {
             Ok(t.clone())
         });
 
-        // t:align_cell(row, col, alignment) -> t
         methods.add_method("align_cell", |_, t, (row, col, a): (i64, Value, Value)| {
             let a = alignment_of(&a)?;
             let mut state = t.0.borrow_mut();
@@ -420,7 +355,6 @@ impl UserData for Builder {
             Ok(t.clone())
         });
 
-        // t:column_width(col, n) -> t (fixed content width)
         methods.add_method("column_width", |_, t, (col, n): (Value, i64)| {
             let w = width_arg(Some(n as f64))?;
             let mut state = t.0.borrow_mut();
@@ -429,7 +363,6 @@ impl UserData for Builder {
             Ok(t.clone())
         });
 
-        // t:padding(col, left, right) -> t
         methods.add_method("padding", |_, t, (col, l, r): (Value, u16, u16)| {
             let mut state = t.0.borrow_mut();
             let i = state.column_index(&col)?;
@@ -437,16 +370,16 @@ impl UserData for Builder {
             Ok(t.clone())
         });
 
-        // t:to_string([width]) -> string
         methods.add_method("to_string", |_, t, width: Option<f64>| {
             Ok(t.build(width_arg(width)?).to_string())
         });
 
-        methods.add_meta_method(MetaMethod::ToString, |_, t, ()| Ok(t.build(None).to_string()));
+        methods.add_meta_method(MetaMethod::ToString, |_, t, ()| {
+            Ok(t.build(None).to_string())
+        });
     }
 }
 
-/// A list of cell texts given either as one table or as varargs.
 fn text_list(ctx: &str, args: &[Value]) -> Result<Vec<String>> {
     let items: Vec<Value> = match args {
         [Value::Table(t)] => t.sequence_values::<Value>().collect::<Result<_>>()?,
@@ -478,7 +411,6 @@ fn alignment_of(v: &Value) -> Result<CellAlignment> {
     }
 }
 
-/// Register `fmt.table` (constants and `new`) on the `fmt` table.
 pub fn register(lua: &Lua, fmt: &Table) -> Result<()> {
     let module = lua.create_table()?;
 
@@ -492,11 +424,9 @@ pub fn register(lua: &Lua, fmt: &Table) -> Result<()> {
     module.set("CENTER", "center")?;
     module.set("RIGHT", "right")?;
 
-    // fmt.table.new(columns) -> Builder
-    // fmt.table.new(a, b, ...) -> Builder (same, as varargs)
     module.set(
         "new",
-        lua.create_function(|_, args: mlua::Variadic<Value>| {
+        lua.function("fmt.table.new", |_, args: mlua::Variadic<Value>| {
             let columns = text_list("fmt.table.new", &args)?;
             if columns.is_empty() {
                 return Err(err("fmt.table.new: at least one column is required"));
@@ -634,6 +564,9 @@ mod tests {
             &lua,
             r#"return fmt.table.new("a"):preset(fmt.table.NOTHING):headers(nil):row("x"):to_string()"#,
         );
-        assert_eq!(out, " x ", "NOTHING has no borders but keeps the 1-char padding");
+        assert_eq!(
+            out, " x ",
+            "NOTHING has no borders but keeps the 1-char padding"
+        );
     }
 }

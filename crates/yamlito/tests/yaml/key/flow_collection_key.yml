@@ -1,0 +1,9 @@
+[flow]: block
+{ first: Sammy, last: Sosa }:
+# Statistics:
+  hr:  # Home runs
+     65
+&k [a, b] : anchored
+nested:
+  {x: 1}: y
+  plain: z

@@ -1,0 +1,17 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/no_trailing_newline.tf
+---
+Object(
+    [
+        (
+            "a",
+            Number(
+                Number(
+                    "1",
+                ),
+            ),
+        ),
+    ],
+)

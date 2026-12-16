@@ -1,0 +1,11 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit(DOC, \"nil\",\nr#\"c:insert_raw({}, \"ratio\", \"1.50\"):set_raw({\"ports\", 1}, \"81\")\"#)"
+---
+{
+  // the service
+  "name": "web",
+  "ports": [81, 443],
+  "tls": {"on": true},
+  "ratio": 1.50
+}

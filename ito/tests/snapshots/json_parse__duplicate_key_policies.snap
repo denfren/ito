@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval(r#\"\n        local t = '{\"a\":1,\"b\":0,\"a\":2}'\n        local first = json.parse(t, {duplicate_keys = \"first\"}).a\n        local last = json.parse(t, {duplicate_keys = \"last\"}).a\n        return first .. \" \" .. last\n        \"#)"
+---
+1 2

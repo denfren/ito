@@ -1,0 +1,6 @@
+---
+source: ito/tests/json_edit.rs
+assertion_line: 158
+expression: "edit_err(DOC, \"nil\", r#\"c:insert({\"name\"}, \"k\", 1)\"#)"
+---
+runtime error: json.edit: name: expected an object, found a scalar

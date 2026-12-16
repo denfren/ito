@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/unclosed_directive.tf
+---
+1:5 Syntax `%{if}` is never closed: expected `%{endif}`
+-- value: Template at byte 5: text contains a template sequence (`${…}`/`%{…}`), which is not a literal; write `$${`/`%%{` for the text itself

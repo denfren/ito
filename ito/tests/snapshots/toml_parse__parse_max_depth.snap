@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"return toml.parse(\"a = [[[1]]]\", {max_depth = 2})\"#)"
+---
+ERR: runtime error: toml.parse: nested deeper than 2 levels at line 1, column 7

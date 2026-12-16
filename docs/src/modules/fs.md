@@ -229,7 +229,8 @@ syntax including brace expansion.
   holding `* ? [ ] { }`), so absolute and `../` patterns work
   (`fs.glob("/etc/*.conf")`, `fs.glob("../*.txt")`). Metacharacters in the
   work directory's own name are literal; in a pattern, escape
-  them with `[[]` style classes. In `ied`, a leading `/` raises.
+  them with `[[]` style classes. Matching is case-sensitive. In `ied`, a
+  leading `/` raises.
 
 **Returns:** sorted array of matching regular files. A relative pattern gives work-directory-relative
 results (`../b.txt` for a `../` pattern), absolute pattern gives absolute
@@ -289,7 +290,8 @@ Match the entry's basename, at any depth. Never matches a path.
 **Signature:** `finder:name(...glob: string) -> Finder`
 
 **Parameters:** one or more glob patterns; alternatives within one call OR,
-separate calls AND.
+separate calls AND. Matching is case-sensitive (`"*.RS"` does not match
+`main.rs`).
 
 **Returns:** the same finder (chainable).
 
@@ -307,7 +309,7 @@ span depths.
 **Signature:** `finder:path(...glob: string) -> Finder`
 
 **Parameters:** one or more glob patterns, OR within a call, AND across
-calls.
+calls. Matching is case-sensitive.
 
 **Returns:** the same finder.
 
@@ -323,7 +325,8 @@ Match by extension, with or without the leading dot.
 
 **Signature:** `finder:ext(...ext: string) -> Finder`
 
-**Parameters:** one or more extensions. `""` is a real alternative meaning
+**Parameters:** one or more extensions, matched case-sensitively (`"rs"`
+does not match `MAIN.RS`). `""` is a real alternative meaning
 "no extension" (judged by `Path::extension`, matching `path.extension`) —
 `Makefile`/`README` match, `odd.` (empty-but-present extension) does not.
 There is no glob spelling for "no extension," which is why `""` exists as
@@ -749,7 +752,8 @@ fs.is_symlink(p) and not fs.exists(p)   -- a dangling link
 
 **Returns:** `nil` if nothing exists there. Otherwise `kind` (`"file"`,
 `"dir"` or `"other"`), `size` in bytes, `mtime` in whole seconds since the
-Unix epoch, and `mode` (the permission bits, Unix only).
+Unix epoch, and `mode` (the permission bits, masked to `0o7777` so 0–4095,
+setuid/setgid/sticky included; Unix only).
 
 **Errors:** raises on an I/O error other than "absent"; in `ied` also raises
 on an escape.

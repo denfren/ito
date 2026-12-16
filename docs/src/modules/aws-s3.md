@@ -483,6 +483,15 @@ valid UTF-8 or does not parse as that format **raises**
 equivalent by hand. A `:parse()` is ignored when a target is given (targets
 receive raw bytes).
 
+`:parse("json")` converts like [`json.parse`](json.md#jsonparse) without
+options (big numbers and `null` included), so a number out of range raises.
+
+`:parse("yaml")` converts like [`yaml.parse`](yaml.md#yamlparse) without
+options, so a key that occurs twice, a sequence or mapping used as a key,
+a number out of range and a tag outside the YAML 1.2 Core schema (`!Ref`)
+raise. To pass an option, take the body as a
+string and call `yaml.parse` on it.
+
 On a missing key, `ok = false` and the second value is `nil` — no
 target is written to in that case, so a not-found never creates a file
 or writes `null` into one.

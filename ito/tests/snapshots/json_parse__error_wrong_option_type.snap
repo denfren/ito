@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval_err(\"return json.to_string({}, {pretty = 'yes'})\")"
+---
+runtime error: json.to_string: bad option `pretty` (expected `pretty`: boolean, `indent`: integer >= 0, `newline`: "lf" | "crlf", `trailing_newline`: boolean, `documents`: boolean)

@@ -21,10 +21,11 @@ plain global tables before your script runs. Call their functions with
 | [`fs`](modules/fs.md) | Read, write, list, remove files |
 | [`path`](modules/path.md) | Path manipulation |
 | [`re`](modules/re.md) | Regular expressions (the `regex` crate's syntax, not Lua patterns) |
-| [`json`](modules/json.md) | JSON parse / emit |
-| [`toml`](modules/toml.md) | TOML parse / emit |
-| [`yaml`](modules/yaml.md) | YAML parse / emit |
-| [`hcl`](modules/hcl.md) | HCL parse / emit |
+| [`json`](modules/json.md) | JSON parse / emit / lossless edit |
+| [`toml`](modules/toml.md) | TOML parse / emit / lossless edit |
+| [`dotenv`](modules/dotenv.md) | dotenv parse / emit / lossless edit |
+| [`yaml`](modules/yaml.md) | YAML parse / emit / lossless edit |
+| [`hcl`](modules/hcl.md) | HCL parse / emit / lossless edit / builder |
 | [`j2`](modules/j2.md) | Jinja2 template rendering |
 | [`ito`](modules/ito.md) | Version guard, `ito.slug`, and `os.getenv` |
 

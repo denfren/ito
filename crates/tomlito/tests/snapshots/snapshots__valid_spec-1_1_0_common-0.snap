@@ -1,0 +1,27 @@
+---
+source: tests/snapshots.rs
+expression: "format!(\"{:#?}\", tree.root())"
+---
+DOCUMENT@0..122
+  COMMENT@0..29 "# This is a full-line ..."
+  NEWLINE@29..30 "\n"
+  ENTRY@30..43
+    KEY@30..33
+      BARE_KEY@30..33 "key"
+    WHITESPACE@33..34 " "
+    EQ@34..35 "="
+    WHITESPACE@35..36 " "
+    SCALAR@36..43
+      BASIC_STRING@36..43 "\"value\""
+  WHITESPACE@43..45 "  "
+  COMMENT@45..85 "# This is a comment a ..."
+  NEWLINE@85..86 "\n"
+  ENTRY@86..121
+    KEY@86..93
+      BARE_KEY@86..93 "another"
+    WHITESPACE@93..94 " "
+    EQ@94..95 "="
+    WHITESPACE@95..96 " "
+    SCALAR@96..121
+      BASIC_STRING@96..121 "\"# This is not a comm ..."
+  NEWLINE@121..122 "\n"

@@ -1,0 +1,6 @@
+---
+source: ito/tests/toml_edit.rs
+assertion_line: 158
+expression: "run(r#\"c:set({\"l\"}, {1, 2}) c:remove({\"l\", 3})\"#)"
+---
+ERR: runtime error: toml.edit: index 3 is out of range for the 2 items at l

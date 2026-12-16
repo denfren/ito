@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval_err(\"return json.parse('1', {nope = true})\")"
+---
+runtime error: json.parse: bad option `nope` (expected `max_depth`: integer >= 1, `duplicate_keys`: "error" | "keep" | "first" | "last", `trailing_commas`: boolean, `documents`: boolean, `big_numbers`: "error" | "string")

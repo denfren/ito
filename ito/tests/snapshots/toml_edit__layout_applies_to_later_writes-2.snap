@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"c:layout({bogus = 1})\"#)"
+---
+ERR: runtime error: toml.edit: layout: bad option `bogus` (expected `indent`: integer >= 0, `newline`: "lf" | "crlf", `blank_lines`: boolean)

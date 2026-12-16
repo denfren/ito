@@ -1,0 +1,2 @@
+# tomlito vs `toml` crate disagreements (accept/reject or decoded value).
+# Regenerate: TOMLITO_BLESS=1 cargo test --test oracle

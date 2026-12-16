@@ -1,0 +1,8 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/unclosed_interpolation.tf
+---
+1:4 Syntax unterminated string
+1:5 Syntax unclosed template sequence: expected `}`
+-- value: Syntax at byte 4: unterminated string

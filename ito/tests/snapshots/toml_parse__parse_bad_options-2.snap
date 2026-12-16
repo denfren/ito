@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"return toml.parse(\"\", {max_depth = \"x\"})\"#)"
+---
+ERR: runtime error: toml.parse: bad option `max_depth` (expected `max_depth`: integer >= 1, `duplicate_keys`: "error" | "last", `big_numbers`: "error" | "string")

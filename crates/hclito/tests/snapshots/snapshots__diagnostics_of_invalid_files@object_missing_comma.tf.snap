@@ -1,0 +1,8 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/object_missing_comma.tf
+---
+1:11 Syntax expected `,`, a line break or `}` after the object value
+1:13 Syntax expected an expression
+-- value: Syntax at byte 11: expected `,`, a line break or `}` after the object value

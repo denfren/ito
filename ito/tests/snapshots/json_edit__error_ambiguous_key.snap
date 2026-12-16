@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit_err(\"{\\\"a\\\":1,\\\"a\\\":2}\", \"nil\", r#\"c:set({\"a\"}, 3)\"#)"
+---
+runtime error: json.edit: key "a" occurs more than once at the root (entry 1 on line 1 and entry 2 on line 1); address one by its position (1 or 2 in its place in the path)

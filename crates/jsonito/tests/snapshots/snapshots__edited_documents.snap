@@ -1,0 +1,10 @@
+---
+source: tests/snapshots.rs
+expression: t.emit()
+---
+{
+  // first
+  "a": 1,
+  "c": {"x": null},
+  "list": [1, 2, 3]
+}

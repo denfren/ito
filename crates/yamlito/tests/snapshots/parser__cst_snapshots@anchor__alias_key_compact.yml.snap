@@ -1,0 +1,85 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/anchor/alias_key_compact.yml
+---
+STREAM@0..60
+  DOCUMENT@0..59
+    BLOCK_SEQUENCE@0..59
+      BLOCK_SEQUENCE_ENTRY@0..6
+        DASH@0..1 "-"
+        WHITESPACE@1..2 " "
+        NODE_PROPERTIES@2..4
+          ANCHOR@2..4 "&x"
+        WHITESPACE@4..5 " "
+        SCALAR@5..6
+          PLAIN_SCALAR@5..6 "k"
+      NEWLINE@6..7 "\n"
+      BLOCK_SEQUENCE_ENTRY@7..26
+        DASH@7..8 "-"
+        WHITESPACE@8..9 " "
+        BLOCK_MAPPING@9..26
+          BLOCK_MAPPING_ENTRY@9..15
+            ALIAS_NODE@9..11
+              ALIAS@9..11 "*x"
+            WHITESPACE@11..12 " "
+            COLON@12..13 ":"
+            WHITESPACE@13..14 " "
+            SCALAR@14..15
+              PLAIN_SCALAR@14..15 "v"
+          NEWLINE@15..16 "\n"
+          BLOCK_MAPPING_ENTRY@16..26
+            WHITESPACE@16..18 "  "
+            SCALAR@18..23
+              PLAIN_SCALAR@18..23 "other"
+            COLON@23..24 ":"
+            WHITESPACE@24..25 " "
+            SCALAR@25..26
+              PLAIN_SCALAR@25..26 "1"
+      NEWLINE@26..27 "\n"
+      BLOCK_SEQUENCE_ENTRY@27..42
+        DASH@27..28 "-"
+        WHITESPACE@28..29 " "
+        FLOW_SEQUENCE@29..42
+          L_BRACKET@29..30 "["
+          FLOW_SEQUENCE_ENTRY@30..36
+            FLOW_MAPPING@30..36
+              FLOW_MAPPING_ENTRY@30..36
+                ALIAS_NODE@30..32
+                  ALIAS@30..32 "*x"
+                WHITESPACE@32..33 " "
+                COLON@33..34 ":"
+                WHITESPACE@34..35 " "
+                SCALAR@35..36
+                  PLAIN_SCALAR@35..36 "1"
+          COMMA@36..37 ","
+          WHITESPACE@37..38 " "
+          FLOW_SEQUENCE_ENTRY@38..41
+            ALIAS_NODE@38..40
+              ALIAS@38..40 "*x"
+            WHITESPACE@40..41 " "
+          R_BRACKET@41..42 "]"
+      NEWLINE@42..43 "\n"
+      BLOCK_SEQUENCE_ENTRY@43..59
+        DASH@43..44 "-"
+        WHITESPACE@44..45 " "
+        BLOCK_MAPPING@45..59
+          BLOCK_MAPPING_ENTRY@45..59
+            QUESTION@45..46 "?"
+            WHITESPACE@46..47 " "
+            SCALAR@47..48
+              PLAIN_SCALAR@47..48 "e"
+            NEWLINE@48..49 "\n"
+            WHITESPACE@49..51 "  "
+            COLON@51..52 ":"
+            WHITESPACE@52..53 " "
+            BLOCK_MAPPING@53..59
+              BLOCK_MAPPING_ENTRY@53..59
+                ALIAS_NODE@53..55
+                  ALIAS@53..55 "*x"
+                WHITESPACE@55..56 " "
+                COLON@56..57 ":"
+                WHITESPACE@57..58 " "
+                SCALAR@58..59
+                  PLAIN_SCALAR@58..59 "f"
+  NEWLINE@59..60 "\n"

@@ -1,0 +1,9 @@
+same_line: &x
+next_line:
+  &y
+seq:
+- &z
+-
+  !!str
+- last
+flow: [&f, !!str , b]

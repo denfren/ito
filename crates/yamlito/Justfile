@@ -1,0 +1,6 @@
+import '../common.just'
+
+crate := "yamlito"
+
+bless:
+    YAMLITO_BLESS=1 cargo test -p {{crate}} --test conformance

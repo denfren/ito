@@ -1,0 +1,9 @@
+---
+source: tests/snapshots.rs
+expression: "dump(&parse(\"[]\").unwrap())"
+---
+STREAM@0..2
+  DOCUMENT@0..2
+    ARRAY@0..2
+      L_BRACKET@0..1 "["
+      R_BRACKET@1..2 "]"

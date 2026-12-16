@@ -1,8 +1,3 @@
-//! Integration tests for ito's custom `require` resolver
-//! (`scripting::require`): confinement to the entry script's directory,
-//! candidate ordering, `init` fallback, and the ambiguity / not-found
-//! error messages.
-
 use assert_cmd::Command;
 use predicates::prelude::*;
 use std::fs;
@@ -13,8 +8,6 @@ fn ito() -> Command {
     Command::cargo_bin("ito").unwrap()
 }
 
-/// Run `ito <abs script>` with the working dir (`fs`/`-C` root) set to
-/// `cwd`.
 fn run(cwd: &Path, script: &Path) -> Command {
     let mut cmd = ito();
     cmd.args(["-C", cwd.to_str().unwrap(), script.to_str().unwrap()]);
@@ -36,7 +29,7 @@ fn relative_require_resolves_next_to_the_requiring_script() {
         r#"return { hello = function() return "sub" end }"#,
     )
     .unwrap();
-    // The nested script requires the module next to *itself*, not the root.
+
     fs::write(root.join("sub/s.lua"), "print(require('./lib').hello())").unwrap();
 
     run(root, &root.join("sub/s.lua"))
@@ -56,7 +49,7 @@ fn nested_require_resolves_relative_to_the_inner_module() {
     )
     .unwrap();
     fs::create_dir(root.join("sub")).unwrap();
-    // sub/a requires ./b — must find sub/b, never the root b.
+
     fs::write(
         root.join("sub/a.lua"),
         "return { val = require('./b').val }",
@@ -160,9 +153,6 @@ fn require_cannot_escape_the_script_root() {
     )
     .unwrap();
 
-    // Refused at the root boundary. Luau reports the failure to climb in its
-    // own words, so the guarantee under test is that the module never loads,
-    // not the exact phrasing.
     run(&root, &root.join("escape.lua"))
         .assert()
         .failure()
@@ -172,8 +162,6 @@ fn require_cannot_escape_the_script_root() {
 
 #[test]
 fn require_root_is_independent_of_the_fs_root() {
-    // Script lives in `proj`; the fs / -C root is a *different* directory.
-    // require must read from `proj`, while fs writes go to the -C root.
     let proj = TempDir::new().unwrap();
     fs::write(proj.path().join("lib.lua"), r#"return { v = "from-proj" }"#).unwrap();
     fs::write(
@@ -188,7 +176,6 @@ fn require_root_is_independent_of_the_fs_root() {
         .success()
         .stdout(predicate::str::contains("from-proj"));
 
-    // fs.write landed in the -C root, not next to the script.
     assert!(fsroot.path().join("out.txt").is_file());
     assert!(!proj.path().join("out.txt").exists());
 }
@@ -197,7 +184,7 @@ fn require_root_is_independent_of_the_fs_root() {
 fn module_is_evaluated_once_and_cached() {
     let dir = TempDir::new().unwrap();
     let root = dir.path();
-    // The module prints on load; requiring twice must print only once.
+
     fs::write(root.join("m.lua"), "print('loading m')\nreturn {}").unwrap();
     fs::write(root.join("main.lua"), "require('./m')\nrequire('./m')").unwrap();
 
@@ -238,7 +225,7 @@ fn alias_may_name_a_module_file_directly() {
         r#"return { id = function() return "direct" end }"#,
     )
     .unwrap();
-    // The alias target is a file, so `@direct` needs no trailing path.
+
     fs::write(
         root.join(".luaurc"),
         r#"{"aliases":{"direct":"./lib/mod"}}"#,
@@ -264,7 +251,7 @@ fn alias_resolves_from_a_nested_module_too() {
     .unwrap();
     fs::write(root.join(".luaurc"), r#"{"aliases":{"lib":"./lib"}}"#).unwrap();
     fs::create_dir(root.join("sub")).unwrap();
-    // The alias is defined at the root but used one level down.
+
     fs::write(
         root.join("sub/a.lua"),
         "return { v = require('@lib/mod').id() }",
@@ -290,7 +277,7 @@ fn alias_cannot_escape_the_script_root() {
     .unwrap();
     let root = dir.path().join("proj");
     fs::create_dir(&root).unwrap();
-    // An alias is still bounded by the root: config is not authorization.
+
     fs::write(
         root.join(".luaurc"),
         r#"{"aliases":{"out":"../outside/secret"}}"#,
@@ -317,8 +304,7 @@ fn undefined_alias_is_an_error() {
 #[test]
 fn luaurc_above_the_root_is_not_consulted() {
     let dir = TempDir::new().unwrap();
-    // A config outside the confinement root must not define aliases for a
-    // script inside it, or an untrusted parent directory could redirect imports.
+
     fs::write(
         dir.path().join(".luaurc"),
         r#"{"aliases":{"up":"./elsewhere"}}"#,
@@ -337,8 +323,7 @@ fn luaurc_above_the_root_is_not_consulted() {
 fn self_alias_addresses_the_requiring_modules_own_directory() {
     let dir = TempDir::new().unwrap();
     let root = dir.path();
-    // `pkg/init.lua` stands in for `pkg`, so `./foo` means the *sibling* of
-    // pkg while `@self/foo` means the foo inside it.
+
     fs::write(
         root.join("foo.lua"),
         r#"return { id = function() return "outer" end }"#,
@@ -377,10 +362,7 @@ fn self_alias_is_only_meaningful_for_an_init_module() {
         r#"return { id = function() return "helper" end }"#,
     )
     .unwrap();
-    // `@self` names the module's own path, which for a plain module is the
-    // file rather than a directory — so `@self/helper` looks below `a` and
-    // finds nothing. The alias exists for `init` modules, where that path is
-    // the directory the module stands in for.
+
     fs::write(
         root.join("sub/a.lua"),
         "return { v = require('@self/helper').id() }",
@@ -397,9 +379,6 @@ fn self_alias_is_only_meaningful_for_an_init_module() {
 
 #[test]
 fn a_symlinked_script_imports_next_to_the_real_file() {
-    // The `~/.local/bin/<name>` install: the launcher is a symlink and the
-    // modules sit beside the file it points at. Anchoring the require root on
-    // the link would confine imports to the bin directory instead.
     let dir = TempDir::new().unwrap();
     let root = dir.path();
     let real = root.join("project");
@@ -422,7 +401,6 @@ fn a_symlinked_script_imports_next_to_the_real_file() {
 
 #[test]
 fn the_roots_sibling_file_is_not_loadable() {
-    // `<root>.lua` beside the root directory is outside the tree.
     let outer = TempDir::new().unwrap();
     let root = outer.path().join("proj");
     fs::create_dir(&root).unwrap();
@@ -471,7 +449,11 @@ fn require_dir_and_script_anchors_on_fs() {
     let dir = TempDir::new().unwrap();
     let root = dir.path().canonicalize().unwrap();
     fs::create_dir(root.join("pkg")).unwrap();
-    fs::write(root.join("pkg/init.luau"), "return { dir = fs.require_dir() }").unwrap();
+    fs::write(
+        root.join("pkg/init.luau"),
+        "return { dir = fs.require_dir() }",
+    )
+    .unwrap();
     fs::write(
         root.join("s.luau"),
         "print('dir=' .. require('./pkg').dir)\nprint('script=' .. fs.script())\nprint('root=' .. fs.require_root())",
@@ -481,8 +463,14 @@ fn require_dir_and_script_anchors_on_fs() {
     run(&root, &root.join("s.luau"))
         .assert()
         .success()
-        .stdout(predicate::str::contains(format!("dir={}", root.join("pkg").display())))
-        .stdout(predicate::str::contains(format!("script={}", root.join("s.luau").display())))
+        .stdout(predicate::str::contains(format!(
+            "dir={}",
+            root.join("pkg").display()
+        )))
+        .stdout(predicate::str::contains(format!(
+            "script={}",
+            root.join("s.luau").display()
+        )))
         .stdout(predicate::str::contains(format!("root={}", root.display())));
 }
 

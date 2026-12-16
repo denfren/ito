@@ -1,0 +1,10 @@
+---
+source: tests/snapshots.rs
+expression: text
+input_file: tests/hcl/crlf_mixed.tf
+---
+a = 1
+b = {
+  c = [1, 2]
+}
+d = "line\r\n"

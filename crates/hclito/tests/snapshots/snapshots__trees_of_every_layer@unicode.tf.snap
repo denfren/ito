@@ -1,0 +1,75 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/unicode.tf
+---
+== layer 1
+ROOT@0..63
+  BODY@0..63
+    ATTRIBUTE@0..12
+      IDENT@0..5 "ünï"
+      WHITESPACE@5..6 " "
+      EQ@6..7 "="
+      WHITESPACE@7..8 " "
+      RAW@8..12 "\"ç\""
+    NEWLINE@12..13 "\n"
+    ATTRIBUTE@13..40
+      IDENT@13..22 "日本語"
+      WHITESPACE@22..23 " "
+      EQ@23..24 "="
+      WHITESPACE@24..25 " "
+      RAW@25..40 "[\"✓\", \"😀\"]"
+    NEWLINE@40..41 "\n"
+    ATTRIBUTE@41..62
+      IDENT@41..50 "combining"
+      WHITESPACE@50..51 " "
+      EQ@51..52 "="
+      WHITESPACE@52..53 " "
+      RAW@53..62 "\"e\\u0301\""
+    NEWLINE@62..63 "\n"
+
+== ünï (layer 2)
+ROOT@0..4
+  STRING_EXPR@0..4
+    STRING@0..4 "\"ç\""
+
+-- ünï (layer 3)
+ROOT@0..4
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..3 "ç"
+  QUOTE@3..4 "\""
+
+== 日本語 (layer 2)
+ROOT@0..15
+  TUPLE_EXPR@0..15
+    L_BRACKET@0..1 "["
+    STRING_EXPR@1..6
+      STRING@1..6 "\"✓\""
+    COMMA@6..7 ","
+    WHITESPACE@7..8 " "
+    STRING_EXPR@8..14
+      STRING@8..14 "\"😀\""
+    R_BRACKET@14..15 "]"
+
+-- 日本語 (layer 3)
+ROOT@0..5
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..4 "✓"
+  QUOTE@4..5 "\""
+
+-- 日本語 (layer 3)
+ROOT@0..6
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..5 "😀"
+  QUOTE@5..6 "\""
+
+== combining (layer 2)
+ROOT@0..9
+  STRING_EXPR@0..9
+    STRING@0..9 "\"e\\u0301\""
+
+-- combining (layer 3)
+ROOT@0..9
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..8 "e\\u0301"
+  QUOTE@8..9 "\""

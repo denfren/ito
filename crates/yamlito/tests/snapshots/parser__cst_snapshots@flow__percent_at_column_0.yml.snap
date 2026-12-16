@@ -1,0 +1,43 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/flow/percent_at_column_0.yml
+---
+STREAM@0..41
+  DOCUMENT@0..6
+    FLOW_SEQUENCE@0..6
+      L_BRACKET@0..1 "["
+      FLOW_SEQUENCE_ENTRY@1..5
+        SCALAR@1..5
+          PLAIN_SCALAR@1..5 "x\n%y"
+      R_BRACKET@5..6 "]"
+  NEWLINE@6..7 "\n"
+  DOCUMENT@7..29
+    DIRECTIVES_END@7..10 "---"
+    NEWLINE@10..11 "\n"
+    FLOW_MAPPING@11..29
+      L_BRACE@11..12 "{"
+      FLOW_MAPPING_ENTRY@12..19
+        SCALAR@12..13
+          PLAIN_SCALAR@12..13 "k"
+        COLON@13..14 ":"
+        NEWLINE@14..15 "\n"
+        SCALAR@15..19
+          SINGLE_QUOTED_SCALAR@15..19 "'%v'"
+      COMMA@19..20 ","
+      NEWLINE@20..21 "\n"
+      FLOW_MAPPING_ENTRY@21..28
+        SCALAR@21..25
+          SINGLE_QUOTED_SCALAR@21..25 "'%w'"
+        COLON@25..26 ":"
+        WHITESPACE@26..27 " "
+        SCALAR@27..28
+          PLAIN_SCALAR@27..28 "1"
+      R_BRACE@28..29 "}"
+  NEWLINE@29..30 "\n"
+  DOCUMENT@30..40
+    DIRECTIVES_END@30..33 "---"
+    NEWLINE@33..34 "\n"
+    SCALAR@34..40
+      DOUBLE_QUOTED_SCALAR@34..40 "\"q\n%r\""
+  NEWLINE@40..41 "\n"

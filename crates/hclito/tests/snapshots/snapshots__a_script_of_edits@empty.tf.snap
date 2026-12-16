@@ -1,0 +1,15 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/empty.tf
+---
+=== insert_member (end)
+added = "v"
+
+=== insert_member (front)
+added = [1, 2]
+
+=== insert_item (block)
+added_block "l" {
+  k = 1
+}

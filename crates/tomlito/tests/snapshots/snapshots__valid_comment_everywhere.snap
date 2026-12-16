@@ -1,0 +1,164 @@
+---
+source: tests/snapshots.rs
+expression: "format!(\"{:#?}\", tree.root())"
+---
+DOCUMENT@0..651
+  COMMENT@0..14 "# Top comment."
+  NEWLINE@14..15 "\n"
+  WHITESPACE@15..17 "  "
+  COMMENT@17..31 "# Top comment."
+  NEWLINE@31..32 "\n"
+  COMMENT@32..46 "# Top comment."
+  NEWLINE@46..47 "\n"
+  NEWLINE@47..48 "\n"
+  COMMENT@48..79 "# [no-extraneous-grou ..."
+  NEWLINE@79..80 "\n"
+  NEWLINE@80..81 "\n"
+  TABLE@81..583
+    HEADER@81..88
+      L_BRACKET@81..82 "["
+      KEY@82..87
+        BARE_KEY@82..87 "group"
+      R_BRACKET@87..88 "]"
+    WHITESPACE@88..89 " "
+    COMMENT@89..98 "# Comment"
+    NEWLINE@98..99 "\n"
+    ENTRY@99..110
+      KEY@99..105
+        BARE_KEY@99..105 "answer"
+      WHITESPACE@105..106 " "
+      EQ@106..107 "="
+      WHITESPACE@107..108 " "
+      SCALAR@108..110
+        INTEGER@108..110 "42"
+    WHITESPACE@110..111 " "
+    COMMENT@111..120 "# Comment"
+    NEWLINE@120..121 "\n"
+    COMMENT@121..154 "# no-extraneous-keys- ..."
+    NEWLINE@154..155 "\n"
+    COMMENT@155..175 "# Inbetween comment."
+    NEWLINE@175..176 "\n"
+    ENTRY@176..438
+      KEY@176..180
+        BARE_KEY@176..180 "more"
+      WHITESPACE@180..181 " "
+      EQ@181..182 "="
+      WHITESPACE@182..183 " "
+      ARRAY@183..438
+        L_BRACKET@183..184 "["
+        WHITESPACE@184..185 " "
+        COMMENT@185..194 "# Comment"
+        NEWLINE@194..195 "\n"
+        WHITESPACE@195..197 "  "
+        COMMENT@197..230 "# What about multiple ..."
+        NEWLINE@230..231 "\n"
+        WHITESPACE@231..233 "  "
+        COMMENT@233..253 "# Can you handle it?"
+        NEWLINE@253..254 "\n"
+        WHITESPACE@254..256 "  "
+        COMMENT@256..257 "#"
+        NEWLINE@257..258 "\n"
+        WHITESPACE@258..268 "          "
+        COMMENT@268..275 "# Evil."
+        NEWLINE@275..276 "\n"
+        COMMENT@276..283 "# Evil."
+        NEWLINE@283..284 "\n"
+        WHITESPACE@284..286 "  "
+        SCALAR@286..288
+          INTEGER@286..288 "42"
+        COMMA@288..289 ","
+        WHITESPACE@289..290 " "
+        SCALAR@290..292
+          INTEGER@290..292 "42"
+        COMMA@292..293 ","
+        WHITESPACE@293..294 " "
+        COMMENT@294..327 "# Comments within arr ..."
+        NEWLINE@327..328 "\n"
+        WHITESPACE@328..330 "  "
+        COMMENT@330..363 "# What about multiple ..."
+        NEWLINE@363..364 "\n"
+        WHITESPACE@364..366 "  "
+        COMMENT@366..386 "# Can you handle it?"
+        NEWLINE@386..387 "\n"
+        WHITESPACE@387..389 "  "
+        COMMENT@389..390 "#"
+        NEWLINE@390..391 "\n"
+        WHITESPACE@391..401 "          "
+        COMMENT@401..408 "# Evil."
+        NEWLINE@408..409 "\n"
+        COMMENT@409..416 "# Evil."
+        NEWLINE@416..417 "\n"
+        COMMENT@417..436 "# ] Did I fool you?"
+        NEWLINE@436..437 "\n"
+        R_BRACKET@437..438 "]"
+    WHITESPACE@438..439 " "
+    COMMENT@439..455 "# Hopefully not."
+    NEWLINE@455..456 "\n"
+    NEWLINE@456..457 "\n"
+    COMMENT@457..520 "# Make sure the space ..."
+    NEWLINE@520..521 "\n"
+    ENTRY@521..551
+      KEY@521..523
+        BARE_KEY@521..523 "dt"
+      WHITESPACE@523..524 " "
+      EQ@524..525 "="
+      WHITESPACE@525..526 " "
+      SCALAR@526..551
+        DATETIME@526..551 "1979-05-27T07:32:12-0 ..."
+    WHITESPACE@551..553 "  "
+    COMMENT@553..556 "# c"
+    NEWLINE@556..557 "\n"
+    ENTRY@557..571
+      KEY@557..558
+        BARE_KEY@557..558 "d"
+      WHITESPACE@558..559 " "
+      EQ@559..560 "="
+      WHITESPACE@560..561 " "
+      SCALAR@561..571
+        DATETIME@561..571 "1979-05-27"
+    WHITESPACE@571..572 " "
+    COMMENT@572..581 "# Comment"
+    NEWLINE@581..582 "\n"
+    NEWLINE@582..583 "\n"
+  TABLE@583..618
+    HEADER@583..590
+      L_BRACKET@583..584 "["
+      L_BRACKET@584..585 "["
+      KEY@585..588
+        BARE_KEY@585..588 "aot"
+      R_BRACKET@588..589 "]"
+      R_BRACKET@589..590 "]"
+    WHITESPACE@590..591 " "
+    COMMENT@591..600 "# Comment"
+    NEWLINE@600..601 "\n"
+    ENTRY@601..607
+      KEY@601..602
+        BARE_KEY@601..602 "k"
+      WHITESPACE@602..603 " "
+      EQ@603..604 "="
+      WHITESPACE@604..605 " "
+      SCALAR@605..607
+        INTEGER@605..607 "98"
+    WHITESPACE@607..608 " "
+    COMMENT@608..617 "# Comment"
+    NEWLINE@617..618 "\n"
+  TABLE@618..651
+    HEADER@618..625
+      L_BRACKET@618..619 "["
+      L_BRACKET@619..620 "["
+      KEY@620..623
+        BARE_KEY@620..623 "aot"
+      R_BRACKET@623..624 "]"
+      R_BRACKET@624..625 "]"
+    COMMENT@625..634 "# Comment"
+    NEWLINE@634..635 "\n"
+    ENTRY@635..641
+      KEY@635..636
+        BARE_KEY@635..636 "k"
+      WHITESPACE@636..637 " "
+      EQ@637..638 "="
+      WHITESPACE@638..639 " "
+      SCALAR@639..641
+        INTEGER@639..641 "99"
+    COMMENT@641..650 "# Comment"
+    NEWLINE@650..651 "\n"

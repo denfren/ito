@@ -4,25 +4,25 @@ Regular expressions over strings — pure computation, no disk access.
 
 | Function | Effect |
 | --- | --- |
-| `re.is_match(pattern, text)` | `true` if `pattern` matches anywhere in `text`. |
-| `re.match(pattern, text)` | Capture table if `pattern` matches the **whole** text, else `nil`. |
-| `re.find(pattern, text)` | `match, start, end` of the first match (1-based, inclusive), or `nil`. |
-| `re.find_all(pattern, text)` | Every non-overlapping match, as an array of strings. |
-| `re.count(pattern, text)` | How many non-overlapping matches. |
-| `re.captures(pattern, text)` | First match's groups as a table, or `nil` if none. |
-| `re.captures_all(pattern, text)` | Array of capture tables, one per match. |
-| `re.replace(pattern, text, rep)` | Replace the first match; returns the new string. |
-| `re.replace_all(pattern, text, rep[, n])` | Replace every match (at most `n`); returns the new string. |
-| `re.split(pattern, text[, n])` | Split `text` on `pattern`; array of the pieces (at most `n`). |
+| `re.is_match(text, pattern)` | `true` if `pattern` matches anywhere in `text`. |
+| `re.match(text, pattern)` | Capture table if `pattern` matches the **whole** text, else `nil`. |
+| `re.find(text, pattern)` | `match, start, end` of the first match (1-based, inclusive), or `nil`. |
+| `re.find_all(text, pattern)` | Every non-overlapping match, as an array of strings. |
+| `re.count(text, pattern)` | How many non-overlapping matches. |
+| `re.captures(text, pattern)` | First match's groups as a table, or `nil` if none. |
+| `re.captures_all(text, pattern)` | Array of capture tables, one per match. |
+| `re.replace(text, pattern, rep)` | Replace the first match; returns the new string. |
+| `re.replace_all(text, pattern, rep[, n])` | Replace every match (at most `n`); returns the new string. |
+| `re.split(text, pattern[, n])` | Split `text` on `pattern`; array of the pieces (at most `n`). |
 | `re.escape(text)` | `text` with every regex metacharacter escaped. |
-| `re.compile(pattern)` | A compiled pattern whose methods are the functions above without the `pattern` argument. |
+| `re.compile(pattern)` | A compiled pattern whose methods are the functions above without the `pattern` argument (`handle:find(text)`). |
 
 ## Example
 
 ```lua
-re.is_match([[\d+]], "abc123")          -- true
-re.find([[\d+]], "a12b34")              -- "12", 2, 3
-re.replace_all([[\d]], "a1b2", "X")     -- "aXbX"
+re.is_match("abc123", [[\d+]])          -- true
+re.find("a12b34", [[\d+]])              -- "12", 2, 3
+re.replace_all("a1b2", [[\d]], "X")     -- "aXbX"
 ```
 
 ## Conventions
@@ -34,16 +34,20 @@ re.replace_all([[\d]], "a1b2", "X")     -- "aXbX"
 - **Write patterns in long brackets** — `[[\d+]]` — so backslashes reach
   the regex untouched; in a quoted string every backslash must be doubled
   (`"\\d+"`).
-- Inline flags work: `(?i)` case-insensitive, `(?m)` multi-line anchors,
-  `(?s)` dot matches newline, `(?x)` verbose. `\d`, `\w`, `\s` and `\b` are
+- Matching is case-sensitive. Inline flags: `(?i)` case-insensitive,
+  `(?m)` multi-line anchors, `(?s)` dot matches newline, `(?R)` CRLF-aware
+  `^`/`$` under `(?m)`, `(?U)` swap greedy and lazy, `(?u)` Unicode (on by
+  default), `(?x)` verbose; `(?-i)` clears one, `(?i:…)` scopes it. `\d`, `\w`, `\s` and `\b` are
   **Unicode-aware** (`\d` matches Arabic-Indic digits too); write
   `[0-9]` or `(?-u:\d)` for ASCII only.
 - Matching is unanchored by default: a pattern matches anywhere in
   `text` unless it includes its own `^`/`$` anchors (or use `re.match`).
-- `pattern` and `text` must be **strings** — a number is not coerced and
+- `text` and `pattern` must be **strings** — a number is not coerced and
   raises. `pattern` must be valid UTF-8; **`text` may be any bytes** (Luau
   strings are byte sequences), and results are byte strings.
-- Patterns are compiled once and cached, so calling `re.find(p, s)` in a
+- **Subject first, pattern second**, as in `text:method(...)` elsewhere;
+  a compiled handle takes the text alone (`re.compile(p):find(text)`).
+- Patterns are compiled once and cached, so calling `re.find(s, p)` in a
   loop does not recompile; `re.compile` gives an explicit handle.
 - An invalid pattern is a **script runtime error** naming the function and
   the pattern (`re.find: invalid pattern "(": …`), not a `nil` return. A
@@ -65,11 +69,11 @@ re.replace_all([[\d]], "a1b2", "X")     -- "aXbX"
 
 Tests whether `pattern` matches anywhere in `text`.
 
-**Signature:** `re.is_match(pattern: string, text: string) -> boolean`
+**Signature:** `re.is_match(text: string, pattern: string) -> boolean`
 
 **Parameters:**
-- `pattern` — regex pattern.
 - `text` — string to search.
+- `pattern` — regex pattern.
 
 **Returns:** `true` if there is a match anywhere in `text`, `false`
 otherwise.
@@ -77,8 +81,8 @@ otherwise.
 **Errors:** raises on an invalid pattern or a non-string argument.
 
 ```lua
-re.is_match([[\d+]], "abc123")  -- true
-re.is_match([[\d+]], "abc")     -- false
+re.is_match("abc123", [[\d+]])  -- true
+re.is_match("abc", [[\d+]])     -- false
 ```
 
 ## `re.match`
@@ -86,7 +90,7 @@ re.is_match([[\d+]], "abc")     -- false
 Matches `pattern` against the **entire** text (as if wrapped in `^(?:…)$`,
 without the multi-line reading of `^`/`$`).
 
-**Signature:** `re.match(pattern: string, text: string) -> table?`
+**Signature:** `re.match(text: string, pattern: string) -> table?`
 
 **Parameters:** as `re.captures`.
 
@@ -96,19 +100,19 @@ matches, else `nil`. Unlike `re.captures`, `"ab"` against `a|ab` matches.
 **Errors:** raises on an invalid pattern or a non-string argument.
 
 ```lua
-re.match([[(\d+)-(\d+)]], "10-20")[2]   -- "20"
-re.match([[\d+]], "10 apples")          -- nil
+re.match("10-20", [[(\d+)-(\d+)]])[2]   -- "20"
+re.match("10 apples", [[\d+]])          -- nil
 ```
 
 ## `re.find`
 
 Returns the first match of `pattern` in `text`, with its position.
 
-**Signature:** `re.find(pattern: string, text: string) -> (string, number, number)?`
+**Signature:** `re.find(text: string, pattern: string) -> (string, number, number)?`
 
 **Parameters:**
-- `pattern` — regex pattern.
 - `text` — string to search.
+- `pattern` — regex pattern.
 
 **Returns:** the matched substring and its 1-based **inclusive** start and
 end byte positions (like `string.find`, so `text:sub(s, e)` is the match),
@@ -117,19 +121,19 @@ or `nil` if `pattern` does not match. An empty match has `end == start - 1`.
 **Errors:** raises on an invalid pattern or a non-string argument.
 
 ```lua
-local m, s, e = re.find([[\d+]], "a12b34")  -- "12", 2, 3
-re.find([[\d+]], "abc")                      -- nil
+local m, s, e = re.find("a12b34", [[\d+]])  -- "12", 2, 3
+re.find("abc", [[\d+]])                      -- nil
 ```
 
 ## `re.find_all`
 
 Returns every non-overlapping match of `pattern` in `text`, in order.
 
-**Signature:** `re.find_all(pattern: string, text: string) -> {string}`
+**Signature:** `re.find_all(text: string, pattern: string) -> {string}`
 
 **Parameters:**
-- `pattern` — regex pattern.
 - `text` — string to search.
+- `pattern` — regex pattern.
 
 **Returns:** an array of matched substrings; empty (not `nil`) if there
 are no matches.
@@ -137,13 +141,13 @@ are no matches.
 **Errors:** raises on an invalid pattern or a non-string argument.
 
 ```lua
-re.find_all([[\d+]], "a12b34")  -- {"12", "34"}
-re.find_all([[\d+]], "abc")     -- {}
+re.find_all("a12b34", [[\d+]])  -- {"12", "34"}
+re.find_all("abc", [[\d+]])     -- {}
 ```
 
 ## `re.count`
 
-**Signature:** `re.count(pattern: string, text: string) -> number`
+**Signature:** `re.count(text: string, pattern: string) -> number`
 
 **Parameters:** as `re.find_all`.
 
@@ -152,19 +156,19 @@ re.find_all([[\d+]], "abc")     -- {}
 **Errors:** raises on an invalid pattern or a non-string argument.
 
 ```lua
-re.count([[\d]], "a1b22")  -- 3
+re.count("a1b22", [[\d]])  -- 3
 ```
 
 ## `re.captures`
 
 Returns the capture groups of the first match of `pattern` in `text`.
 
-**Signature:** `re.captures(pattern: string, text: string) -> table?`
+**Signature:** `re.captures(text: string, pattern: string) -> table?`
 
 **Parameters:**
+- `text` — string to search.
 - `pattern` — regex pattern, may contain positional `(...)` and/or named
   `(?<name>...)` groups.
-- `text` — string to search.
 
 **Returns:** `nil` if there is no match. Otherwise a capture table (see
 Conventions): `[0]` is the whole match, `[1]`, `[2]`, … the positional
@@ -174,18 +178,18 @@ omitted.
 **Errors:** raises on an invalid pattern or a non-string argument.
 
 ```lua
-local m = re.captures([[(?<y>\d{4})-(\d{2})]], "2026-06")
+local m = re.captures("2026-06", [[(?<y>\d{4})-(\d{2})]])
 -- {[0] = "2026-06", [1] = "2026", [2] = "06", y = "2026"}
 local y, mo = unpack(m)
 
-re.captures([[\d+]], "abc")  -- nil
+re.captures("abc", [[\d+]])  -- nil
 ```
 
 ## `re.captures_all`
 
 Returns the capture groups of every match of `pattern` in `text`.
 
-**Signature:** `re.captures_all(pattern: string, text: string) -> {table}`
+**Signature:** `re.captures_all(text: string, pattern: string) -> {table}`
 
 **Parameters:** as `re.captures`.
 
@@ -195,7 +199,7 @@ there are no matches.
 **Errors:** raises on an invalid pattern or a non-string argument.
 
 ```lua
-local all = re.captures_all([[(\d)(\w)]], "1a2b")
+local all = re.captures_all("1a2b", [[(\d)(\w)]])
 -- { {[0]="1a", [1]="1", [2]="a"}, {[0]="2b", [1]="2", [2]="b"} }
 ```
 
@@ -203,11 +207,11 @@ local all = re.captures_all([[(\d)(\w)]], "1a2b")
 
 Replaces the first match of `pattern` in `text`.
 
-**Signature:** `re.replace(pattern: string, text: string, rep: string | function) -> string`
+**Signature:** `re.replace(text: string, pattern: string, rep: string | function) -> string`
 
 **Parameters:**
-- `pattern` — regex pattern.
 - `text` — string to search.
+- `pattern` — regex pattern.
 - `rep` — a replacement template (see Conventions), or a function called
   with the match's capture table and returning the replacement **string**.
 
@@ -219,17 +223,17 @@ referencing an unknown group, a `rep` that is neither string nor function,
 or a function that returns a non-string.
 
 ```lua
-re.replace([[\d]], "a1b2", "X")  -- "aXb2"
+re.replace("a1b2", [[\d]], "X")  -- "aXb2"
 ```
 
 ## `re.replace_all`
 
 Replaces every match of `pattern` in `text`, or the first `n`.
 
-**Signature:** `re.replace_all(pattern: string, text: string, rep: string | function, n: number?) -> string`
+**Signature:** `re.replace_all(text: string, pattern: string, rep: string | function, n: number?) -> string`
 
 **Parameters:**
-- `pattern`, `text`, `rep` — as `re.replace`.
+- `text`, `pattern`, `rep` — as `re.replace`.
 - `n` — optional positive integer: replace at most this many matches.
 
 **Returns:** a new string with the matches replaced.
@@ -237,10 +241,10 @@ Replaces every match of `pattern` in `text`, or the first `n`.
 **Errors:** as `re.replace`; also if `n` is not a positive integer.
 
 ```lua
-re.replace_all([[\d]], "a1b2", "X")                     -- "aXbX"
-re.replace_all([[(\w)(\d)]], "a1 b2", "$2$1")           -- "1a 2b"
-re.replace_all([[\d]], "1234", "X", 2)                  -- "XX34"
-re.replace_all([[\d+]], "a1 b22", function(m) return "<" .. m[0] .. ">" end)
+re.replace_all("a1b2", [[\d]], "X")                     -- "aXbX"
+re.replace_all("a1 b2", [[(\w)(\d)]], "$2$1")           -- "1a 2b"
+re.replace_all("1234", [[\d]], "X", 2)                  -- "XX34"
+re.replace_all("a1 b22", [[\d+]], function(m) return "<" .. m[0] .. ">" end)
 -- "a<1> b<22>"
 ```
 
@@ -248,11 +252,11 @@ re.replace_all([[\d+]], "a1 b22", function(m) return "<" .. m[0] .. ">" end)
 
 Splits `text` on matches of `pattern`.
 
-**Signature:** `re.split(pattern: string, text: string, n: number?) -> {string}`
+**Signature:** `re.split(text: string, pattern: string, n: number?) -> {string}`
 
 **Parameters:**
-- `pattern` — regex pattern acting as the separator.
 - `text` — string to split.
+- `pattern` — regex pattern acting as the separator.
 - `n` — optional positive integer: at most this many pieces (the last holds
   the unsplit remainder).
 
@@ -266,9 +270,9 @@ piece at each end).
 `n`.
 
 ```lua
-re.split([[,\s*]], "a, b,c")     -- {"a", "b", "c"}
-re.split(",", ",a,")             -- {"", "a", ""}
-re.split(",", "a,b,c", 2)        -- {"a", "b,c"}
+re.split("a, b,c", [[,\s*]])     -- {"a", "b", "c"}
+re.split(",a,", ",")             -- {"", "a", ""}
+re.split("a,b,c", ",", 2)        -- {"a", "b,c"}
 ```
 
 ## `re.escape`
@@ -284,7 +288,7 @@ can be embedded in a pattern as a literal.
 
 ```lua
 re.escape("a.b*c")                             -- [[a\.b\*c]]
-re.is_match("^" .. re.escape(name) .. "$", s)
+re.is_match(s, "^" .. re.escape(name) .. "$")
 ```
 
 ## `re.compile`

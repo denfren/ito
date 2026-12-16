@@ -1,0 +1,6 @@
+---
+source: ito/tests/json_edit.rs
+assertion_line: 153
+expression: "edit_err(DOC, \"nil\", r#\"c:insert({}, \"name\", 1)\"#)"
+---
+runtime error: json.edit: key "name" already exists at the root

@@ -1,0 +1,234 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/templates.tf
+---
+== layer 1
+ROOT@0..395
+  BODY@0..395
+    ATTRIBUTE@0..18
+      IDENT@0..6 "simple"
+      WHITESPACE@6..9 "   "
+      EQ@9..10 "="
+      WHITESPACE@10..11 " "
+      RAW@11..18 "\"plain\""
+    NEWLINE@18..19 "\n"
+    ATTRIBUTE@19..91
+      IDENT@19..26 "escapes"
+      WHITESPACE@26..28 "  "
+      EQ@28..29 "="
+      WHITESPACE@29..30 " "
+      RAW@30..91 "\"tab\\there \\\"quoted\\\" ..."
+    NEWLINE@91..92 "\n"
+    ATTRIBUTE@92..119
+      IDENT@92..98 "interp"
+      WHITESPACE@98..101 "   "
+      EQ@101..102 "="
+      WHITESPACE@102..103 " "
+      RAW@103..119 "\"hello ${name}!\""
+    NEWLINE@119..120 "\n"
+    ATTRIBUTE@120..164
+      IDENT@120..126 "nested"
+      WHITESPACE@126..129 "   "
+      EQ@129..130 "="
+      WHITESPACE@130..131 " "
+      RAW@131..164 "\"outer ${inner(\"x ${d ..."
+    NEWLINE@164..165 "\n"
+    ATTRIBUTE@165..190
+      IDENT@165..170 "strip"
+      WHITESPACE@170..174 "    "
+      EQ@174..175 "="
+      WHITESPACE@175..176 " "
+      RAW@176..190 "\"a ${~ b ~} c\""
+    NEWLINE@190..191 "\n"
+    ATTRIBUTE@191..237
+      IDENT@191..198 "if_else"
+      WHITESPACE@198..200 "  "
+      EQ@200..201 "="
+      WHITESPACE@201..202 " "
+      RAW@202..237 "\"%{ if x }yes%{ else  ..."
+    NEWLINE@237..238 "\n"
+    ATTRIBUTE@238..290
+      IDENT@238..242 "loop"
+      WHITESPACE@242..247 "     "
+      EQ@247..248 "="
+      WHITESPACE@248..249 " "
+      RAW@249..290 "\"%{ for k, v in m }${ ..."
+    NEWLINE@290..291 "\n"
+    ATTRIBUTE@291..341
+      IDENT@291..298 "dollars"
+      WHITESPACE@298..300 "  "
+      EQ@300..301 "="
+      WHITESPACE@301..302 " "
+      RAW@302..341 "\"cost: $${5} and %%{x ..."
+    NEWLINE@341..342 "\n"
+    ATTRIBUTE@342..355
+      IDENT@342..347 "empty"
+      WHITESPACE@347..351 "    "
+      EQ@351..352 "="
+      WHITESPACE@352..353 " "
+      RAW@353..355 "\"\""
+    NEWLINE@355..356 "\n"
+    ATTRIBUTE@356..394
+      IDENT@356..363 "unicode"
+      WHITESPACE@363..365 "  "
+      EQ@365..366 "="
+      WHITESPACE@366..367 " "
+      RAW@367..394 "\"ünïcödé ✓ 日本 ..."
+    NEWLINE@394..395 "\n"
+
+== simple (layer 2)
+ROOT@0..7
+  STRING_EXPR@0..7
+    STRING@0..7 "\"plain\""
+
+-- simple (layer 3)
+ROOT@0..7
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..6 "plain"
+  QUOTE@6..7 "\""
+
+== escapes (layer 2)
+ROOT@0..61
+  STRING_EXPR@0..61
+    STRING@0..61 "\"tab\\there \\\"quoted\\\" ..."
+
+-- escapes (layer 3)
+ROOT@0..61
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..60 "tab\\there \\\"quoted\\\"  ..."
+  QUOTE@60..61 "\""
+
+== interp (layer 2)
+ROOT@0..16
+  STRING_EXPR@0..16
+    STRING@0..16 "\"hello ${name}!\""
+
+-- interp (layer 3)
+ROOT@0..16
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..7 "hello "
+  INTERPOLATION@7..14
+    L_INTERP@7..9 "${"
+    RAW@9..13 "name"
+    R_BRACE@13..14 "}"
+  TEMPLATE_LITERAL@14..15 "!"
+  QUOTE@15..16 "\""
+
+== nested (layer 2)
+ROOT@0..33
+  STRING_EXPR@0..33
+    STRING@0..33 "\"outer ${inner(\"x ${d ..."
+
+-- nested (layer 3)
+ROOT@0..33
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..7 "outer "
+  INTERPOLATION@7..28
+    L_INTERP@7..9 "${"
+    RAW@9..27 "inner(\"x ${deep}\")"
+    R_BRACE@27..28 "}"
+  TEMPLATE_LITERAL@28..32 " end"
+  QUOTE@32..33 "\""
+
+== strip (layer 2)
+ROOT@0..14
+  STRING_EXPR@0..14
+    STRING@0..14 "\"a ${~ b ~} c\""
+
+-- strip (layer 3)
+ROOT@0..14
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..3 "a "
+  INTERPOLATION@3..11
+    L_INTERP@3..5 "${"
+    TILDE@5..6 "~"
+    RAW@6..9 " b "
+    TILDE@9..10 "~"
+    R_BRACE@10..11 "}"
+  TEMPLATE_LITERAL@11..13 " c"
+  QUOTE@13..14 "\""
+
+== if_else (layer 2)
+ROOT@0..35
+  STRING_EXPR@0..35
+    STRING@0..35 "\"%{ if x }yes%{ else  ..."
+
+-- if_else (layer 3)
+ROOT@0..35
+  QUOTE@0..1 "\""
+  DIRECTIVE@1..10
+    L_DIRECTIVE@1..3 "%{"
+    RAW@3..9 " if x "
+    R_BRACE@9..10 "}"
+  TEMPLATE_LITERAL@10..13 "yes"
+  DIRECTIVE@13..22
+    L_DIRECTIVE@13..15 "%{"
+    RAW@15..21 " else "
+    R_BRACE@21..22 "}"
+  TEMPLATE_LITERAL@22..24 "no"
+  DIRECTIVE@24..34
+    L_DIRECTIVE@24..26 "%{"
+    RAW@26..33 " endif "
+    R_BRACE@33..34 "}"
+  QUOTE@34..35 "\""
+
+== loop (layer 2)
+ROOT@0..41
+  STRING_EXPR@0..41
+    STRING@0..41 "\"%{ for k, v in m }${ ..."
+
+-- loop (layer 3)
+ROOT@0..41
+  QUOTE@0..1 "\""
+  DIRECTIVE@1..19
+    L_DIRECTIVE@1..3 "%{"
+    RAW@3..18 " for k, v in m "
+    R_BRACE@18..19 "}"
+  INTERPOLATION@19..23
+    L_INTERP@19..21 "${"
+    RAW@21..22 "k"
+    R_BRACE@22..23 "}"
+  TEMPLATE_LITERAL@23..24 "="
+  INTERPOLATION@24..28
+    L_INTERP@24..26 "${"
+    RAW@26..27 "v"
+    R_BRACE@27..28 "}"
+  TEMPLATE_LITERAL@28..29 ","
+  DIRECTIVE@29..40
+    L_DIRECTIVE@29..31 "%{"
+    RAW@31..39 " endfor "
+    R_BRACE@39..40 "}"
+  QUOTE@40..41 "\""
+
+== dollars (layer 2)
+ROOT@0..39
+  STRING_EXPR@0..39
+    STRING@0..39 "\"cost: $${5} and %%{x ..."
+
+-- dollars (layer 3)
+ROOT@0..39
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..38 "cost: $${5} and %%{x} ..."
+  QUOTE@38..39 "\""
+
+== empty (layer 2)
+ROOT@0..2
+  STRING_EXPR@0..2
+    STRING@0..2 "\"\""
+
+-- empty (layer 3)
+ROOT@0..2
+  QUOTE@0..1 "\""
+  QUOTE@1..2 "\""
+
+== unicode (layer 2)
+ROOT@0..27
+  STRING_EXPR@0..27
+    STRING@0..27 "\"ünïcödé ✓ 日本 ..."
+
+-- unicode (layer 3)
+ROOT@0..27
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..26 "ünïcödé ✓ 日本 ..."
+  QUOTE@26..27 "\""

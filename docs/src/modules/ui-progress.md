@@ -28,17 +28,22 @@ bar:finish("done")
 - **Handles.** `bar`/`spinner` return a handle, updated over time; it can be
   shared across `task`s. Bars and spinners redraw on their own every 100 ms
   (see `enable_steady_tick`).
-- **Stderr, and no terminal.** Bars draw to stderr, so they never mix with
-  `print` output. Without a terminal nothing is drawn;
-  `h:println(s)` and the message of `h:finish(msg)`/`h:abandon(msg)` are
-  then written to stderr as plain lines so they are not lost.
+- **The terminal, not stderr.** Bars draw to the controlling terminal
+  (`/dev/tty`), so they stay on screen when stdout or stderr is redirected
+  (`ito s.luau > out.log 2>&1`) and never end up in those files. Without a
+  controlling terminal (CI, cron) nothing is drawn; `h:println(s)` and the
+  message of `h:finish(msg)`/`h:abandon(msg)` are then written to stderr as
+  plain lines so they are not lost. On Windows bars draw to stderr.
 - **Shared display.** Every bar joins one multi-bar display, so concurrent
   bars (one per `task.pool` worker) stack on separate lines. A finished bar
   keeps its last frame on screen; it is dropped from the display once every
   bar above it has finished as well.
 - **Other output stays tidy.** `print`, `io.*`, log records and prompts pause
-  the bars while they write, so they do not garble them.
-- **Colour.** Default layouts are coloured only while `fmt.colors()` is on (auto detects against stderr, where bars draw).
+  the bars while they write to the terminal, so they do not garble them. A
+  child process writing to the terminal itself (`proc.INHERIT`) does not
+  pause them and can leave copies of a bar behind; send its output to a file
+  or capture it while bars are showing.
+- **Colour.** Default layouts are coloured only while `fmt.colors()` is on (auto detects against the terminal the bars draw on).
 - **Errors.** When the script ends — or fails — still-running bars are
   abandoned, so nothing keeps animating after an error.
 - **Panics become errors.** Invalid styles and intervals raise.

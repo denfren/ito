@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_edit.rs
+expression: e.to_string().lines().next().unwrap()
+---
+runtime error: toml.edit: expected a value at line 2, column 5

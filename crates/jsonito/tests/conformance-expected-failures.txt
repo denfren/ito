@@ -1,0 +1,7 @@
+# Fixtures that fail today, as `<fixture> <kind>`. Reviewed by hand.
+# Generated: JSONITO_BLESS=1 cargo test --test conformance
+# Kinds: false-reject, false-accept, not-lossless, decode-error,
+# roundtrip-mismatch, recover-mismatch, panic.
+JSONTestSuite/n_object_trailing_comment.json false-accept
+JSONTestSuite/n_object_trailing_comment_slash_open.json false-accept
+JSONTestSuite/n_structure_object_with_comment.json false-accept

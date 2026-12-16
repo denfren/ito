@@ -1,0 +1,32 @@
+---
+source: tests/snapshots.rs
+expression: "format!(\"{:#?}\", tree.root())"
+---
+DOCUMENT@0..88
+  ENTRY@0..27
+    KEY@0..5
+      BARE_KEY@0..5 "local"
+    WHITESPACE@5..6 " "
+    EQ@6..7 "="
+    WHITESPACE@7..8 " "
+    SCALAR@8..27
+      DATETIME@8..27 "1987-07-05T17:45:00"
+  NEWLINE@27..28 "\n"
+  ENTRY@28..59
+    KEY@28..33
+      BARE_KEY@28..33 "milli"
+    WHITESPACE@33..34 " "
+    EQ@34..35 "="
+    WHITESPACE@35..36 " "
+    SCALAR@36..59
+      DATETIME@36..59 "1977-12-21T10:32:00.555"
+  NEWLINE@59..60 "\n"
+  ENTRY@60..87
+    KEY@60..65
+      BARE_KEY@60..65 "space"
+    WHITESPACE@65..66 " "
+    EQ@66..67 "="
+    WHITESPACE@67..68 " "
+    SCALAR@68..87
+      DATETIME@68..87 "1987-07-05 17:45:00"
+  NEWLINE@87..88 "\n"

@@ -1,0 +1,149 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/heredocs.tf
+---
+== layer 1
+ROOT@0..316
+  BODY@0..316
+    ATTRIBUTE@0..37
+      IDENT@0..5 "plain"
+      WHITESPACE@5..6 " "
+      EQ@6..7 "="
+      WHITESPACE@7..8 " "
+      RAW@8..37 "<<EOT\nline one\n  line ..."
+    NEWLINE@37..38 "\n"
+    NEWLINE@38..39 "\n"
+    ATTRIBUTE@39..98
+      IDENT@39..47 "indented"
+      WHITESPACE@47..48 " "
+      EQ@48..49 "="
+      WHITESPACE@49..50 " "
+      RAW@50..98 "<<-EOT\n    stripped\n  ..."
+    NEWLINE@98..99 "\n"
+    NEWLINE@99..100 "\n"
+    ATTRIBUTE@100..250
+      IDENT@100..109 "templated"
+      WHITESPACE@109..110 " "
+      EQ@110..111 "="
+      WHITESPACE@111..112 " "
+      RAW@112..250 "<<EOT\nhello ${name}\n% ..."
+    NEWLINE@250..251 "\n"
+    NEWLINE@251..252 "\n"
+    BLOCK@252..304
+      IDENT@252..257 "block"
+      WHITESPACE@257..258 " "
+      L_BRACE@258..259 "{"
+      BODY@259..303
+        NEWLINE@259..260 "\n"
+        WHITESPACE@260..262 "  "
+        ATTRIBUTE@262..302
+          IDENT@262..267 "inner"
+          WHITESPACE@267..268 " "
+          EQ@268..269 "="
+          WHITESPACE@269..270 " "
+          RAW@270..302 "<<-EOT\n    nested ${v ..."
+        NEWLINE@302..303 "\n"
+      R_BRACE@303..304 "}"
+    NEWLINE@304..305 "\n"
+    NEWLINE@305..306 "\n"
+    ATTRIBUTE@306..315
+      IDENT@306..311 "after"
+      WHITESPACE@311..312 " "
+      EQ@312..313 "="
+      WHITESPACE@313..314 " "
+      RAW@314..315 "1"
+    NEWLINE@315..316 "\n"
+
+== plain (layer 2)
+ROOT@0..29
+  HEREDOC_EXPR@0..29
+    HEREDOC@0..29 "<<EOT\nline one\n  line ..."
+
+-- plain (layer 3)
+ROOT@0..29
+  HEREDOC_OPEN@0..6 "<<EOT\n"
+  TEMPLATE_LITERAL@6..26 "line one\n  line two\n"
+  HEREDOC_CLOSE@26..29 "EOT"
+
+== indented (layer 2)
+ROOT@0..48
+  HEREDOC_EXPR@0..48
+    HEREDOC@0..48 "<<-EOT\n    stripped\n  ..."
+
+-- indented (layer 3)
+ROOT@0..48
+  HEREDOC_OPEN@0..7 "<<-EOT\n"
+  TEMPLATE_LITERAL@7..41 "    stripped\n      ke ..."
+  WHITESPACE@41..45 "    "
+  HEREDOC_CLOSE@45..48 "EOT"
+
+== templated (layer 2)
+ROOT@0..138
+  HEREDOC_EXPR@0..138
+    HEREDOC@0..138 "<<EOT\nhello ${name}\n% ..."
+
+-- templated (layer 3)
+ROOT@0..138
+  HEREDOC_OPEN@0..6 "<<EOT\n"
+  TEMPLATE_LITERAL@6..12 "hello "
+  INTERPOLATION@12..19
+    L_INTERP@12..14 "${"
+    RAW@14..18 "name"
+    R_BRACE@18..19 "}"
+  TEMPLATE_LITERAL@19..20 "\n"
+  DIRECTIVE@20..35
+    L_DIRECTIVE@20..22 "%{"
+    RAW@22..34 " if enabled "
+    R_BRACE@34..35 "}"
+  TEMPLATE_LITERAL@35..37 "on"
+  DIRECTIVE@37..46
+    L_DIRECTIVE@37..39 "%{"
+    RAW@39..45 " else "
+    R_BRACE@45..46 "}"
+  TEMPLATE_LITERAL@46..49 "off"
+  DIRECTIVE@49..59
+    L_DIRECTIVE@49..51 "%{"
+    RAW@51..58 " endif "
+    R_BRACE@58..59 "}"
+  TEMPLATE_LITERAL@59..60 "\n"
+  DIRECTIVE@60..83
+    L_DIRECTIVE@60..62 "%{"
+    RAW@62..81 " for item in items "
+    TILDE@81..82 "~"
+    R_BRACE@82..83 "}"
+  TEMPLATE_LITERAL@83..86 "\n- "
+  INTERPOLATION@86..93
+    L_INTERP@86..88 "${"
+    RAW@88..92 "item"
+    R_BRACE@92..93 "}"
+  TEMPLATE_LITERAL@93..94 "\n"
+  DIRECTIVE@94..106
+    L_DIRECTIVE@94..96 "%{"
+    RAW@96..104 " endfor "
+    TILDE@104..105 "~"
+    R_BRACE@105..106 "}"
+  TEMPLATE_LITERAL@106..135 "\nescaped $${not} and  ..."
+  HEREDOC_CLOSE@135..138 "EOT"
+
+== block.inner (layer 2)
+ROOT@0..32
+  HEREDOC_EXPR@0..32
+    HEREDOC@0..32 "<<-EOT\n    nested ${v ..."
+
+-- block.inner (layer 3)
+ROOT@0..32
+  HEREDOC_OPEN@0..7 "<<-EOT\n"
+  TEMPLATE_LITERAL@7..18 "    nested "
+  INTERPOLATION@18..26
+    L_INTERP@18..20 "${"
+    RAW@20..25 "var.x"
+    R_BRACE@25..26 "}"
+  TEMPLATE_LITERAL@26..27 "\n"
+  WHITESPACE@27..29 "  "
+  HEREDOC_CLOSE@29..32 "EOT"
+
+== after (layer 2)
+ROOT@0..1
+  LITERAL_EXPR@0..1
+    NUMBER@0..1 "1"

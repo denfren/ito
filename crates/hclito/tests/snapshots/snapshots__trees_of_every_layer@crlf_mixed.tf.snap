@@ -1,0 +1,67 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/crlf_mixed.tf
+---
+== layer 1
+ROOT@0..56
+  BODY@0..56
+    ATTRIBUTE@0..5
+      IDENT@0..1 "a"
+      WHITESPACE@1..2 " "
+      EQ@2..3 "="
+      WHITESPACE@3..4 " "
+      RAW@4..5 "1"
+    NEWLINE@5..7 "\r\n"
+    BLOCK@7..32
+      IDENT@7..8 "b"
+      WHITESPACE@8..9 " "
+      L_BRACE@9..10 "{"
+      BODY@10..31
+        NEWLINE@10..12 "\r\n"
+        WHITESPACE@12..14 "  "
+        ATTRIBUTE@14..29
+          IDENT@14..15 "c"
+          WHITESPACE@15..16 " "
+          EQ@16..17 "="
+          WHITESPACE@17..18 " "
+          RAW@18..29 "[1,\r\n    2]"
+        NEWLINE@29..31 "\r\n"
+      R_BRACE@31..32 "}"
+    NEWLINE@32..34 "\r\n"
+    ATTRIBUTE@34..54
+      IDENT@34..35 "d"
+      WHITESPACE@35..36 " "
+      EQ@36..37 "="
+      WHITESPACE@37..38 " "
+      RAW@38..54 "<<EOT\r\nline\r\nEOT"
+    NEWLINE@54..56 "\r\n"
+
+== a (layer 2)
+ROOT@0..1
+  LITERAL_EXPR@0..1
+    NUMBER@0..1 "1"
+
+== b.c (layer 2)
+ROOT@0..11
+  TUPLE_EXPR@0..11
+    L_BRACKET@0..1 "["
+    LITERAL_EXPR@1..2
+      NUMBER@1..2 "1"
+    COMMA@2..3 ","
+    NEWLINE@3..5 "\r\n"
+    WHITESPACE@5..9 "    "
+    LITERAL_EXPR@9..10
+      NUMBER@9..10 "2"
+    R_BRACKET@10..11 "]"
+
+== d (layer 2)
+ROOT@0..16
+  HEREDOC_EXPR@0..16
+    HEREDOC@0..16 "<<EOT\r\nline\r\nEOT"
+
+-- d (layer 3)
+ROOT@0..16
+  HEREDOC_OPEN@0..7 "<<EOT\r\n"
+  TEMPLATE_LITERAL@7..13 "line\r\n"
+  HEREDOC_CLOSE@13..16 "EOT"

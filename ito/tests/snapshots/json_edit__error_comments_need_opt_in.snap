@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit_err(DOC, \"nil\", r#\"c:comment({\"name\"}, \"x\")\"#)"
+---
+runtime error: json.edit: comments need { comments = true }

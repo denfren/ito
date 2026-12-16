@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/tuple_missing_comma.tf
+---
+1:7 Syntax expected `,` or a closing bracket
+-- value: Syntax at byte 7: expected `,` or a closing bracket

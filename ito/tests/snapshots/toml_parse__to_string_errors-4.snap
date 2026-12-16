@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"return toml.to_string({1, x = 2})\"#)"
+---
+ERR: runtime error: toml serialize error: mixed table (1 array items and 1 string keys)

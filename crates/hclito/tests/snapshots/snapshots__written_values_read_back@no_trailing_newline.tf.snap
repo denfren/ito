@@ -1,0 +1,6 @@
+---
+source: tests/snapshots.rs
+expression: text
+input_file: tests/hcl/no_trailing_newline.tf
+---
+a = 1

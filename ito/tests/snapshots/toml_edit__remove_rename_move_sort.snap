@@ -1,0 +1,11 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"c:rename_key({\"deps\", \"a\"}, \"alpha\")\n        c:move({\"deps\", \"alpha\"}, 2)\n        c:sort({\"deps\"})\n        c:remove({\"package\", \"version\"})\n        return c:to_string()\"#)"
+---
+# build config
+[package]
+name = "x"   # the name
+
+[deps]
+alpha = 2
+b = 1

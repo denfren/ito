@@ -1,0 +1,6 @@
+---
+source: ito/tests/toml_edit.rs
+assertion_line: 150
+expression: "run(r#\"c:insert({\"deps\"}, \"a\", 1)\"#)"
+---
+ERR: runtime error: toml.edit: key "a" already exists at deps

@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"c:set({true}, 1)\"#)"
+---
+ERR: runtime error: toml.edit: set: bad path (element 1 is of type boolean); a path is an array of strings, integers >= 1, typed keys (yaml.int(200)), match steps {where = {...}, nth = k, ...} and `any`

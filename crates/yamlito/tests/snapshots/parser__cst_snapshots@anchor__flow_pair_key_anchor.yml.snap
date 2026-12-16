@@ -1,0 +1,59 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/anchor/flow_pair_key_anchor.yml
+---
+STREAM@0..37
+  DOCUMENT@0..36
+    BLOCK_SEQUENCE@0..36
+      BLOCK_SEQUENCE_ENTRY@0..15
+        DASH@0..1 "-"
+        WHITESPACE@1..2 " "
+        FLOW_SEQUENCE@2..15
+          L_BRACKET@2..3 "["
+          FLOW_SEQUENCE_ENTRY@3..10
+            FLOW_MAPPING@3..10
+              FLOW_MAPPING_ENTRY@3..10
+                NODE_PROPERTIES@3..5
+                  ANCHOR@3..5 "&a"
+                WHITESPACE@5..6 " "
+                SCALAR@6..7
+                  PLAIN_SCALAR@6..7 "k"
+                COLON@7..8 ":"
+                WHITESPACE@8..9 " "
+                SCALAR@9..10
+                  PLAIN_SCALAR@9..10 "v"
+          COMMA@10..11 ","
+          WHITESPACE@11..12 " "
+          FLOW_SEQUENCE_ENTRY@12..14
+            ALIAS_NODE@12..14
+              ALIAS@12..14 "*a"
+          R_BRACKET@14..15 "]"
+      NEWLINE@15..16 "\n"
+      BLOCK_SEQUENCE_ENTRY@16..36
+        DASH@16..17 "-"
+        WHITESPACE@17..18 " "
+        FLOW_SEQUENCE@18..36
+          L_BRACKET@18..19 "["
+          FLOW_SEQUENCE_ENTRY@19..29
+            FLOW_MAPPING@19..29
+              FLOW_MAPPING_ENTRY@19..29
+                NODE_PROPERTIES@19..24
+                  TAG@19..24 "!!str"
+                WHITESPACE@24..25 " "
+                SCALAR@25..26
+                  PLAIN_SCALAR@25..26 "1"
+                COLON@26..27 ":"
+                WHITESPACE@27..28 " "
+                SCALAR@28..29
+                  PLAIN_SCALAR@28..29 "w"
+          COMMA@29..30 ","
+          WHITESPACE@30..31 " "
+          FLOW_SEQUENCE_ENTRY@31..35
+            NODE_PROPERTIES@31..33
+              ANCHOR@31..33 "&b"
+            WHITESPACE@33..34 " "
+            SCALAR@34..35
+              PLAIN_SCALAR@34..35 "x"
+          R_BRACKET@35..36 "]"
+  NEWLINE@36..37 "\n"

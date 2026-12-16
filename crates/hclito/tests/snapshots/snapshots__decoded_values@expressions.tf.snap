@@ -1,0 +1,6 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/expressions.tf
+---
+error: object key is not a literal at byte 152 (line 4, column 32)

@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval(r#\"return json.to_string(json.parse('{\"b\":[],\"a\":null,\"c\":{\"d\":[1,2.5,\"x\",true]}}'))\"#)"
+---
+{"a":null,"b":[],"c":{"d":[1,2.5,"x",true]}}

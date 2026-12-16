@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/missing_value.tf
+---
+1:4 Syntax expected a value after `=`
+-- value: Syntax at byte 4: expected a value after `=`

@@ -1,49 +1,5 @@
-//! Luau bindings for an HTTP client, registered as the global `http`
-//! (host-only: the network is ambient state).
-//!
-//! Modelled on reqwest, which backs it: a client builder, finalized by
-//! `:build()` into a client, whose `:get(url)`/`:post(url)`/… return a request
-//! builder finalized by an async `:send([target])`.
-//!
-//! ```lua
-//! local api = http.client()
-//!     :base_url("https://api.example.com/v1/")
-//!     :bearer_auth(token)
-//!     :retries(3)
-//!     :build()
-//!
-//! local r, body = api:get("users/42"):query({ expand = "teams" }):send()
-//! if r.ok then
-//!     local user = json.parse(body)
-//! end
-//! ```
-//!
-//! `http.get(url)`/`http.post(url)`/… are the same requests on a default
-//! client, built on first use and shared afterwards.
-//!
-//! Shapes worth knowing before touching this:
-//!
-//! - **The client builder copies** (like `aws.config`): every setter returns a
-//!   new builder, so one base can be refined several ways. **The request
-//!   builder mutates** (like the `aws` request builders and `proc.command`):
-//!   every setter changes the handle in place and returns it.
-//! - **A status is an answer, not an error.** `:send()` raises only for
-//!   transport failures (DNS, connect, TLS, timeout, a body cut short) and for
-//!   a status outside an explicit `:expect(...)`. Otherwise it returns
-//!   `(envelope, body)` with `envelope.ok` meaning 2xx.
-//! - **No deserializing.** The body is bytes, delivered through the `proc`
-//!   redirect vocabulary every other byte stream uses: a string by default,
-//!   `proc.buffer()`, `proc.file(path)` (streamed to disk), `proc.NULL`. The
-//!   script composes `json.parse`/`yaml.parse`/… itself. A `proc.file`
-//!   target is written only for a 2xx response unless `:keep_failure_body()`
-//!   says otherwise, so a failed download leaves no error page behind.
-//! - **Client headers are merged per request here, not by reqwest**: reqwest's
-//!   `default_headers` keeps only the last value of a repeated header, and
-//!   the rule wanted is reqwest's own anyway — a request header replaces the
-//!   client default of the same name.
-//! - **Retries rebuild the request** from the stored state each attempt, so a
-//!   file body is reopened rather than needing a clonable stream.
-
+use crate::scripting::argcheck::{err_in, error_chain};
+use crate::scripting::args::{LuaExt, Methods};
 use std::cell::{OnceCell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -65,26 +21,12 @@ use crate::scripting::redirect::{
 };
 use crate::scripting::time::parse_delta_value;
 
-/// Longest `Retry-After` honoured. A server asking for more is answered with
-/// its response instead of a silent stall of that length.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 
-/// Ceiling on the exponential backoff between attempts.
 const MAX_BACKOFF: Duration = Duration::from_secs(8);
 
-/// How much of an unexpected response body an `:expect()` error quotes.
 const SNIPPET: usize = 512;
 
-fn err_in(ctx: &str, msg: impl std::fmt::Display) -> mlua::Error {
-    mlua::Error::runtime(format!("{ctx}: {msg}"))
-}
-
-// ---------------------------------------------------------------------------
-// Argument coercion
-// ---------------------------------------------------------------------------
-
-/// A string argument (numbers are accepted and stringified, as Luau's own
-/// concatenation would), optionally required to be non-empty.
 fn text(ctx: &str, what: &str, v: &Value, non_empty: bool) -> LuaResult<String> {
     let s = match v {
         Value::String(s) => s
@@ -107,7 +49,6 @@ fn text(ctx: &str, what: &str, v: &Value, non_empty: bool) -> LuaResult<String> 
     Ok(s)
 }
 
-/// A Luau number spelled the way `tostring` would for whole values.
 fn number(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e15 {
         format!("{}", n as i64)
@@ -131,8 +72,6 @@ fn header_value(ctx: &str, v: &Value) -> LuaResult<HeaderValue> {
         .map_err(|_| err_in(ctx, "header value contains a control character or newline"))
 }
 
-/// A header value table entry: one scalar, or an array of them for a header
-/// sent several times.
 fn header_values(ctx: &str, v: &Value) -> LuaResult<Vec<HeaderValue>> {
     match v {
         Value::Table(t) => t
@@ -143,16 +82,17 @@ fn header_values(ctx: &str, v: &Value) -> LuaResult<Vec<HeaderValue>> {
     }
 }
 
-/// A positive delta (`time.parse_delta`'s spellings) as a `Duration`.
 fn delta(ctx: &str, v: &Value) -> LuaResult<Duration> {
     let secs = parse_delta_value(v, ctx)?;
     if secs <= 0.0 || secs >= 1e9 {
-        return Err(err_in(ctx, format!("expected a positive delta, got {secs}s")));
+        return Err(err_in(
+            ctx,
+            format!("expected a positive delta, got {secs}s"),
+        ));
     }
     Ok(Duration::from_secs_f64(secs))
 }
 
-/// A whole number in `[min, max]`.
 fn int_in(ctx: &str, what: &str, v: &Value, min: i64, max: i64) -> LuaResult<i64> {
     let n = match v {
         Value::Integer(i) => *i,
@@ -165,14 +105,14 @@ fn int_in(ctx: &str, what: &str, v: &Value, min: i64, max: i64) -> LuaResult<i64
         }
     };
     if n < min || n > max {
-        return Err(err_in(ctx, format!("{what} must be in {min}..{max}, got {n}")));
+        return Err(err_in(
+            ctx,
+            format!("{what} must be in {min}..{max}, got {n}"),
+        ));
     }
     Ok(n)
 }
 
-/// A `{key = value}` table as sorted `(key, value)` pairs, an array value
-/// repeating its key. Sorted because a table's iteration order is not stable,
-/// and a request must not differ between two runs of one script.
 fn pairs(ctx: &str, t: &Table) -> LuaResult<Vec<(String, String)>> {
     let mut out = Vec::new();
     for entry in t.pairs::<Value, Value>() {
@@ -187,12 +127,11 @@ fn pairs(ctx: &str, t: &Table) -> LuaResult<Vec<(String, String)>> {
             other => out.push((key, text(ctx, "a value", other, false)?)),
         }
     }
-    // Stable sort by key only, so an array's own order survives.
+
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
 }
 
-/// A table keyed by header name, sorted the same way `pairs` is.
 fn header_table(ctx: &str, t: &Table) -> LuaResult<Vec<(HeaderName, Vec<HeaderValue>)>> {
     let mut out = Vec::new();
     for entry in t.pairs::<Value, Value>() {
@@ -206,7 +145,8 @@ fn header_table(ctx: &str, t: &Table) -> LuaResult<Vec<(HeaderName, Vec<HeaderVa
 fn basic_auth_value(user: &str, pass: Option<&str>) -> HeaderValue {
     let raw = format!("{user}:{}", pass.unwrap_or(""));
     let encoded = base64::engine::general_purpose::STANDARD.encode(raw);
-    let mut v = HeaderValue::from_str(&format!("Basic {encoded}")).expect("base64 is a valid header");
+    let mut v =
+        HeaderValue::from_str(&format!("Basic {encoded}")).expect("base64 is a valid header");
     v.set_sensitive(true);
     v
 }
@@ -227,7 +167,6 @@ fn auth_args(ctx: &str, user: &Value, pass: &Value) -> LuaResult<HeaderValue> {
     Ok(basic_auth_value(&user, pass.as_deref()))
 }
 
-/// A path from a `proc.file(path)` handle or a plain string.
 fn path_arg(ctx: &str, v: &Value) -> LuaResult<PathBuf> {
     match v {
         Value::String(s) => Ok(PathBuf::from(crate::scripting::redirect::os_string(s))),
@@ -237,28 +176,23 @@ fn path_arg(ctx: &str, v: &Value) -> LuaResult<PathBuf> {
         },
         other => Err(err_in(
             ctx,
-            format!("expected a path or proc.file(path), got {}", other.type_name()),
+            format!(
+                "expected a path or proc.file(path), got {}",
+                other.type_name()
+            ),
         )),
     }
 }
 
-// ---------------------------------------------------------------------------
-// Client builder
-// ---------------------------------------------------------------------------
-
 #[derive(Clone)]
 enum ProxySetting {
-    /// reqwest's default: `HTTP(S)_PROXY`/`ALL_PROXY`/`NO_PROXY` and the
-    /// system configuration.
     System,
-    /// No proxy at all, environment included.
+
     Off,
-    /// One proxy for every scheme.
+
     Url(String),
 }
 
-/// The client knobs. Every one optional, so "not configured" and "configured to
-/// the default" stay distinguishable.
 #[derive(Clone)]
 struct ClientState {
     base_url: Option<Url>,
@@ -298,8 +232,6 @@ impl Default for ClientState {
 }
 
 impl ClientState {
-    /// Finalize into a reqwest client. The only place a certificate or key
-    /// file is read, so a bad one raises at `:build()`.
     fn build(&self) -> LuaResult<ClientInner> {
         const CTX: &str = "http.client:build";
         let mut b = reqwest::Client::builder()
@@ -328,7 +260,10 @@ impl ClientState {
             let pem = std::fs::read(path)
                 .map_err(|e| err_in(CTX, format!("failed to read '{}': {e}", path.display())))?;
             let certs = reqwest::Certificate::from_pem_bundle(&pem).map_err(|e| {
-                err_in(CTX, format!("'{}' is not a PEM certificate bundle: {e}", path.display()))
+                err_in(
+                    CTX,
+                    format!("'{}' is not a PEM certificate bundle: {e}", path.display()),
+                )
             })?;
             if certs.is_empty() {
                 return Err(err_in(
@@ -363,16 +298,11 @@ impl ClientState {
     }
 }
 
-/// `http.client()`: immutable, each setter yields a fresh builder.
 struct ClientBuilder {
     state: ClientState,
 }
 
-fn with(
-    lua: &Lua,
-    ud: &AnyUserData,
-    f: impl FnOnce(&mut ClientState),
-) -> LuaResult<AnyUserData> {
+fn with(lua: &Lua, ud: &AnyUserData, f: impl FnOnce(&mut ClientState)) -> LuaResult<AnyUserData> {
     let mut state = ud.borrow::<ClientBuilder>()?.state.clone();
     f(&mut state);
     lua.create_userdata(ClientBuilder { state })
@@ -380,6 +310,7 @@ fn with(
 
 impl UserData for ClientBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "builder");
         methods.add_function("base_url", |lua, (ud, v): (AnyUserData, Value)| {
             const CTX: &str = "http.client:base_url";
             let s = text(CTX, "the URL", &v, true)?;
@@ -460,8 +391,9 @@ impl UserData for ClientBuilder {
         methods.add_function("proxy", |lua, (ud, v): (AnyUserData, Value)| {
             const CTX: &str = "http.client:proxy";
             let s = text(CTX, "the proxy URL", &v, true)?;
-            // Validated here, so a typo raises at the line that wrote it.
-            reqwest::Proxy::all(s.as_str()).map_err(|e| err_in(CTX, format!("bad proxy '{s}': {e}")))?;
+
+            reqwest::Proxy::all(s.as_str())
+                .map_err(|e| err_in(CTX, format!("bad proxy '{s}': {e}")))?;
             with(lua, &ud, |st| st.proxy = ProxySetting::Url(s))
         });
 
@@ -509,10 +441,6 @@ fn check_scheme(ctx: &str, url: &Url) -> LuaResult<()> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Client
-// ---------------------------------------------------------------------------
-
 struct ClientInner {
     http: reqwest::Client,
     base_url: Option<Url>,
@@ -521,7 +449,6 @@ struct ClientInner {
     keep_failure_body: bool,
 }
 
-/// A built client: cheap to share (reqwest pools connections behind it).
 struct Client {
     inner: Rc<ClientInner>,
 }
@@ -535,16 +462,12 @@ const METHODS: [(&str, Method); 6] = [
     ("head", Method::HEAD),
 ];
 
-/// A method name as given to `request(method, url)`, upper-cased: every
-/// registered method is, and a lower-case one would only be rejected by the
-/// server.
 fn method_arg(ctx: &str, v: &Value) -> LuaResult<Method> {
     let s = text(ctx, "the method", v, true)?.to_ascii_uppercase();
-    Method::from_bytes(s.as_bytes()).map_err(|_| err_in(ctx, format!("'{s}' is not a valid method")))
+    Method::from_bytes(s.as_bytes())
+        .map_err(|_| err_in(ctx, format!("'{s}' is not a valid method")))
 }
 
-/// Resolve `url` against the client's base URL (RFC 3986 reference
-/// resolution, so an absolute URL stands alone).
 fn resolve(inner: &ClientInner, ctx: &str, url: &Value) -> LuaResult<Url> {
     let s = text(ctx, "the URL", url, true)?;
     let parsed = match &inner.base_url {
@@ -553,7 +476,10 @@ fn resolve(inner: &ClientInner, ctx: &str, url: &Value) -> LuaResult<Url> {
     };
     let url = parsed.map_err(|e| {
         if inner.base_url.is_none() && !s.contains("://") {
-            err_in(ctx, format!("'{s}' is relative and the client has no :base_url()"))
+            err_in(
+                ctx,
+                format!("'{s}' is relative and the client has no :base_url()"),
+            )
         } else {
             err_in(ctx, format!("bad URL '{s}': {e}"))
         }
@@ -562,7 +488,12 @@ fn resolve(inner: &ClientInner, ctx: &str, url: &Value) -> LuaResult<Url> {
     Ok(url)
 }
 
-fn new_request(inner: &Rc<ClientInner>, ctx: &str, method: Method, url: &Value) -> LuaResult<Request> {
+fn new_request(
+    inner: &Rc<ClientInner>,
+    ctx: &str,
+    method: Method,
+    url: &Value,
+) -> LuaResult<Request> {
     let url = resolve(inner, ctx, url)?;
     Ok(Request {
         client: inner.clone(),
@@ -574,6 +505,7 @@ fn new_request(inner: &Rc<ClientInner>, ctx: &str, method: Method, url: &Value) 
 
 impl UserData for Client {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "client");
         for (name, method) in METHODS {
             methods.add_function(name, move |_, (ud, url): (AnyUserData, Value)| {
                 let inner = ud.borrow::<Client>()?.inner.clone();
@@ -592,17 +524,13 @@ impl UserData for Client {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Request
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Default)]
 enum BodySpec {
     #[default]
     None,
     Bytes {
         data: Vec<u8>,
-        /// Sent unless the request already names a `Content-Type`.
+
         content_type: Option<&'static str>,
     },
     File(PathBuf),
@@ -633,7 +561,6 @@ struct RequestState {
     keep_failure_body: Option<bool>,
 }
 
-/// A request builder: mutable, every setter changes this handle and returns it.
 struct Request {
     client: Rc<ClientInner>,
     method: Method,
@@ -649,8 +576,6 @@ fn update(ud: &AnyUserData, f: impl FnOnce(&mut RequestState)) -> LuaResult<AnyU
     Ok(ud.clone())
 }
 
-/// A request body source: a string or buffer is the body, `proc.file(path)`
-/// streams a file, `proc.NULL` is an empty body.
 fn body_arg(ctx: &str, v: &Value) -> LuaResult<BodySpec> {
     match v {
         Value::String(s) => Ok(BodySpec::Bytes {
@@ -677,8 +602,6 @@ fn bad_body(ctx: &str, got: &str) -> mlua::Error {
     )
 }
 
-/// One multipart part: a string/buffer, a `proc.file(path)`, or a table
-/// `{ value = <either>, filename = ?, content_type = ? }`.
 fn part_arg(ctx: &str, v: &Value) -> LuaResult<Part> {
     let plain = |source| Part {
         source,
@@ -735,8 +658,7 @@ fn multipart_arg(ctx: &str, t: &Table) -> LuaResult<Vec<(String, Part)>> {
     for entry in t.pairs::<Value, Value>() {
         let (k, v) = entry?;
         let name = text(ctx, "a field name", &k, true)?;
-        // An array is several parts under one name; a table with `value` is
-        // one part with options.
+
         match &v {
             Value::Table(items) if items.raw_len() > 0 => {
                 for item in items.sequence_values::<Value>() {
@@ -752,6 +674,7 @@ fn multipart_arg(ctx: &str, t: &Table) -> LuaResult<Vec<(String, Part)>> {
 
 impl UserData for Request {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "req");
         methods.add_function(
             "header",
             |_, (ud, name, value): (AnyUserData, Value, Value)| {
@@ -805,9 +728,11 @@ impl UserData for Request {
         });
 
         methods.add_function("json", |lua, (ud, v): (AnyUserData, Value)| {
-            let json = crate::scripting::json::encode(lua, &v)?;
-            let data = serde_json::to_vec(&json)
-                .map_err(|e| err_in("http.request:json", format!("serialize error: {e}")))?;
+            let data = crate::scripting::codec::to_data_for(lua, &v, "json")?;
+            let data = crate::scripting::json::value::to_json(&data)
+                .map_err(|m| mlua::Error::runtime(format!("json serialize error: {m}")))?
+                .to_compact()
+                .into_bytes();
             update(&ud, |st| {
                 st.body = BodySpec::Bytes {
                     data,
@@ -870,13 +795,18 @@ impl UserData for Request {
         methods.add_async_function(
             "send",
             |lua, (ud, target): (AnyUserData, Value)| async move {
-                let target = body_target_from_value(&target)
-                    .map_err(|e| err_in("http.request:send", e))?;
-                // Cloned out so no borrow is held across an await.
+                let target =
+                    body_target_from_value(&target).map_err(|e| err_in("http.request:send", e))?;
+
                 let (client, method, url, st) = {
                     let this = ud.borrow::<Request>()?;
                     let st = this.state.borrow().clone();
-                    (this.client.clone(), this.method.clone(), this.url.clone(), st)
+                    (
+                        this.client.clone(),
+                        this.method.clone(),
+                        this.url.clone(),
+                        st,
+                    )
                 };
                 send(&lua, &client, method, url, st, target).await
             },
@@ -884,32 +814,13 @@ impl UserData for Request {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Sending
-// ---------------------------------------------------------------------------
-
-/// The error's own text plus its sources, which reqwest keeps terse at the top
-/// ("error sending request") and specific underneath ("connection refused").
-fn error_chain(e: &(dyn std::error::Error + 'static)) -> String {
-    let mut msg = e.to_string();
-    let mut src = e.source();
-    while let Some(s) = src {
-        let s = s.to_string();
-        if !msg.contains(&s) {
-            msg.push_str(": ");
-            msg.push_str(&s);
-        }
-        src = src.and_then(|e| e.source());
-    }
-    msg
-}
-
 fn transport_err(method: &Method, url: &Url, e: reqwest::Error) -> mlua::Error {
-    mlua::Error::runtime(format!("http: {method} {url}: {}", error_chain(&e.without_url())))
+    mlua::Error::runtime(format!(
+        "http: {method} {url}: {}",
+        error_chain(&e.without_url())
+    ))
 }
 
-/// Build one attempt's request from the stored state. Files are opened here,
-/// so a retry reads them afresh.
 async fn build_request(
     client: &ClientInner,
     method: &Method,
@@ -921,7 +832,6 @@ async fn build_request(
         url.query_pairs_mut().extend_pairs(&st.query);
     }
 
-    // Client defaults, with every name the request sets replaced wholesale.
     let mut headers = client.headers.clone();
     for name in st.headers.keys() {
         headers.remove(name);
@@ -945,8 +855,7 @@ async fn build_request(
         }
         BodySpec::File(path) => {
             let (file, len) = open_for_upload(&ctx, path).await?;
-            // A streamed body has no size of its own; naming it keeps the
-            // upload un-chunked, which presigned URLs and many servers need.
+
             headers.insert(CONTENT_LENGTH, HeaderValue::from(len));
             body = Some(reqwest::Body::from(file));
         }
@@ -969,7 +878,8 @@ async fn build_request(
     if let Some(t) = st.timeout {
         rb = rb.timeout(t);
     }
-    rb.build().map_err(|e| err_in(&ctx, error_chain(&e.without_url())))
+    rb.build()
+        .map_err(|e| err_in(&ctx, error_chain(&e.without_url())))
 }
 
 async fn open_for_upload(ctx: &str, path: &PathBuf) -> LuaResult<(tokio::fs::File, u64)> {
@@ -989,7 +899,8 @@ async fn build_part(ctx: &str, part: &Part) -> LuaResult<reqwest::multipart::Par
         PartSource::Bytes(b) => (reqwest::multipart::Part::bytes(b.clone()), None),
         PartSource::File(path) => {
             let (file, len) = open_for_upload(ctx, path).await?;
-            let mut p = reqwest::multipart::Part::stream_with_length(reqwest::Body::from(file), len);
+            let mut p =
+                reqwest::multipart::Part::stream_with_length(reqwest::Body::from(file), len);
             if let Some(name) = path.file_name() {
                 p = p.file_name(name.to_string_lossy().into_owned());
             }
@@ -1008,8 +919,6 @@ async fn build_part(ctx: &str, part: &Part) -> LuaResult<reqwest::multipart::Par
     Ok(p)
 }
 
-/// Statuses worth another attempt: rate limiting and the gateway family.
-/// A plain 500 is left alone; it is as often a deterministic bug as a blip.
 fn retryable_status(s: reqwest::StatusCode) -> bool {
     matches!(s.as_u16(), 429 | 502 | 503 | 504)
 }
@@ -1019,7 +928,6 @@ fn backoff(attempt: u32) -> Duration {
     d.min(MAX_BACKOFF)
 }
 
-/// `Retry-After` as seconds or an HTTP date; a date in the past is "now".
 fn retry_after(resp: &reqwest::Response) -> Option<Duration> {
     let v = resp.headers().get(RETRY_AFTER)?.to_str().ok()?.trim();
     if let Ok(secs) = v.parse::<u64>() {
@@ -1039,8 +947,7 @@ async fn send(
     target: Option<Redirect>,
 ) -> LuaResult<MultiValue> {
     let attempts = st.attempts.unwrap_or(client.attempts).max(1);
-    // Only an idempotent request may be sent twice: a retried POST that had
-    // reached the server would act twice.
+
     let may_retry = method.is_idempotent();
     let mut attempt = 1;
     let mut resp = loop {
@@ -1071,8 +978,6 @@ async fn send(
     if let Some(expect) = &st.expect
         && !expect.contains(&status.as_u16())
     {
-        // Read a little of the body for the message; the target is never
-        // touched, so an error page cannot land in a download.
         let mut snippet = Vec::new();
         while snippet.len() < SNIPPET {
             match resp.chunk().await {
@@ -1114,20 +1019,19 @@ async fn send(
                 _ => Value::String(lua.create_string(&bytes)?),
             }
         }
-        // Still drained, so an error mid-body is reported, not dropped.
+
         Some(Redirect::Null) => {
             while resp.chunk().await.map_err(body_err)?.is_some() {}
             Value::Nil
         }
-        // A failed response never reaches a file unless asked: a download that
-        // got an error page must not leave a plausible-looking file behind.
-        // The body is not read, so nothing is opened or truncated.
+
         Some(Redirect::File { .. })
-            if !status.is_success() && !st.keep_failure_body.unwrap_or(client.keep_failure_body) =>
+            if !status.is_success()
+                && !st.keep_failure_body.unwrap_or(client.keep_failure_body) =>
         {
             Value::Nil
         }
-        // Chunk by chunk as it arrives, so a large body never sits in memory.
+
         Some(Redirect::File { path, file, append }) => {
             let mut handle = Some(open_shared_file(&path, &file, append)?);
             while let Some(c) = resp.chunk().await.map_err(body_err)? {
@@ -1143,7 +1047,6 @@ async fn send(
     Ok(MultiValue::from_vec(vec![Value::Table(env), second]))
 }
 
-/// `{ ok, status, url, version, headers }` for a response.
 fn envelope(lua: &Lua, resp: &reqwest::Response) -> LuaResult<Table> {
     let t = lua.create_table()?;
     t.raw_set("ok", resp.status().is_success())?;
@@ -1152,7 +1055,6 @@ fn envelope(lua: &Lua, resp: &reqwest::Response) -> LuaResult<Table> {
     t.raw_set("version", format!("{:?}", resp.version()))?;
     let headers = lua.create_table()?;
     for name in resp.headers().keys() {
-        // RFC 9110 §5.3: repeated fields combine with ", ".
         let joined = resp
             .headers()
             .get_all(name)
@@ -1166,11 +1068,6 @@ fn envelope(lua: &Lua, resp: &reqwest::Response) -> LuaResult<Table> {
     Ok(t)
 }
 
-// ---------------------------------------------------------------------------
-// Registration
-// ---------------------------------------------------------------------------
-
-/// The default client behind `http.get(...)` and friends, built on first use.
 type Ambient = Rc<OnceCell<Rc<ClientInner>>>;
 
 fn ambient_client(cell: &Ambient) -> LuaResult<Rc<ClientInner>> {
@@ -1182,12 +1079,11 @@ fn ambient_client(cell: &Ambient) -> LuaResult<Rc<ClientInner>> {
     Ok(c)
 }
 
-/// Install the `http` global.
 pub fn register(lua: &Lua) -> LuaResult<()> {
     let http = lua.create_table()?;
     http.raw_set(
         "client",
-        lua.create_function(|_, ()| {
+        lua.function("http.client", |_, ()| {
             Ok(ClientBuilder {
                 state: ClientState::default(),
             })
@@ -1199,7 +1095,7 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         let cell = ambient.clone();
         http.raw_set(
             name,
-            lua.create_function(move |_, url: Value| {
+            lua.function(format!("http.{name}"), move |_, url: Value| {
                 let inner = ambient_client(&cell)?;
                 new_request(&inner, &format!("http.{name}"), method.clone(), &url)
             })?,
@@ -1208,7 +1104,7 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
     let cell = ambient.clone();
     http.raw_set(
         "request",
-        lua.create_function(move |_, (method, url): (Value, Value)| {
+        lua.function("http.request", move |_, (method, url): (Value, Value)| {
             const CTX: &str = "http.request";
             let method = method_arg(CTX, &method)?;
             let inner = ambient_client(&cell)?;
@@ -1225,13 +1121,6 @@ mod tests {
     use std::collections::HashMap;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    /// A tiny HTTP/1.1 server, one request per connection:
-    ///
-    /// - `/echo` → 200, a JSON description of the request
-    /// - `/status/<n>` → status `n`, body `status <n>`
-    /// - `/redirect` → 302 to `/echo`
-    /// - `/flaky/<key>/<n>` → 503 for the first `n` hits of `key`, then 200 `ok`
-    /// - `/bytes` → 200, the bytes 0..=255
     async fn serve() -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1298,9 +1187,17 @@ mod tests {
                     "headers": headers,
                     "body": String::from_utf8_lossy(&body),
                 });
-                (200, "Content-Type: application/json\r\n".into(), j.to_string().into_bytes())
+                (
+                    200,
+                    "Content-Type: application/json\r\n".into(),
+                    j.to_string().into_bytes(),
+                )
             }
-            ["status", n] => (n.parse().unwrap(), String::new(), format!("status {n}").into_bytes()),
+            ["status", n] => (
+                n.parse().unwrap(),
+                String::new(),
+                format!("status {n}").into_bytes(),
+            ),
             ["redirect"] => (302, "Location: /echo\r\n".into(), Vec::new()),
             ["flaky", key, n] => {
                 let mut h = hits.borrow_mut();
@@ -1422,7 +1319,10 @@ mod tests {
             path.display()
         );
         eval(&script).unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), (0..=255u8).collect::<Vec<_>>());
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            (0..=255u8).collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -1635,21 +1535,26 @@ mod tests {
 
     #[test]
     fn transport_error_raises() {
-        // A port nothing listens on.
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
             .unwrap()
             .port();
         let e = eval_err(&format!(r#"http.get("http://127.0.0.1:{port}/"):send()"#));
-        assert!(e.contains(&format!("http: GET http://127.0.0.1:{port}/")), "{e}");
+        assert!(
+            e.contains(&format!("http: GET http://127.0.0.1:{port}/")),
+            "{e}"
+        );
         assert!(e.to_lowercase().contains("connect"), "{e}");
     }
 
     #[test]
     fn setter_validation() {
         for (src, want) in [
-            (r#"http.get(BASE):header("bad name", "x")"#, "not a valid header name"),
+            (
+                r#"http.get(BASE):header("bad name", "x")"#,
+                "not a valid header name",
+            ),
             (r#"http.get(BASE):header("X", "a\nb")"#, "control character"),
             (r#"http.get(BASE):timeout(0)"#, "positive delta"),
             (r#"http.get(BASE):timeout("1M")"#, "http.request:timeout"),

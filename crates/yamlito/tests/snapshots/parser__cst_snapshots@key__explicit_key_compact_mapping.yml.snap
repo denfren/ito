@@ -1,0 +1,109 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/key/explicit_key_compact_mapping.yml
+---
+STREAM@0..90
+  DOCUMENT@0..89
+    BLOCK_SEQUENCE@0..89
+      BLOCK_SEQUENCE_ENTRY@0..13
+        DASH@0..1 "-"
+        WHITESPACE@1..2 " "
+        BLOCK_MAPPING@2..13
+          BLOCK_MAPPING_ENTRY@2..13
+            SCALAR@2..5
+              PLAIN_SCALAR@2..5 "sun"
+            COLON@5..6 ":"
+            WHITESPACE@6..7 " "
+            SCALAR@7..13
+              PLAIN_SCALAR@7..13 "yellow"
+      NEWLINE@13..14 "\n"
+      BLOCK_SEQUENCE_ENTRY@14..45
+        DASH@14..15 "-"
+        WHITESPACE@15..16 " "
+        BLOCK_MAPPING@16..45
+          BLOCK_MAPPING_ENTRY@16..45
+            QUESTION@16..17 "?"
+            WHITESPACE@17..18 " "
+            BLOCK_MAPPING@18..29
+              BLOCK_MAPPING_ENTRY@18..29
+                SCALAR@18..23
+                  PLAIN_SCALAR@18..23 "earth"
+                COLON@23..24 ":"
+                WHITESPACE@24..25 " "
+                SCALAR@25..29
+                  PLAIN_SCALAR@25..29 "blue"
+            NEWLINE@29..30 "\n"
+            WHITESPACE@30..32 "  "
+            COLON@32..33 ":"
+            WHITESPACE@33..34 " "
+            BLOCK_MAPPING@34..45
+              BLOCK_MAPPING_ENTRY@34..45
+                SCALAR@34..38
+                  PLAIN_SCALAR@34..38 "moon"
+                COLON@38..39 ":"
+                WHITESPACE@39..40 " "
+                SCALAR@40..45
+                  PLAIN_SCALAR@40..45 "white"
+      NEWLINE@45..46 "\n"
+      BLOCK_SEQUENCE_ENTRY@46..54
+        DASH@46..47 "-"
+        WHITESPACE@47..48 " "
+        BLOCK_MAPPING@48..54
+          BLOCK_MAPPING_ENTRY@48..54
+            QUESTION@48..49 "?"
+            WHITESPACE@49..50 " "
+            BLOCK_MAPPING@50..53
+              BLOCK_MAPPING_ENTRY@50..53
+                NULL_SCALAR@50..50
+                COLON@50..51 ":"
+                WHITESPACE@51..52 " "
+                SCALAR@52..53
+                  PLAIN_SCALAR@52..53 "x"
+            NEWLINE@53..54 "\n"
+      BLOCK_SEQUENCE_ENTRY@54..89
+        DASH@54..55 "-"
+        WHITESPACE@55..56 " "
+        BLOCK_MAPPING@56..89
+          BLOCK_MAPPING_ENTRY@56..89
+            QUESTION@56..57 "?"
+            WHITESPACE@57..58 " "
+            BLOCK_MAPPING@58..71
+              BLOCK_MAPPING_ENTRY@58..62
+                SCALAR@58..59
+                  PLAIN_SCALAR@58..59 "a"
+                COLON@59..60 ":"
+                WHITESPACE@60..61 " "
+                SCALAR@61..62
+                  PLAIN_SCALAR@61..62 "1"
+              NEWLINE@62..63 "\n"
+              BLOCK_MAPPING_ENTRY@63..71
+                WHITESPACE@63..67 "    "
+                SCALAR@67..68
+                  PLAIN_SCALAR@67..68 "b"
+                COLON@68..69 ":"
+                WHITESPACE@69..70 " "
+                SCALAR@70..71
+                  PLAIN_SCALAR@70..71 "2"
+            NEWLINE@71..72 "\n"
+            WHITESPACE@72..74 "  "
+            COLON@74..75 ":"
+            WHITESPACE@75..76 " "
+            BLOCK_MAPPING@76..89
+              BLOCK_MAPPING_ENTRY@76..80
+                SCALAR@76..77
+                  PLAIN_SCALAR@76..77 "c"
+                COLON@77..78 ":"
+                WHITESPACE@78..79 " "
+                SCALAR@79..80
+                  PLAIN_SCALAR@79..80 "3"
+              NEWLINE@80..81 "\n"
+              BLOCK_MAPPING_ENTRY@81..89
+                WHITESPACE@81..85 "    "
+                SCALAR@85..86
+                  PLAIN_SCALAR@85..86 "d"
+                COLON@86..87 ":"
+                WHITESPACE@87..88 " "
+                SCALAR@88..89
+                  PLAIN_SCALAR@88..89 "4"
+  NEWLINE@89..90 "\n"

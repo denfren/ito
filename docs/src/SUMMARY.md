@@ -4,6 +4,7 @@
 - [ito vs vanilla Luau](ito-vs-luau.md)
 - [Method naming conventions](conventions.md)
 - [args — passing values to scripts](args.md)
+- [Values — what `c:get` returns](values.md)
 
 # Programs
 
@@ -23,6 +24,7 @@ The Luau modules provided by `ito`.
 - [re — regular expressions](modules/re.md)
 - [json — JSON](modules/json.md)
 - [toml — TOML](modules/toml.md)
+- [dotenv — dotenv files](modules/dotenv.md)
 - [yaml — YAML](modules/yaml.md)
 - [hcl — HCL](modules/hcl.md)
 - [j2 — Jinja2 templates](modules/j2.md)
@@ -36,7 +38,9 @@ The Luau modules provided by `ito`.
 - [aws.autoscaling — AWS EC2 Auto Scaling](modules/aws-autoscaling.md)
 - [aws.cloudtrail — AWS CloudTrail](modules/aws-cloudtrail.md)
 - [aws.cloudwatch — AWS CloudWatch](modules/aws-cloudwatch.md)
+- [aws.dynamodb — AWS DynamoDB](modules/aws-dynamodb.md)
 - [task — concurrent tasks](modules/task.md)
+- [chan — channels between tasks](modules/chan.md)
 - [ui.prompt — interactive prompts](modules/ui-prompt.md)
 - [ui.progress — progress bars and spinners](modules/ui-progress.md)
 - [hash — cryptographic digests](modules/hash.md)

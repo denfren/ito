@@ -1,0 +1,14 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"c:set_raw({\"package\", \"released\"}, \"1979-05-27\")\n        return c:to_string() .. \"|\" .. c:get({\"package\", \"released\"})\"#)"
+---
+# build config
+[package]
+name = "x"   # the name
+version = "1.0"
+released = 1979-05-27
+
+[deps]
+b = 1
+a = 2
+|1979-05-27

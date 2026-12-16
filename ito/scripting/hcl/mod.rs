@@ -1,441 +1,313 @@
-//! `hcl` module: parse HCL into native Lua values, and build HCL
-//! documents with a fluent builder.
-//!
-//! Parsing:
-//! - `hcl.parse(text)` deserializes via the `hcl-rs` crate into an
-//!   `hcl::Value`, then converts to a Lua value (tables, strings,
-//!   numbers, bools, nil), so scripts can inspect HCL content with
-//!   ordinary Lua indexing and iteration.
-//!
-//! Building:
-//! - `hcl.builder()` starts a body (the top-level document).
-//! - `hcl.block(ident)` starts a block.
-//! - Both expose chainable `:with_attribute(key, value)` and
-//!   `:with_block(child)`; blocks additionally have `:with_label(text)`.
-//!   These `with_*` methods mutate the builder and return it for chaining.
-//! - `body:to_string()` renders the document as HCL text.
-//!
-//! Builders carry shared (`Rc<RefCell<..>>`) state, so they behave like
-//! handles: chaining and aliasing both observe the same accumulator.
-//! Attribute values accept any Lua value (tables, arrays, scalars) and
-//! are converted to HCL expressions.
-//!
-//! Editing:
-//! - `hcl.edit(text)` parses HCL into an editable, format-preserving
-//!   handle (`HclDoc`). A cursor/path API navigates and mutates it
-//!   in place while keeping layout and comments intact; `:to_string()`
-//!   renders the result. See the `edit` submodule.
-
-mod convert;
+mod builder;
 mod edit;
-mod types;
-mod visit;
+pub mod expr;
+mod paths;
+pub(crate) mod typed;
+pub mod value;
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use crate::scripting::args::LuaExt;
+use hclito::ast::Pick;
+use hclito::{DecodeOptions, Document, DuplicateKeys, LayoutOptions, ParseOptions};
+use mlua::{Lua, Table, Value as LuaValue};
 
-use mlua::{Lua, LuaSerdeExt, UserData, UserDataMethods, UserDataRef, Value};
+use crate::scripting::codec;
+use crate::scripting::opts::{
+    self, INDENT, Kind, MAX_DEPTH, NEWLINE, Opts, PRETTY, Spec, type_name,
+};
 
-use edit::HclDoc;
+use self::value::Dup;
+
+pub use builder::{HclBlock, HclBody};
+pub use edit::HclCursor;
+pub use expr::HclExpr;
 
 type Result<T> = mlua::Result<T>;
 
-fn to_err(msg: impl std::fmt::Display) -> mlua::Error {
+pub(crate) fn err(msg: impl std::fmt::Display) -> mlua::Error {
     mlua::Error::runtime(msg.to_string())
 }
 
-fn parse_err(name: &Option<String>, e: impl std::fmt::Display) -> mlua::Error {
-    match name {
-        Some(n) => to_err(format!("hcl parse error in {n}: {e}")),
-        None => to_err(format!("hcl parse error: {e}")),
+pub(crate) fn layout_message(e: &hclito::LayoutError) -> String {
+    match e {
+        hclito::LayoutError::TooWide(x) => crate::scripting::fmtpath::too_wide(x),
+        _ => crate::scripting::fmtpath::UNHANDLED.to_string(),
     }
 }
 
-/// A raw HCL expression value (bare keyword, traversal, function call,
-/// etc.), produced by `hcl.expr`/`hcl.ident`. Unlike a plain string
-/// attribute value (which is emitted quoted), this is rendered verbatim.
-#[derive(Clone)]
-pub struct HclExpr(hcl::Expression);
-
-impl HclExpr {
-    /// The wrapped value-model expression. Used by the `hcl.edit` cursor
-    /// to bridge an `hcl.expr`/`hcl.ident` value into the edit CST.
-    pub(super) fn into_inner(self) -> hcl::Expression {
-        self.0
-    }
-
-    /// Wrap a value-model expression. Used by the `hcl.edit` cursor's
-    /// `raw` to hand back a computed expression as an `HclExpr`.
-    pub(super) fn from_expression(expr: hcl::Expression) -> Self {
-        HclExpr(expr)
-    }
-}
-
-impl UserData for HclExpr {}
-
-/// In-progress HCL block: an identifier, ordered labels, a body, and an
-/// optional leading comment on the block's own header line.
-#[derive(Clone)]
-pub struct HclBlock {
-    ident: String,
-    labels: Rc<RefCell<Vec<String>>>,
-    body: HclBody,
-    /// Leading comment for the block's header (case (b)).
-    comment: Rc<RefCell<Option<String>>>,
-}
-
-/// A single structure in a body: either a leaf attribute or a nested
-/// block, each carrying its own optional leading comment. Blocks keep
-/// the full `HclBlock` (not a collapsed `hcl::Block`) so nested comments
-/// survive to render time.
-#[derive(Clone)]
-enum Item {
-    Attribute(hcl::Attribute, Option<String>),
-    Block(HclBlock),
-}
-
-/// In-progress HCL body: an ordered list of items (attributes and nested
-/// blocks). The top-level document is a body. `header` is a standalone
-/// leading comment at the top of the body, not bound to any item (case
-/// (a)).
-#[derive(Clone, Default)]
-pub struct HclBody {
-    items: Rc<RefCell<Vec<Item>>>,
-    header: Rc<RefCell<Option<String>>>,
-}
-
-/// Convert a Lua value into an HCL expression. A raw `HclExpr` wrapper
-/// (from `hcl.expr`/`hcl.ident`) passes through verbatim; anything else
-/// goes through serde and is treated as a literal value.
-fn to_expr(lua: &Lua, value: Value) -> Result<hcl::Expression> {
-    if let Value::UserData(ud) = &value
-        && ud.is::<HclExpr>()
-    {
-        return Ok(ud.borrow::<HclExpr>()?.clone().0);
-    }
-    let data = crate::scripting::codec::to_data(lua, &value, "hcl write error")?;
-    let edit = convert::data_to_hcl(&data).map_err(to_err)?;
-    Ok(hcl::Expression::from(edit))
-}
-
-fn ident(name: &str) -> Result<hcl::Identifier> {
-    hcl::Identifier::new(name).map_err(|e| to_err(format!("hcl identifier error: {e}")))
-}
-
-/// Validate a comment string: non-empty, and every line (after optional
-/// leading whitespace) must start with an HCL line-comment marker (`#`
-/// or `//`). The caller supplies the markers; we never add them.
-fn validate_comment(text: &str) -> Result<()> {
-    if text.is_empty() {
-        return Err(to_err("hcl comment error: empty comment"));
-    }
-    for line in text.lines() {
-        let t = line.trim_start();
-        if !(t.starts_with('#') || t.starts_with("//")) {
-            return Err(to_err(format!(
-                "hcl comment error: every line must start with `#` or `//`: {line:?}"
-            )));
+pub(crate) fn build_message(e: &hclito::BuildError) -> String {
+    use crate::scripting::fmtpath;
+    match e {
+        hclito::BuildError::NotAnObject => "only an object can be a body".to_string(),
+        hclito::BuildError::InvalidKey { key } => {
+            format!("{key:?} is not an identifier, so it cannot be an attribute name")
         }
+        hclito::BuildError::TooDeep { max_depth } => {
+            format!("the value nests deeper than {max_depth} levels")
+        }
+        hclito::BuildError::Layout(l) => format!("invalid layout: {}", layout_message(l)),
+        hclito::BuildError::Internal(_) => fmtpath::INTERNAL.to_string(),
+        _ => fmtpath::UNHANDLED.to_string(),
     }
-    Ok(())
 }
 
-/// Indent every non-empty line of `s` by `pad`, preserving blank lines.
-fn indent_lines(s: &str, pad: &str) -> String {
-    s.lines()
-        .map(|l| {
-            if l.is_empty() {
-                String::new()
-            } else {
-                format!("{pad}{l}")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+pub(crate) fn located(text: &str, offset: usize, message: &str) -> String {
+    crate::scripting::fmtpath::located(message, text, offset)
 }
 
-/// Emit comment lines at the given indent.
-fn render_comment(out: &mut String, comment: &Option<String>, pad: &str) {
-    if let Some(c) = comment {
-        for line in c.lines() {
-            out.push_str(pad);
-            out.push_str(line);
-            out.push('\n');
+pub(crate) const LAYOUT_KEYS: &[Spec] = &[PRETTY, INDENT, NEWLINE, ("align_equals", Kind::Bool)];
+
+pub(crate) fn layout_of(o: &Opts) -> LayoutOptions {
+    let mut l = LayoutOptions::default();
+    if let Some(n) = o.int("indent") {
+        l = l.with_indent(n);
+    }
+    if let Some(n) = opts::newline(o) {
+        l = l.with_newline(n);
+    }
+    if let Some(b) = o.bool("align_equals") {
+        l = l.with_align_equals(b);
+    }
+    l
+}
+
+pub(crate) struct ReadOpts {
+    pub parse: ParseOptions,
+    pub decode: DecodeOptions,
+    pub dup: Dup,
+
+    pub pick: hclito::ast::Pick,
+}
+
+pub(crate) const READ_KEYS: &[Spec] = &[
+    MAX_DEPTH,
+    ("duplicate_keys", Kind::Enum(&["error", "first", "last"])),
+];
+
+impl ReadOpts {
+    pub(crate) fn new(o: &Opts) -> ReadOpts {
+        let mut parse = ParseOptions::default();
+        let mut decode = DecodeOptions::default();
+        if let Some(n) = o.int("max_depth") {
+            parse = parse.with_max_depth(n);
+        }
+
+        let (keys, dup, pick) = match o.str("duplicate_keys") {
+            Some("last") => (DuplicateKeys::Last, Dup::Last, Pick::Last),
+            Some("first") => (DuplicateKeys::Keep, Dup::First, Pick::First),
+            _ => (DuplicateKeys::Error, Dup::Last, Pick::Error),
+        };
+        decode = decode.with_duplicate_keys(keys);
+        ReadOpts {
+            parse,
+            decode,
+            dup,
+            pick,
         }
     }
 }
 
-impl HclBody {
-    fn add_attribute(&mut self, lua: &Lua, key: &str, value: Value) -> Result<()> {
-        let duplicate = self
-            .items
-            .borrow()
-            .iter()
-            .any(|i| matches!(i, Item::Attribute(a, _) if a.key.as_str() == key));
-        if duplicate {
-            return Err(to_err(format!("hcl builder error: duplicate attribute {key:?}")));
-        }
-        let attr = hcl::Attribute::new(ident(key)?, to_expr(lua, value)?);
-        self.items.borrow_mut().push(Item::Attribute(attr, None));
-        Ok(())
-    }
-
-    fn add_block(&mut self, block: &HclBlock) {
-        self.items.borrow_mut().push(Item::Block(block.clone()));
-    }
-
-    /// Attach a comment per the placement rules: empty body → set the
-    /// standalone `header` (case (a)); otherwise comment the last item
-    /// (case (c)).
-    fn add_comment(&mut self, text: &str) -> Result<()> {
-        validate_comment(text)?;
-        let mut items = self.items.borrow_mut();
-        match items.last_mut() {
-            None => *self.header.borrow_mut() = Some(text.to_string()),
-            Some(Item::Attribute(_, c)) => *c = Some(text.to_string()),
-            Some(Item::Block(b)) => *b.comment.borrow_mut() = Some(text.to_string()),
-        }
-        Ok(())
-    }
-
-    /// Render the body to HCL text at the given indent depth.
-    fn render(&self, depth: usize) -> Result<String> {
-        let pad = "  ".repeat(depth);
-        let mut out = String::new();
-        render_comment(&mut out, &self.header.borrow(), &pad);
-        let mut prev: Option<bool> = None; // Some(is_block) of the previous item
-        for item in self.items.borrow().iter() {
-            let is_block = matches!(item, Item::Block(_));
-            // Blank line around blocks: separate a block from whatever
-            // precedes it, and from whatever follows it (so attr↔block and
-            // block↔block both get one line of distance).
-            if let Some(prev_block) = prev {
-                if prev_block || is_block {
-                    out.push('\n');
-                }
-            }
-            prev = Some(is_block);
-            match item {
-                Item::Attribute(attr, comment) => {
-                    render_comment(&mut out, comment, &pad);
-                    let rendered = hcl::format::to_string(attr)
-                        .map_err(|e| to_err(format!("hcl serialize error: {e}")))?;
-                    out.push_str(&indent_lines(rendered.trim_end(), &pad));
-                    out.push('\n');
-                }
-                Item::Block(block) => {
-                    render_comment(&mut out, &block.comment.borrow(), &pad);
-                    out.push_str(&block.render_header(&pad)?);
-                    out.push_str(&block.body.render(depth + 1)?);
-                    out.push_str(&pad);
-                    out.push_str("}\n");
-                }
-            }
-        }
-        Ok(out)
-    }
+pub(crate) fn decode_doc(
+    who: &str,
+    doc: &Document,
+    path: Option<&[hclito::Seg<'_>]>,
+    r: &ReadOpts,
+    read: value::Read,
+) -> Result<Option<crate::scripting::value::Value>> {
+    decode_doc_split(who, doc, path, r, read)?
+        .map(|v| v.map_err(|u| u.error))
+        .transpose()
 }
 
-impl HclBlock {
-    /// Attach a comment per the placement rules: empty inner body →
-    /// comment the block's own header (case (b)); otherwise comment the
-    /// last inner item (case (c)).
-    fn add_comment(&mut self, text: &str) -> Result<()> {
-        validate_comment(text)?;
-        if self.body.items.borrow().is_empty() {
-            *self.comment.borrow_mut() = Some(text.to_string());
-            Ok(())
+pub(crate) struct Unreadable {
+    pub error: mlua::Error,
+
+    pub expr: bool,
+}
+
+pub(crate) fn decode_doc_split(
+    who: &str,
+    doc: &Document,
+    path: Option<&[hclito::Seg<'_>]>,
+    r: &ReadOpts,
+    read: value::Read,
+) -> Result<Option<std::result::Result<crate::scripting::value::Value, Unreadable>>> {
+    let original = doc.text();
+    let (sanitized, repl, holes) = if read == value::Read::Spec {
+        let (text, repl, holes) = value::placeholder_expressions(doc);
+        (
+            Some(Document::parse_recover_with(&text, doc.options())),
+            repl,
+            holes,
+        )
+    } else {
+        (None, Vec::new(), value::Holes::default())
+    };
+    let d = sanitized.as_ref().unwrap_or(doc);
+    let fail = |e: hclito::ValueError| {
+        let expr = matches!(
+            e.kind,
+            hclito::ValueErrorKind::NeedsEvaluation | hclito::ValueErrorKind::Template
+        );
+        let offset = value::map_offset(&repl, usize::from(e.offset));
+        let hint = if e.kind == hclito::ValueErrorKind::NeedsEvaluation
+            || e.kind == hclito::ValueErrorKind::Template
+        {
+            "; read its text with `c:get_raw(path)`"
         } else {
-            self.body.add_comment(text)
+            ""
+        };
+        Unreadable {
+            error: err(located(
+                original,
+                offset,
+                &format!("{who}: {}{hint}", e.message),
+            )),
+            expr,
         }
-    }
-
-    /// Render the block's header line (`ident "label"… {`) at `pad`,
-    /// validating the identifier and quoting labels.
-    fn render_header(&self, pad: &str) -> Result<String> {
-        // Validate the identifier (same fallible path as elsewhere).
-        let id = ident(&self.ident)?;
-        let mut header = format!("{pad}{id}");
-        for label in self.labels.borrow().iter() {
-            // HCL's own string escaping (`${`/`%{` included), not Rust's `{:?}`
-            let quoted = hcl::format::to_string(&hcl::Expression::from(label.as_str()))
-                .map_err(|e| to_err(format!("hcl label error: {e}")))?;
-            header.push(' ');
-            header.push_str(quoted.trim_end());
+    };
+    let decoded = match path {
+        None => match d.value_with(&r.decode) {
+            Ok(v) => v,
+            Err(e) => return Ok(Some(Err(fail(e)))),
+        },
+        Some(p) => {
+            let node = hclito::ast::get_with(d.tree(), p, r.pick).map_err(|e| match &e {
+                hclito::KeyError::Ambiguous(_) => err(format!(
+                    "{who}: {} (reading `{}`; set `duplicate_keys` to \"first\" or \"last\" in `hcl.edit` to read it)",
+                    edit::key_message(&e, doc),
+                    crate::scripting::fmtpath::render(&hclito::path::to_bufs(p)),
+                )),
+                other => err(format!("{who}: {}", edit::key_message(other, doc))),
+            })?;
+            let Some(node) = node else { return Ok(None) };
+            match hclito::Value::from_node_with(&node, &r.decode) {
+                Ok(v) => v,
+                Err(e) => return Ok(Some(Err(fail(e)))),
+            }
         }
-        header.push_str(" {\n");
-        Ok(header)
-    }
-
-    /// Render this block to standalone HCL text (header, body, closing
-    /// brace) at the given indent `depth`. Used to bridge a builder block
-    /// into the `hcl.edit` CST at the right nesting level.
-    pub(super) fn render(&self, depth: usize) -> Result<String> {
-        let pad = "  ".repeat(depth);
-        let mut out = String::new();
-        render_comment(&mut out, &self.comment.borrow(), &pad);
-        out.push_str(&self.render_header(&pad)?);
-        out.push_str(&self.body.render(depth + 1)?);
-        out.push_str(&pad);
-        out.push_str("}\n");
-        Ok(out)
-    }
-
-    /// Parse this builder block into an `hcl::edit` CST `Block`, rendered at
-    /// indent `depth` so it inserts cleanly into an editable document. The
-    /// resulting block's decor already carries the correct indentation.
-    pub(super) fn to_edit_block(&self, depth: usize) -> Result<hcl::edit::structure::Block> {
-        let text = self.render(depth)?;
-        let body: hcl::edit::structure::Body = text
-            .parse()
-            .map_err(|e| to_err(format!("hcl block build error: {e}")))?;
-        body.into_blocks()
-            .next()
-            .ok_or_else(|| to_err("hcl block build error: no block produced"))
-    }
+    };
+    let cx = value::From {
+        dup: r.dup,
+        read,
+        holes: &holes,
+        text: original,
+    };
+    Ok(Some(value::from_hcl(&decoded, &cx).map_err(|m| {
+        Unreadable {
+            error: match path {
+                Some(p) if !p.is_empty() => err(format!(
+                    "{who}: get {}: {m}",
+                    crate::scripting::fmtpath::render(&hclito::path::to_bufs(p))
+                )),
+                _ => err(format!("{who}: {m}")),
+            },
+            expr: false,
+        }
+    })))
 }
 
-impl UserData for HclBody {
-    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method_mut(
-            "with_attribute",
-            |lua, body, (key, value): (String, Value)| -> Result<HclBody> {
-                body.add_attribute(lua, &key, value)?;
-                Ok(body.clone())
-            },
-        );
-        methods.add_method_mut(
-            "with_block",
-            |_, body, block: UserDataRef<HclBlock>| -> Result<HclBody> {
-                body.add_block(&block);
-                Ok(body.clone())
-            },
-        );
-        methods.add_method_mut("with_comment", |_, body, text: String| -> Result<HclBody> {
-            body.add_comment(&text)?;
-            Ok(body.clone())
-        });
-        methods.add_method("to_string", |_, body, ()| body.render(0));
-        methods.add_meta_method(mlua::MetaMethod::ToString, |_, body, ()| body.render(0));
-    }
+fn parse(lua: &Lua, text: String, opts: Option<LuaValue>) -> Result<LuaValue> {
+    let o = Opts::read("hcl.parse", opts, READ_KEYS)?;
+    let r = ReadOpts::new(&o);
+    let doc = Document::parse_with(&text, &r.parse).map_err(|e| {
+        err(located(
+            &text,
+            usize::from(e.offset),
+            &format!("hcl.parse: {}", e.message),
+        ))
+    })?;
+    let v = decode_doc("hcl.parse", &doc, None, &r, value::Read::Spec)?.expect("the root exists");
+    codec::to_lua(lua, &v)
 }
 
-impl UserData for HclBlock {
-    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method_mut("with_label", |_, block, label: String| {
-            block.labels.borrow_mut().push(label);
-            Ok(block.clone())
-        });
-        methods.add_method_mut(
-            "with_attribute",
-            |lua, block, (key, value): (String, Value)| -> Result<HclBlock> {
-                block.body.add_attribute(lua, &key, value)?;
-                Ok(block.clone())
-            },
-        );
-        methods.add_method_mut(
-            "with_block",
-            |_, block, child: UserDataRef<HclBlock>| -> Result<HclBlock> {
-                block.body.add_block(&child);
-                Ok(block.clone())
-            },
-        );
-        methods.add_method_mut(
-            "with_comment",
-            |_, block, text: String| -> Result<HclBlock> {
-                block.add_comment(&text)?;
-                Ok(block.clone())
-            },
-        );
-        methods.add_method("to_string", |_, block, ()| block.render(0));
-        methods.add_meta_method(mlua::MetaMethod::ToString, |_, block, ()| block.render(0));
+fn to_string(lua: &Lua, data: LuaValue, opts: Option<LuaValue>, body: bool) -> Result<String> {
+    let who = if body {
+        "hcl.to_body_string"
+    } else {
+        "hcl.to_string"
+    };
+    let o = Opts::read(who, opts, LAYOUT_KEYS)?;
+    let layout = layout_of(&o);
+    if body && !matches!(&data, LuaValue::Table(_)) {
+        return Err(err(format!(
+            "{who}: expected a table, got {}",
+            type_name(&data)
+        )));
     }
+    let v = codec::to_data_for(lua, &data, "hcl")?;
+    if body && !v.is_object() {
+        return Err(err(format!("{who}: expected a table, got array")));
+    }
+    let (hv, fill) = value::to_hcl(&v, "").map_err(|m| err(format!("hcl serialize error: {m}")))?;
+    let out = if body {
+        hv.to_hcl_template_string_with(&layout)
+    } else {
+        hv.to_expr_template_string_with(&layout)
+    };
+    let out = out.map_err(|e| err(format!("{who}: {}", build_message(&e))))?;
+    fill.fill(&out).map_err(|m| err(format!("{who}: {m}")))
 }
 
-/// Register the `hcl` module on `lua`.
 pub fn register(lua: &Lua) -> Result<()> {
-    let module = lua.create_table()?;
+    let module: Table = lua.create_table()?;
 
-    // hcl.parse(text) -> value
     module.set(
         "parse",
-        lua.create_function(|lua, (text, name): (String, Option<String>)| -> Result<Value> {
-            let value: hcl::Value =
-                hcl::from_str(&text).map_err(|e| parse_err(&name, e))?;
-            lua.to_value(&value)
-        })?,
+        lua.function(
+            "hcl.parse",
+            |lua, (text, opts): (String, Option<LuaValue>)| parse(lua, text, opts),
+        )?,
     )?;
-
-    // hcl.to_string(value) -> String
-    // Serialize a Lua value (e.g. a parsed/constructed table) to HCL
-    // text. Like toml, this does not necessarily round-trip.
     module.set(
         "to_string",
-        lua.create_function(|lua, value: Value| -> Result<String> {
-            let data = crate::scripting::codec::to_data(lua, &value, "hcl serialize error")?;
-            let expr = hcl::Expression::from(convert::data_to_hcl(&data).map_err(to_err)?);
-            let v: hcl::Value = hcl::eval::Evaluate::evaluate(&expr, &hcl::eval::Context::new())
-                .map_err(|e| to_err(format!("hcl serialize error: {e}")))?;
-            hcl::to_string(&v).map_err(|e| to_err(format!("hcl serialize error: {e}")))
-        })?,
+        lua.function(
+            "hcl.to_string",
+            |lua, (data, opts): (LuaValue, Option<LuaValue>)| to_string(lua, data, opts, false),
+        )?,
     )?;
-
-    // hcl.builder() -> HclBody
     module.set(
-        "builder",
-        lua.create_function(|_, ()| Ok(HclBody::default()))?,
+        "to_body_string",
+        lua.function(
+            "hcl.to_body_string",
+            |lua, (data, opts): (LuaValue, Option<LuaValue>)| to_string(lua, data, opts, true),
+        )?,
     )?;
-
-    // hcl.block(ident) -> HclBlock
-    module.set(
-        "block",
-        lua.create_function(|_, ident: String| {
-            Ok(HclBlock {
-                ident,
-                labels: Rc::new(RefCell::new(Vec::new())),
-                body: HclBody::default(),
-                comment: Rc::new(RefCell::new(None)),
-            })
-        })?,
-    )?;
-
-    // hcl.expr(text) -> HclExpr
-    // Parse a raw HCL expression (bare keyword, traversal `var.foo`,
-    // function call, ...). Emitted verbatim, unquoted.
-    module.set(
-        "expr",
-        lua.create_function(|_, text: String| -> Result<HclExpr> {
-            let expr: hcl::Expression = text
-                .parse()
-                .map_err(|e| to_err(format!("hcl expression error: {e}")))?;
-            Ok(HclExpr(expr))
-        })?,
-    )?;
-
-    // hcl.ident(name) -> HclExpr
-    // A bare identifier/variable reference (e.g. `string`), validated.
-    module.set(
-        "ident",
-        lua.create_function(|_, name: String| -> Result<HclExpr> {
-            let var = hcl::Variable::new(name.as_str())
-                .map_err(|e| to_err(format!("hcl identifier error: {e}")))?;
-            Ok(HclExpr(hcl::Expression::Variable(var)))
-        })?,
-    )?;
-
-    // hcl.edit(text) -> HclDoc
-    // Parse HCL into a format-preserving editable handle. Unlike `parse`
-    // (which is lossy and yields plain Lua values), this keeps the
-    // document's layout and comments; edits are surgical.
-    module.set(
-        "edit",
-        lua.create_function(|_, (text, name): (String, Option<String>)| -> Result<HclDoc> {
-            let body: hcl::edit::structure::Body =
-                text.parse().map_err(|e| parse_err(&name, e))?;
-            Ok(HclDoc::new(Rc::new(RefCell::new(body))))
-        })?,
-    )?;
+    edit::register(lua, &module)?;
+    builder::register(lua, &module)?;
+    typed::register(lua, &module)?;
 
     lua.globals().set("hcl", module)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod array_marker_tests {
+    use super::*;
+    use mlua::LuaSerdeExt;
+
+    fn marked(src: &str) -> bool {
+        let lua = Lua::new();
+        register(&lua).unwrap();
+        let t: mlua::Table = lua.load(src).eval().unwrap();
+        t.metatable().is_some_and(|m| m == lua.array_metatable())
+    }
+
+    #[test]
+    fn empty_lists_are_marked() {
+        for src in [
+            "return hcl.edit('a = []'):items({'a'})",
+            "return hcl.edit('b {}'):select({{'b'}})[1]:labels()",
+            "return hcl.edit(''):select({'zz', any})",
+            "return hcl.parse('a = []').a",
+        ] {
+            assert!(marked(src), "{src}");
+        }
+    }
+
+    #[test]
+    fn nested_label_lists_are_marked() {
+        assert!(marked(
+            "return hcl.edit('x {}'):select({{'x'}})[1]:labels()"
+        ));
+    }
 }

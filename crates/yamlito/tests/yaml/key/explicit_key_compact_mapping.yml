@@ -1,0 +1,8 @@
+- sun: yellow
+- ? earth: blue
+  : moon: white
+- ? : x
+- ? a: 1
+    b: 2
+  : c: 3
+    d: 4

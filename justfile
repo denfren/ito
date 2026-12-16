@@ -1,84 +1,99 @@
-# ito — a Luau script runner for config files
+mod dotenvito 'crates/dotenvito/Justfile'
+mod hclito 'crates/hclito/Justfile'
+mod jsonito 'crates/jsonito/Justfile'
+mod tomlito 'crates/tomlito/Justfile'
+mod yamlito 'crates/yamlito/Justfile'
 
-# List available recipes
+# Container runtime: $CONTAINER if set, else the first of container (Apple), podman, docker.
+container := env("CONTAINER", `for c in container podman docker; do command -v $c >/dev/null 2>&1 && { echo $c; break; }; done; true`)
+# SELinux relabelling is a podman/docker flag; Apple's `container` has no such option.
+secopt := if container == "container" { "" } else { "--security-opt label=disable" }
+img := "ito-test"
+platform := env("PLATFORM", "linux/amd64")
+root := source_directory()
+
 default:
     @just --list
 
-# ---- Build ----
 
-# Build both binaries (debug)
 build:
     cargo build
 
-# Build with release optimizations
 build-release:
     cargo build --release
 
-# Type-check without producing binaries
 check:
     cargo check
 
-# ---- Test ----
 
-# Run the full test suite
-test:
-    cargo test
+# Run the full test suite on the host with cargo.
+test *args:
+    cargo test --workspace {{args}}
 
-# Run tests and update all insta snapshots in place
+# Run the full suite in the container (baked HCL corpus/Go tooling, ITO_FULL=1).
+test-container *args: image
+    {{container}} run --rm --platform {{platform}} {{secopt}} \
+        -v "{{root}}":/work \
+        -v {{img}}-cargo:/cache/cargo -v {{img}}-target:/cache/target \
+        {{img}} sh -c 'cargo nextest run --workspace {{args}} && cargo test --workspace --doc'
+
+# Run tests and update all insta snapshots in place.
 test-accept:
-    INSTA_UPDATE=always cargo test
+    INSTA_UPDATE=always cargo test --workspace --no-fail-fast
 
-# ---- Lint / format ----
+_check:
+    #!/usr/bin/env bash
+    if [ -z "{{container}}" ] || ! command -v "{{container}}" >/dev/null 2>&1; then
+        echo "error: no container runtime found; install podman or docker (or set CONTAINER=...)" >&2
+        exit 1
+    fi
 
-# Format code with rustfmt
+# Build the test container image.
+image: _check
+    {{container}} build --platform {{platform}} -t {{img}} -f {{root}}/Containerfile {{root}}
+
+# Interactive shell in the container.
+shell: image
+    {{container}} run --rm --platform {{platform}} -it {{secopt}} \
+        -v "{{root}}":/work \
+        -v {{img}}-cargo:/cache/cargo -v {{img}}-target:/cache/target \
+        {{img}} bash
+
+
 fmt:
     cargo fmt
 
-# Verify formatting (CI)
 fmt-check:
     cargo fmt --all --check
 
-# Clippy across the workspace, warnings denied (CI)
 clippy:
     cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-# Everything CI should run
 ci: fmt-check clippy test
 
-# ---- Docs ----
 
-# Build the mdbook site into docs/book/ (requires mdbook)
 docs:
     mdbook build docs
 
-# Serve the mdbook site on http://localhost:3000 (requires mdbook)
 docs-serve:
     mdbook serve docs
 
-# View the embedded help (append a topic, e.g. `just doc fs`)
 doc topic="":
     cargo run --quiet --bin ito -- --doc {{topic}}
 
-# ---- Run ----
 
-# Run a script with the debug `ito` binary: `just run path/to/script.luau args...`
 run script *args:
     cargo run --quiet --bin ito -- {{script}} {{args}}
 
-# Run a script with the debug `ied` binary
 run-ied script *args:
     cargo run --quiet --bin ied -- {{script}} {{args}}
 
-# ---- Install / release ----
 
-# Install both binaries from source
 install:
     cargo install --path ito
 
-# Build distributable artifacts with cargo-dist
 dist:
     dist build
 
-# Show the cargo-dist release plan
 dist-plan:
     dist plan

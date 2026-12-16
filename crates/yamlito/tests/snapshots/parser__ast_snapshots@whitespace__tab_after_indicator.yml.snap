@@ -1,0 +1,31 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::ast_string(&tree)"
+input_file: crates/yamlito/tests/yaml/whitespace/tab_after_indicator.yml
+---
+Stream
+  Document
+    BlockSequence (5 entries)
+      Scalar [plain] "a"
+        decoded="a" value=String("a")
+      Scalar [plain] "b"
+        decoded="b" value=String("b")
+      BlockMapping (1 entries)
+        Entry
+          Key
+            Scalar [plain] "k"
+              decoded="k" value=String("k")
+          Value
+            Scalar [plain] "v"
+              decoded="v" value=String("v")
+      FlowSequence (1 entries)
+        Scalar [plain] "x"
+          decoded="x" value=String("x")
+      BlockMapping (1 entries)
+        Entry
+          Key
+            Scalar [plain] "e"
+              decoded="e" value=String("e")
+          Value
+            Scalar [plain] "f"
+              decoded="f" value=String("f")

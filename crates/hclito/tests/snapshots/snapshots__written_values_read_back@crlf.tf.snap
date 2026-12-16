@@ -1,0 +1,9 @@
+---
+source: tests/snapshots.rs
+expression: text
+input_file: tests/hcl/crlf.tf
+---
+a = 1
+b = {
+  c = "x"
+}

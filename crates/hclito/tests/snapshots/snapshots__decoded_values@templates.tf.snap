@@ -1,0 +1,6 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/templates.tf
+---
+error: text contains a template sequence (`${…}`/`%{…}`), which is not a literal; write `$${`/`%%{` for the text itself at byte 110 (line 3, column 18)

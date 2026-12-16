@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/dangling_operator.tf
+---
+1:7 Syntax expected an expression
+-- value: Syntax at byte 7: expected an expression

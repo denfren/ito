@@ -1,0 +1,16 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/only_comment.tf
+---
+=== insert_member (end)
+# only a comment
+added = "v"
+=== insert_member (front)
+# only a comment
+added = [1, 2]
+=== insert_item (block)
+# only a comment
+added_block "l" {
+  k = 1
+}

@@ -1,6 +1,3 @@
-//! A reader that goes away (`| head`) ends the run with 141 (128 + SIGPIPE),
-//! quietly, and a `pcall` around the write cannot hide it.
-
 use std::process::{Command, Stdio};
 
 fn run_into_dead_pipe(src: &str) -> (Option<i32>, String) {
@@ -13,10 +10,13 @@ fn run_into_dead_pipe(src: &str) -> (Option<i32>, String) {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // Drop the read end without reading: the first write that lands raises EPIPE.
+
     drop(child.stdout.take());
     let out = child.wait_with_output().unwrap();
-    (out.status.code(), String::from_utf8_lossy(&out.stderr).into())
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into(),
+    )
 }
 
 #[test]

@@ -1,0 +1,424 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/expressions.tf
+---
+=== insert_member (end)
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+added     = "v"
+
+=== insert_member (front)
+added     = [1, 2]
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+
+=== insert_item (block)
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+added_block "l" {
+  k = 1
+}
+
+=== set (first)
+numbers   = { x = 1 }
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+
+=== remove (first)
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+
+=== rename (first)
+renamed   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+
+=== leading comment (first)
+# a note
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+
+=== trailing comment (first)
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007] # a note
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+
+=== move (first to end)
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+
+=== remove (middle)
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+
+=== remove, keeping comments (middle)
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+
+=== move (middle to front)
+nestedc   = a ? b : c ? d : e
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+
+=== leading comment (middle)
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+# a note
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+
+=== clear leading comment (middle)
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = xs[*].name
+
+=== remove (last)
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+
+=== insert after last, then set last
+numbers   = [0, 1, -1, 1.5, 1e3, 2.5E-2, 007]
+literals  = [true, false, null]
+tuple     = [1, "two", [3], { four = 4 }]
+object    = { a = 1, "b c" = 2, (key) = 3, d : 4 }
+multiline = {
+  a = 1
+  b = [
+    1,
+    2,
+  ]
+}
+arith     = 1 + 2 * 3 - 4 / 5 % 6
+logic     = a && b || !c
+compare   = a == b && c != d && e < f && g >= h
+cond      = x ? y : z
+nestedc   = a ? b : c ? d : e
+call      = max(1, 2, [3, 4]...)
+ns        = provider::fn::name(1)
+index     = a.b[0].c["k"].*.d[*].e
+legacy    = a.0[1]
+paren     = (1 + 2) * 3
+forlist   = [for x in xs : upper(x) if x != ""]
+forobj    = { for k, v in m : k => v... if v != null }
+splat     = 0
+added     = 1

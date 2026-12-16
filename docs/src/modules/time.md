@@ -140,9 +140,13 @@ required to stay non-negative.
 `time.days(1)` are the same delta, `add_tz`/`add_local` included (across a
 DST change the wall clock moves by an hour). Only **months and years** are
 calendar units: `time.parse_delta` rejects them since neither has a fixed
-length in seconds, while `add_*`/`sub_*` accept them (`"1M"`, `"1month"`,
-`"2y"`) on top of the `parse_delta` grammar, anchored at the timestamp in the
-function's zone. The jiff span spellings (`"PT1H"`, `"-1h"`, `"2h ago"`) are
+length in seconds, while `add_*`/`sub_*` accept them (`M`/`month`/`months`,
+`y`/`yr`/`yrs`/`year`/`years`; whole, unsigned counts: `"1M"`, `"2y"`) on top
+of the `parse_delta` grammar. They are only ever applied to a timestamp, in
+the calendar and time zone of the function (UTC for `add_utc`, the named zone
+for `add_tz`, the host zone for `add_local`): January 31 plus `"1M"` is the
+end of February, and a leap-year `"1y"` is the same date a year later. There
+is no function that turns months or years into seconds. The jiff span spellings (`"PT1H"`, `"-1h"`, `"2h ago"`) are
 not accepted.
 
 **`truncate`/`count` stop at the day.** There is no week/month/year unit —
@@ -464,14 +468,21 @@ Reads a delta from a number (seconds) or a duration string.
 
 **Parameters:**
 - `value` — a number of seconds, or a duration string like `"30s"`,
-  `"1h 30min"`, `"4d2h5m"` (humantime grammar; spaces optional, units
-  largest-first).
+  `"1h 30min"`, `"4d2h5m"` (humantime grammar; spaces optional, units in
+  any order). A delta is a fixed number of seconds, so the **longest unit is
+  the week**. Units (case-sensitive): `ns`/`nsec`/`nanos`,
+  `us`/`µs`/`usec`, `ms`/`msec`/`millis`, `s`/`sec`/`secs`/`second`/`seconds`,
+  `m`/`min`/`mins`/`minute`/`minutes`, `h`/`hr`/`hrs`/`hour`/`hours`,
+  `d`/`day`/`days`, `w`/`wk`/`wks`/`week`/`weeks`. A number may carry a
+  fraction (`"1.5h"`).
 
 **Returns:** the delta in seconds.
 
 **Errors:** raises if `value` is a bare numeric string with no unit
 (`"1200"` — write `"1200s"` or pass the number `1200`); raises on a month
-or year unit (`"1month"`, `"1y"` — no fixed length in seconds; use
+or year unit in any spelling (`M`/`month`/`months`, `y`/`yr`/`yrs`/`year`/`years`
+— no fixed length in seconds, and no 30-day or 365-day approximation is
+offered; use
 `time.add_utc`/`time.sub_utc` or the `_local`/`_tz` variants, which anchor
 at a timestamp); raises on a leading `-` (deltas are unsigned; use `sub_*`);
 raises on any other unparseable string; raises if a numeric `value` is
@@ -545,8 +556,9 @@ Floors a delta to whole units, returning the result in seconds.
 
 **Parameters:**
 - `value` — anything `time.parse_delta` accepts.
-- `unit` — one of `"s"`, `"m"`, `"h"`, `"d"` (long
-  spellings also accepted). No finer unit than second, no coarser than day
+- `unit` — one of `"s"`, `"m"`, `"h"`, `"d"`, or a long spelling:
+  `"sec"`/`"secs"`/`"second"`/`"seconds"`, `"min"`/`"mins"`/`"minute"`/`"minutes"`,
+  `"hr"`/`"hrs"`/`"hour"`/`"hours"`, `"day"`/`"days"` (case-sensitive). No finer unit than second, no coarser than day
   — `minutes`/`hours`/`days` are this module's fixed-length builders, and
   anything longer has no fixed length in seconds.
 
@@ -593,7 +605,8 @@ duration (a day is 24 hours).
 **Parameters:**
 - `t` — a timestamp to shift from.
 - `delta` — a number of seconds, or a string in `time.parse_delta`'s grammar
-  (`"1h30m"`) **plus** months and years (`"1M"`, `"1month"`, `"2y"`, also
+  (`"1h30m"`) **plus** months and years (`M`/`month`/`months`,
+  `y`/`yr`/`yrs`/`year`/`years`, whole, unsigned counts only: `"1M"`, `"1month"`, `"2y"`, also
   combined: `"1M 2d"`) — accepted here because `t` gives them something to
   anchor to, in UTC. Months/years apply first, then the fixed part. The ISO
   8601 and jiff spellings (`"PT1H"`, `"-1h"`, `"2h ago"`) are not accepted.

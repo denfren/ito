@@ -1,0 +1,42 @@
+---
+source: tests/snapshots.rs
+expression: "format!(\"{:#?}\", tree.root())"
+---
+DOCUMENT@0..32
+  ENTRY@0..27
+    KEY@0..1
+      BARE_KEY@0..1 "a"
+    WHITESPACE@1..2 " "
+    EQ@2..3 "="
+    WHITESPACE@3..4 " "
+    INLINE_TABLE@4..27
+      L_BRACE@4..5 "{"
+      WHITESPACE@5..6 " "
+      ENTRY@6..11
+        KEY@6..7
+          BARE_KEY@6..7 "b"
+        WHITESPACE@7..8 " "
+        EQ@8..9 "="
+        WHITESPACE@9..10 " "
+        SCALAR@10..11
+          INTEGER@10..11 "1"
+      COMMA@11..12 ","
+      WHITESPACE@12..13 " "
+      ENTRY@13..25
+        KEY@13..16
+          BARE_KEY@13..14 "c"
+          DOT@14..15 "."
+          BARE_KEY@15..16 "d"
+        WHITESPACE@16..17 " "
+        EQ@17..18 "="
+        WHITESPACE@18..19 " "
+        ARRAY@19..25
+          L_BRACKET@19..20 "["
+          SCALAR@20..24
+            BOOL@20..24 "true"
+          R_BRACKET@24..25 "]"
+      WHITESPACE@25..26 " "
+      R_BRACE@26..27 "}"
+  WHITESPACE@27..28 " "
+  COMMENT@28..31 "# t"
+  NEWLINE@31..32 "\n"

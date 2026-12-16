@@ -1,0 +1,8 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit(\"{\\n  \\\"a\\\": 1,\\n  \\\"b\\\": 2\\n}\\n\", \"{comments = true}\",\nr#\"c:comment({\"a\"}, \"first\"):trailing_comment({\"b\"}, \"last one\"):comment({\"a\"}, nil)\"#)"
+---
+{
+  "a": 1,
+  "b": 2 // last one
+}

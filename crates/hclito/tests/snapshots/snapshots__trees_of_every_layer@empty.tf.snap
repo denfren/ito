@@ -1,0 +1,8 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/empty.tf
+---
+== layer 1
+ROOT@0..0
+  BODY@0..0

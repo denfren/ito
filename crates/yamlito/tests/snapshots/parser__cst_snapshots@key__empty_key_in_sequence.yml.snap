@@ -1,0 +1,71 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/key/empty_key_in_sequence.yml
+---
+STREAM@0..43
+  DOCUMENT@0..42
+    BLOCK_SEQUENCE@0..42
+      BLOCK_SEQUENCE_ENTRY@0..5
+        DASH@0..1 "-"
+        WHITESPACE@1..2 " "
+        BLOCK_MAPPING@2..5
+          BLOCK_MAPPING_ENTRY@2..5
+            NULL_SCALAR@2..2
+            COLON@2..3 ":"
+            WHITESPACE@3..4 " "
+            SCALAR@4..5
+              PLAIN_SCALAR@4..5 "a"
+      NEWLINE@5..6 "\n"
+      BLOCK_SEQUENCE_ENTRY@6..9
+        DASH@6..7 "-"
+        WHITESPACE@7..8 " "
+        BLOCK_MAPPING@8..9
+          BLOCK_MAPPING_ENTRY@8..9
+            NULL_SCALAR@8..8
+            COLON@8..9 ":"
+            NULL_SCALAR@9..9
+      NEWLINE@9..10 "\n"
+      BLOCK_SEQUENCE_ENTRY@10..28
+        DASH@10..11 "-"
+        WHITESPACE@11..12 " "
+        BLOCK_MAPPING@12..28
+          BLOCK_MAPPING_ENTRY@12..21
+            NODE_PROPERTIES@12..17
+              TAG@12..17 "!!str"
+            WHITESPACE@17..18 " "
+            NULL_SCALAR@18..18
+            COLON@18..19 ":"
+            WHITESPACE@19..20 " "
+            SCALAR@20..21
+              PLAIN_SCALAR@20..21 "b"
+          NEWLINE@21..22 "\n"
+          BLOCK_MAPPING_ENTRY@22..28
+            WHITESPACE@22..24 "  "
+            SCALAR@24..25
+              PLAIN_SCALAR@24..25 "c"
+            COLON@25..26 ":"
+            WHITESPACE@26..27 " "
+            SCALAR@27..28
+              PLAIN_SCALAR@27..28 "d"
+      NEWLINE@28..29 "\n"
+      BLOCK_SEQUENCE_ENTRY@29..42
+        DASH@29..30 "-"
+        NEWLINE@30..31 "\n"
+        BLOCK_MAPPING@31..42
+          BLOCK_MAPPING_ENTRY@31..36
+            WHITESPACE@31..33 "  "
+            NULL_SCALAR@33..33
+            COLON@33..34 ":"
+            WHITESPACE@34..35 " "
+            SCALAR@35..36
+              PLAIN_SCALAR@35..36 "e"
+          NEWLINE@36..37 "\n"
+          BLOCK_MAPPING_ENTRY@37..42
+            WHITESPACE@37..39 "  "
+            NULL_SCALAR@39..39
+            COLON@39..40 ":"
+            WHITESPACE@40..41 " "
+            SCALAR@41..42
+              PLAIN_SCALAR@41..42 "f"
+  NEWLINE@42..43 "\n"

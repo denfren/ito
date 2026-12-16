@@ -1,0 +1,8 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/unclosed_bracket.tf
+---
+1:4 Syntax this value has an unclosed or mismatched bracket
+1:9 Syntax expected `]`
+-- value: Syntax at byte 4: this value has an unclosed or mismatched bracket

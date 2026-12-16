@@ -175,7 +175,8 @@ beyond the name.
 
 **Errors:** if the connection cannot be established — unreachable host,
 auth failure, an unknown host key (unless `tofu`), a *changed* host key; the
-message includes ssh's reason. Raises if `options.tofu` is not a boolean.
+message includes ssh's reason. Raises on an unknown option key, and if
+`options.tofu` is not a boolean.
 
 ```lua
 local s = ssh.connect("prod")

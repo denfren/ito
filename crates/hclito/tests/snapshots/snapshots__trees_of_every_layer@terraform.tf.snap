@@ -1,0 +1,950 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/terraform.tf
+---
+== layer 1
+ROOT@0..1481
+  BODY@0..1481
+    COMMENT@0..24 "# Provider configuration"
+    NEWLINE@24..25 "\n"
+    BLOCK@25..193
+      IDENT@25..34 "terraform"
+      WHITESPACE@34..35 " "
+      L_BRACE@35..36 "{"
+      BODY@36..192
+        NEWLINE@36..37 "\n"
+        WHITESPACE@37..39 "  "
+        ATTRIBUTE@39..68
+          IDENT@39..55 "required_version"
+          WHITESPACE@55..56 " "
+          EQ@56..57 "="
+          WHITESPACE@57..58 " "
+          RAW@58..68 "\">= 1.5.0\""
+        WHITESPACE@68..69 " "
+        COMMENT@69..88 "// trailing comment"
+        NEWLINE@88..89 "\n"
+        NEWLINE@89..90 "\n"
+        WHITESPACE@90..92 "  "
+        BLOCK@92..191
+          IDENT@92..110 "required_providers"
+          WHITESPACE@110..111 " "
+          L_BRACE@111..112 "{"
+          BODY@112..190
+            NEWLINE@112..113 "\n"
+            WHITESPACE@113..117 "    "
+            ATTRIBUTE@117..187
+              IDENT@117..120 "aws"
+              WHITESPACE@120..121 " "
+              EQ@121..122 "="
+              WHITESPACE@122..123 " "
+              RAW@123..187 "{\n      source  = \"ha ..."
+            NEWLINE@187..188 "\n"
+            WHITESPACE@188..190 "  "
+          R_BRACE@190..191 "}"
+        NEWLINE@191..192 "\n"
+      R_BRACE@192..193 "}"
+    NEWLINE@193..194 "\n"
+    NEWLINE@194..195 "\n"
+    COMMENT@195..219 "/* A block\n   comment */"
+    NEWLINE@219..220 "\n"
+    BLOCK@220..269
+      IDENT@220..228 "provider"
+      WHITESPACE@228..229 " "
+      STRING@229..234 "\"aws\""
+      WHITESPACE@234..235 " "
+      L_BRACE@235..236 "{"
+      BODY@236..268
+        NEWLINE@236..237 "\n"
+        WHITESPACE@237..239 "  "
+        ATTRIBUTE@239..258
+          IDENT@239..245 "region"
+          WHITESPACE@245..246 " "
+          EQ@246..247 "="
+          WHITESPACE@247..248 " "
+          RAW@248..258 "var.region"
+        WHITESPACE@258..259 " "
+        COMMENT@259..267 "# inline"
+        NEWLINE@267..268 "\n"
+      R_BRACE@268..269 "}"
+    NEWLINE@269..270 "\n"
+    NEWLINE@270..271 "\n"
+    BLOCK@271..395
+      IDENT@271..279 "variable"
+      WHITESPACE@279..280 " "
+      STRING@280..286 "\"tags\""
+      WHITESPACE@286..287 " "
+      L_BRACE@287..288 "{"
+      BODY@288..394
+        NEWLINE@288..289 "\n"
+        WHITESPACE@289..291 "  "
+        ATTRIBUTE@291..312
+          IDENT@291..295 "type"
+          WHITESPACE@295..299 "    "
+          EQ@299..300 "="
+          WHITESPACE@300..301 " "
+          RAW@301..312 "map(string)"
+        NEWLINE@312..313 "\n"
+        WHITESPACE@313..315 "  "
+        ATTRIBUTE@315..393
+          IDENT@315..322 "default"
+          WHITESPACE@322..323 " "
+          EQ@323..324 "="
+          WHITESPACE@324..325 " "
+          RAW@325..393 "{\n    Name        = \" ..."
+        NEWLINE@393..394 "\n"
+      R_BRACE@394..395 "}"
+    NEWLINE@395..396 "\n"
+    NEWLINE@396..397 "\n"
+    BLOCK@397..1178
+      IDENT@397..403 "locals"
+      WHITESPACE@403..404 " "
+      L_BRACE@404..405 "{"
+      BODY@405..1177
+        NEWLINE@405..406 "\n"
+        WHITESPACE@406..408 "  "
+        ATTRIBUTE@408..469
+          IDENT@408..413 "names"
+          WHITESPACE@413..416 "   "
+          EQ@416..417 "="
+          WHITESPACE@417..418 " "
+          RAW@418..469 "[for s in var.servers ..."
+        NEWLINE@469..470 "\n"
+        WHITESPACE@470..472 "  "
+        ATTRIBUTE@472..534
+          IDENT@472..479 "by_name"
+          WHITESPACE@479..480 " "
+          EQ@480..481 "="
+          WHITESPACE@481..482 " "
+          RAW@482..534 "{for s in var.servers ..."
+        NEWLINE@534..535 "\n"
+        WHITESPACE@535..537 "  "
+        ATTRIBUTE@537..566
+          IDENT@537..542 "first"
+          WHITESPACE@542..545 "   "
+          EQ@545..546 "="
+          WHITESPACE@546..547 " "
+          RAW@547..566 "var.servers[0].name"
+        NEWLINE@566..567 "\n"
+        WHITESPACE@567..569 "  "
+        ATTRIBUTE@569..592
+          IDENT@569..575 "legacy"
+          WHITESPACE@575..577 "  "
+          EQ@577..578 "="
+          WHITESPACE@578..579 " "
+          RAW@579..592 "var.list.0.id"
+        NEWLINE@592..593 "\n"
+        WHITESPACE@593..595 "  "
+        ATTRIBUTE@595..627
+          IDENT@595..602 "all_ids"
+          WHITESPACE@602..603 " "
+          EQ@603..604 "="
+          WHITESPACE@604..605 " "
+          RAW@605..627 "aws_instance.web[*].id"
+        NEWLINE@627..628 "\n"
+        WHITESPACE@628..630 "  "
+        ATTRIBUTE@630..658
+          IDENT@630..634 "also"
+          WHITESPACE@634..638 "    "
+          EQ@638..639 "="
+          WHITESPACE@639..640 " "
+          RAW@640..658 "var.servers.*.name"
+        NEWLINE@658..659 "\n"
+        WHITESPACE@659..661 "  "
+        ATTRIBUTE@661..721
+          IDENT@661..665 "cond"
+          WHITESPACE@665..669 "    "
+          EQ@669..670 "="
+          WHITESPACE@670..671 " "
+          RAW@671..721 "var.a > 1 && !var.b | ..."
+        NEWLINE@721..722 "\n"
+        WHITESPACE@722..724 "  "
+        ATTRIBUTE@724..758
+          IDENT@724..728 "math"
+          WHITESPACE@728..732 "    "
+          EQ@732..733 "="
+          WHITESPACE@733..734 " "
+          RAW@734..758 "-1 + 2 * (3 - 4) / 5 % 2"
+        NEWLINE@758..759 "\n"
+        WHITESPACE@759..761 "  "
+        ATTRIBUTE@761..827
+          IDENT@761..767 "nested"
+          WHITESPACE@767..769 "  "
+          EQ@769..770 "="
+          WHITESPACE@770..771 " "
+          RAW@771..827 "[\n    1,\n    2.5,\n    ..."
+        NEWLINE@827..828 "\n"
+        WHITESPACE@828..830 "  "
+        ATTRIBUTE@830..874
+          IDENT@830..832 "fn"
+          WHITESPACE@832..838 "      "
+          EQ@838..839 "="
+          WHITESPACE@839..840 " "
+          RAW@840..874 "merge(local.a, local. ..."
+        NEWLINE@874..875 "\n"
+        WHITESPACE@875..877 "  "
+        ATTRIBUTE@877..929
+          IDENT@877..879 "ns"
+          WHITESPACE@879..885 "      "
+          EQ@885..886 "="
+          WHITESPACE@886..887 " "
+          RAW@887..929 "provider::aws::arn_pa ..."
+        NEWLINE@929..930 "\n"
+        WHITESPACE@930..932 "  "
+        ATTRIBUTE@932..1001
+          IDENT@932..935 "tpl"
+          WHITESPACE@935..940 "     "
+          EQ@940..941 "="
+          WHITESPACE@941..942 " "
+          RAW@942..1001 "\"Hello, ${var.name}!  ..."
+        NEWLINE@1001..1002 "\n"
+        WHITESPACE@1002..1004 "  "
+        ATTRIBUTE@1004..1053
+          IDENT@1004..1010 "direct"
+          WHITESPACE@1010..1012 "  "
+          EQ@1012..1013 "="
+          WHITESPACE@1013..1014 " "
+          RAW@1014..1053 "\"%{ if var.a }yes%{ e ..."
+        NEWLINE@1053..1054 "\n"
+        WHITESPACE@1054..1056 "  "
+        ATTRIBUTE@1056..1084
+          IDENT@1056..1061 "strip"
+          WHITESPACE@1061..1064 "   "
+          EQ@1064..1065 "="
+          WHITESPACE@1065..1066 " "
+          RAW@1066..1084 "\"a ${~ var.x ~} b\""
+        NEWLINE@1084..1085 "\n"
+        WHITESPACE@1085..1087 "  "
+        ATTRIBUTE@1087..1145
+          IDENT@1087..1090 "esc"
+          WHITESPACE@1090..1095 "     "
+          EQ@1095..1096 "="
+          WHITESPACE@1096..1097 " "
+          RAW@1097..1145 "\"tab\\there \\\"quoted\\\" ..."
+        NEWLINE@1145..1146 "\n"
+        WHITESPACE@1146..1148 "  "
+        ATTRIBUTE@1148..1176
+          IDENT@1148..1153 "multi"
+          WHITESPACE@1153..1156 "   "
+          EQ@1156..1157 "="
+          WHITESPACE@1157..1158 " "
+          RAW@1158..1176 "\"${\n    var.a\n  }\""
+        NEWLINE@1176..1177 "\n"
+      R_BRACE@1177..1178 "}"
+    NEWLINE@1178..1179 "\n"
+    NEWLINE@1179..1180 "\n"
+    BLOCK@1180..1454
+      IDENT@1180..1188 "resource"
+      WHITESPACE@1188..1189 " "
+      STRING@1189..1203 "\"aws_instance\""
+      WHITESPACE@1203..1204 " "
+      STRING@1204..1209 "\"web\""
+      WHITESPACE@1209..1210 " "
+      L_BRACE@1210..1211 "{"
+      BODY@1211..1453
+        NEWLINE@1211..1212 "\n"
+        WHITESPACE@1212..1214 "  "
+        ATTRIBUTE@1214..1229
+          IDENT@1214..1217 "ami"
+          WHITESPACE@1217..1218 " "
+          EQ@1218..1219 "="
+          WHITESPACE@1219..1220 " "
+          RAW@1220..1229 "\"ami-123\""
+        NEWLINE@1229..1230 "\n"
+        WHITESPACE@1230..1232 "  "
+        ATTRIBUTE@1232..1310
+          IDENT@1232..1241 "user_data"
+          WHITESPACE@1241..1242 " "
+          EQ@1242..1243 "="
+          WHITESPACE@1243..1244 " "
+          RAW@1244..1310 "<<-EOT\n    #!/bin/bas ..."
+        NEWLINE@1310..1311 "\n"
+        WHITESPACE@1311..1313 "  "
+        ATTRIBUTE@1313..1344
+          IDENT@1313..1316 "raw"
+          WHITESPACE@1316..1317 " "
+          EQ@1317..1318 "="
+          WHITESPACE@1318..1319 " "
+          RAW@1319..1344 "<<EOT\nno strip\n  here ..."
+        NEWLINE@1344..1345 "\n"
+        NEWLINE@1345..1346 "\n"
+        WHITESPACE@1346..1348 "  "
+        BLOCK@1348..1394
+          IDENT@1348..1364 "ebs_block_device"
+          WHITESPACE@1364..1365 " "
+          L_BRACE@1365..1366 "{"
+          BODY@1366..1393
+            WHITESPACE@1366..1367 " "
+            ATTRIBUTE@1367..1392
+              IDENT@1367..1378 "device_name"
+              WHITESPACE@1378..1379 " "
+              EQ@1379..1380 "="
+              WHITESPACE@1380..1381 " "
+              RAW@1381..1392 "\"/dev/sda1\""
+            WHITESPACE@1392..1393 " "
+          R_BRACE@1393..1394 "}"
+        NEWLINE@1394..1395 "\n"
+        WHITESPACE@1395..1397 "  "
+        BLOCK@1397..1405
+          IDENT@1397..1402 "empty"
+          WHITESPACE@1402..1403 " "
+          L_BRACE@1403..1404 "{"
+          BODY@1404..1404
+          R_BRACE@1404..1405 "}"
+        NEWLINE@1405..1406 "\n"
+        NEWLINE@1406..1407 "\n"
+        WHITESPACE@1407..1409 "  "
+        BLOCK@1409..1452
+          IDENT@1409..1418 "lifecycle"
+          WHITESPACE@1418..1419 " "
+          L_BRACE@1419..1420 "{"
+          BODY@1420..1451
+            NEWLINE@1420..1421 "\n"
+            WHITESPACE@1421..1425 "    "
+            ATTRIBUTE@1425..1448
+              IDENT@1425..1439 "ignore_changes"
+              WHITESPACE@1439..1440 " "
+              EQ@1440..1441 "="
+              WHITESPACE@1441..1442 " "
+              RAW@1442..1448 "[tags]"
+            NEWLINE@1448..1449 "\n"
+            WHITESPACE@1449..1451 "  "
+          R_BRACE@1451..1452 "}"
+        NEWLINE@1452..1453 "\n"
+      R_BRACE@1453..1454 "}"
+    NEWLINE@1454..1455 "\n"
+    NEWLINE@1455..1456 "\n"
+    BLOCK@1456..1480
+      IDENT@1456..1462 "output"
+      WHITESPACE@1462..1463 " "
+      STRING@1463..1466 "\"x\""
+      WHITESPACE@1466..1467 " "
+      L_BRACE@1467..1468 "{"
+      BODY@1468..1479
+        WHITESPACE@1468..1469 " "
+        ATTRIBUTE@1469..1478
+          IDENT@1469..1474 "value"
+          WHITESPACE@1474..1475 " "
+          EQ@1475..1476 "="
+          WHITESPACE@1476..1477 " "
+          RAW@1477..1478 "1"
+        WHITESPACE@1478..1479 " "
+      R_BRACE@1479..1480 "}"
+    NEWLINE@1480..1481 "\n"
+
+== terraform.required_version (layer 2)
+ROOT@0..10
+  STRING_EXPR@0..10
+    STRING@0..10 "\">= 1.5.0\""
+
+-- terraform.required_version (layer 3)
+ROOT@0..10
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..9 ">= 1.5.0"
+  QUOTE@9..10 "\""
+
+== terraform.required_providers.aws (layer 2)
+ROOT@0..64
+  OBJECT_EXPR@0..64
+    L_BRACE@0..1 "{"
+    NEWLINE@1..2 "\n"
+    WHITESPACE@2..8 "      "
+    OBJECT_ITEM@8..33
+      VARIABLE_EXPR@8..14
+        IDENT@8..14 "source"
+      WHITESPACE@14..16 "  "
+      EQ@16..17 "="
+      WHITESPACE@17..18 " "
+      STRING_EXPR@18..33
+        STRING@18..33 "\"hashicorp/aws\""
+    NEWLINE@33..34 "\n"
+    WHITESPACE@34..40 "      "
+    OBJECT_ITEM@40..58
+      VARIABLE_EXPR@40..47
+        IDENT@40..47 "version"
+      WHITESPACE@47..48 " "
+      EQ@48..49 "="
+      WHITESPACE@49..50 " "
+      STRING_EXPR@50..58
+        STRING@50..58 "\"~> 5.0\""
+    NEWLINE@58..59 "\n"
+    WHITESPACE@59..63 "    "
+    R_BRACE@63..64 "}"
+
+-- terraform.required_providers.aws (layer 3)
+ROOT@0..15
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..14 "hashicorp/aws"
+  QUOTE@14..15 "\""
+
+-- terraform.required_providers.aws (layer 3)
+ROOT@0..8
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..7 "~> 5.0"
+  QUOTE@7..8 "\""
+
+== provider.region (layer 2)
+ROOT@0..10
+  ATTR_EXPR@0..10
+    VARIABLE_EXPR@0..3
+      IDENT@0..3 "var"
+    DOT@3..4 "."
+    IDENT@4..10 "region"
+
+== variable.type (layer 2)
+ROOT@0..11
+  CALL_EXPR@0..11
+    IDENT@0..3 "map"
+    L_PAREN@3..4 "("
+    VARIABLE_EXPR@4..10
+      IDENT@4..10 "string"
+    R_PAREN@10..11 ")"
+
+== variable.default (layer 2)
+ROOT@0..68
+  OBJECT_EXPR@0..68
+    L_BRACE@0..1 "{"
+    NEWLINE@1..2 "\n"
+    WHITESPACE@2..6 "    "
+    OBJECT_ITEM@6..25
+      VARIABLE_EXPR@6..10
+        IDENT@6..10 "Name"
+      WHITESPACE@10..18 "        "
+      EQ@18..19 "="
+      WHITESPACE@19..20 " "
+      STRING_EXPR@20..25
+        STRING@20..25 "\"web\""
+    NEWLINE@25..26 "\n"
+    WHITESPACE@26..30 "    "
+    OBJECT_ITEM@30..48
+      STRING_EXPR@30..42
+        STRING@30..42 "\"quoted-key\""
+      WHITESPACE@42..43 " "
+      EQ@43..44 "="
+      WHITESPACE@44..45 " "
+      STRING_EXPR@45..48
+        STRING@45..48 "\"x\""
+    NEWLINE@48..49 "\n"
+    WHITESPACE@49..53 "    "
+    OBJECT_ITEM@53..64
+      VARIABLE_EXPR@53..56
+        IDENT@53..56 "env"
+      COLON@56..57 ":"
+      WHITESPACE@57..58 " "
+      STRING_EXPR@58..64
+        STRING@58..64 "\"prod\""
+    NEWLINE@64..65 "\n"
+    WHITESPACE@65..67 "  "
+    R_BRACE@67..68 "}"
+
+-- variable.default (layer 3)
+ROOT@0..5
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..4 "web"
+  QUOTE@4..5 "\""
+
+-- variable.default (layer 3)
+ROOT@0..12
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..11 "quoted-key"
+  QUOTE@11..12 "\""
+
+-- variable.default (layer 3)
+ROOT@0..3
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..2 "x"
+  QUOTE@2..3 "\""
+
+-- variable.default (layer 3)
+ROOT@0..6
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..5 "prod"
+  QUOTE@5..6 "\""
+
+== locals.names (layer 2)
+ROOT@0..51
+  FOR_EXPR@0..51
+    L_BRACKET@0..1 "["
+    FOR_INTRO@1..23
+      IDENT@1..4 "for"
+      WHITESPACE@4..5 " "
+      IDENT@5..6 "s"
+      WHITESPACE@6..7 " "
+      IDENT@7..9 "in"
+      WHITESPACE@9..10 " "
+      ATTR_EXPR@10..21
+        VARIABLE_EXPR@10..13
+          IDENT@10..13 "var"
+        DOT@13..14 "."
+        IDENT@14..21 "servers"
+      WHITESPACE@21..22 " "
+      COLON@22..23 ":"
+    WHITESPACE@23..24 " "
+    CALL_EXPR@24..37
+      IDENT@24..29 "upper"
+      L_PAREN@29..30 "("
+      ATTR_EXPR@30..36
+        VARIABLE_EXPR@30..31
+          IDENT@30..31 "s"
+        DOT@31..32 "."
+        IDENT@32..36 "name"
+      R_PAREN@36..37 ")"
+    WHITESPACE@37..38 " "
+    FOR_COND@38..50
+      IDENT@38..40 "if"
+      WHITESPACE@40..41 " "
+      ATTR_EXPR@41..50
+        VARIABLE_EXPR@41..42
+          IDENT@41..42 "s"
+        DOT@42..43 "."
+        IDENT@43..50 "enabled"
+    R_BRACKET@50..51 "]"
+
+== locals.by_name (layer 2)
+ROOT@0..52
+  FOR_EXPR@0..52
+    L_BRACE@0..1 "{"
+    FOR_INTRO@1..23
+      IDENT@1..4 "for"
+      WHITESPACE@4..5 " "
+      IDENT@5..6 "s"
+      WHITESPACE@6..7 " "
+      IDENT@7..9 "in"
+      WHITESPACE@9..10 " "
+      ATTR_EXPR@10..21
+        VARIABLE_EXPR@10..13
+          IDENT@10..13 "var"
+        DOT@13..14 "."
+        IDENT@14..21 "servers"
+      WHITESPACE@21..22 " "
+      COLON@22..23 ":"
+    WHITESPACE@23..24 " "
+    ATTR_EXPR@24..30
+      VARIABLE_EXPR@24..25
+        IDENT@24..25 "s"
+      DOT@25..26 "."
+      IDENT@26..30 "name"
+    WHITESPACE@30..31 " "
+    FAT_ARROW@31..33 "=>"
+    WHITESPACE@33..34 " "
+    VARIABLE_EXPR@34..35
+      IDENT@34..35 "s"
+    ELLIPSIS@35..38 "..."
+    WHITESPACE@38..39 " "
+    FOR_COND@39..51
+      IDENT@39..41 "if"
+      WHITESPACE@41..42 " "
+      ATTR_EXPR@42..51
+        VARIABLE_EXPR@42..43
+          IDENT@42..43 "s"
+        DOT@43..44 "."
+        IDENT@44..51 "enabled"
+    R_BRACE@51..52 "}"
+
+== locals.first (layer 2)
+ROOT@0..19
+  ATTR_EXPR@0..19
+    INDEX_EXPR@0..14
+      ATTR_EXPR@0..11
+        VARIABLE_EXPR@0..3
+          IDENT@0..3 "var"
+        DOT@3..4 "."
+        IDENT@4..11 "servers"
+      L_BRACKET@11..12 "["
+      LITERAL_EXPR@12..13
+        NUMBER@12..13 "0"
+      R_BRACKET@13..14 "]"
+    DOT@14..15 "."
+    IDENT@15..19 "name"
+
+== locals.legacy (layer 2)
+ROOT@0..13
+  ATTR_EXPR@0..13
+    LEGACY_INDEX_EXPR@0..10
+      ATTR_EXPR@0..8
+        VARIABLE_EXPR@0..3
+          IDENT@0..3 "var"
+        DOT@3..4 "."
+        IDENT@4..8 "list"
+      DOT@8..9 "."
+      NUMBER@9..10 "0"
+    DOT@10..11 "."
+    IDENT@11..13 "id"
+
+== locals.all_ids (layer 2)
+ROOT@0..22
+  ATTR_EXPR@0..22
+    SPLAT_EXPR@0..19
+      ATTR_EXPR@0..16
+        VARIABLE_EXPR@0..12
+          IDENT@0..12 "aws_instance"
+        DOT@12..13 "."
+        IDENT@13..16 "web"
+      L_BRACKET@16..17 "["
+      STAR@17..18 "*"
+      R_BRACKET@18..19 "]"
+    DOT@19..20 "."
+    IDENT@20..22 "id"
+
+== locals.also (layer 2)
+ROOT@0..18
+  ATTR_EXPR@0..18
+    SPLAT_EXPR@0..13
+      ATTR_EXPR@0..11
+        VARIABLE_EXPR@0..3
+          IDENT@0..3 "var"
+        DOT@3..4 "."
+        IDENT@4..11 "servers"
+      DOT@11..12 "."
+      STAR@12..13 "*"
+    DOT@13..14 "."
+    IDENT@14..18 "name"
+
+== locals.cond (layer 2)
+ROOT@0..50
+  CONDITIONAL_EXPR@0..50
+    BINARY_EXPR@0..35
+      BINARY_EXPR@0..19
+        BINARY_EXPR@0..9
+          ATTR_EXPR@0..5
+            VARIABLE_EXPR@0..3
+              IDENT@0..3 "var"
+            DOT@3..4 "."
+            IDENT@4..5 "a"
+          WHITESPACE@5..6 " "
+          GT@6..7 ">"
+          WHITESPACE@7..8 " "
+          LITERAL_EXPR@8..9
+            NUMBER@8..9 "1"
+        WHITESPACE@9..10 " "
+        AMP_AMP@10..12 "&&"
+        WHITESPACE@12..13 " "
+        UNARY_EXPR@13..19
+          BANG@13..14 "!"
+          ATTR_EXPR@14..19
+            VARIABLE_EXPR@14..17
+              IDENT@14..17 "var"
+            DOT@17..18 "."
+            IDENT@18..19 "b"
+      WHITESPACE@19..20 " "
+      PIPE_PIPE@20..22 "||"
+      WHITESPACE@22..23 " "
+      BINARY_EXPR@23..35
+        ATTR_EXPR@23..28
+          VARIABLE_EXPR@23..26
+            IDENT@23..26 "var"
+          DOT@26..27 "."
+          IDENT@27..28 "c"
+        WHITESPACE@28..29 " "
+        EQ_EQ@29..31 "=="
+        WHITESPACE@31..32 " "
+        STRING_EXPR@32..35
+          STRING@32..35 "\"x\""
+    WHITESPACE@35..36 " "
+    QUESTION@36..37 "?"
+    WHITESPACE@37..38 " "
+    STRING_EXPR@38..43
+      STRING@38..43 "\"yes\""
+    WHITESPACE@43..44 " "
+    COLON@44..45 ":"
+    WHITESPACE@45..46 " "
+    STRING_EXPR@46..50
+      STRING@46..50 "\"no\""
+
+-- locals.cond (layer 3)
+ROOT@0..3
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..2 "x"
+  QUOTE@2..3 "\""
+
+-- locals.cond (layer 3)
+ROOT@0..5
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..4 "yes"
+  QUOTE@4..5 "\""
+
+-- locals.cond (layer 3)
+ROOT@0..4
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..3 "no"
+  QUOTE@3..4 "\""
+
+== locals.math (layer 2)
+ROOT@0..24
+  BINARY_EXPR@0..24
+    UNARY_EXPR@0..2
+      MINUS@0..1 "-"
+      LITERAL_EXPR@1..2
+        NUMBER@1..2 "1"
+    WHITESPACE@2..3 " "
+    PLUS@3..4 "+"
+    WHITESPACE@4..5 " "
+    BINARY_EXPR@5..24
+      BINARY_EXPR@5..20
+        BINARY_EXPR@5..16
+          LITERAL_EXPR@5..6
+            NUMBER@5..6 "2"
+          WHITESPACE@6..7 " "
+          STAR@7..8 "*"
+          WHITESPACE@8..9 " "
+          PAREN_EXPR@9..16
+            L_PAREN@9..10 "("
+            BINARY_EXPR@10..15
+              LITERAL_EXPR@10..11
+                NUMBER@10..11 "3"
+              WHITESPACE@11..12 " "
+              MINUS@12..13 "-"
+              WHITESPACE@13..14 " "
+              LITERAL_EXPR@14..15
+                NUMBER@14..15 "4"
+            R_PAREN@15..16 ")"
+        WHITESPACE@16..17 " "
+        SLASH@17..18 "/"
+        WHITESPACE@18..19 " "
+        LITERAL_EXPR@19..20
+          NUMBER@19..20 "5"
+      WHITESPACE@20..21 " "
+      PERCENT@21..22 "%"
+      WHITESPACE@22..23 " "
+      LITERAL_EXPR@23..24
+        NUMBER@23..24 "2"
+
+== locals.nested (layer 2)
+ROOT@0..56
+  TUPLE_EXPR@0..56
+    L_BRACKET@0..1 "["
+    NEWLINE@1..2 "\n"
+    WHITESPACE@2..6 "    "
+    LITERAL_EXPR@6..7
+      NUMBER@6..7 "1"
+    COMMA@7..8 ","
+    NEWLINE@8..9 "\n"
+    WHITESPACE@9..13 "    "
+    LITERAL_EXPR@13..16
+      NUMBER@13..16 "2.5"
+    COMMA@16..17 ","
+    NEWLINE@17..18 "\n"
+    WHITESPACE@18..22 "    "
+    LITERAL_EXPR@22..26
+      NUMBER@22..26 "1e10"
+    COMMA@26..27 ","
+    NEWLINE@27..28 "\n"
+    WHITESPACE@28..32 "    "
+    TUPLE_EXPR@32..51
+      L_BRACKET@32..33 "["
+      LITERAL_EXPR@33..37
+        IDENT@33..37 "true"
+      COMMA@37..38 ","
+      WHITESPACE@38..39 " "
+      LITERAL_EXPR@39..44
+        IDENT@39..44 "false"
+      COMMA@44..45 ","
+      WHITESPACE@45..46 " "
+      LITERAL_EXPR@46..50
+        IDENT@46..50 "null"
+      R_BRACKET@50..51 "]"
+    COMMA@51..52 ","
+    NEWLINE@52..53 "\n"
+    WHITESPACE@53..55 "  "
+    R_BRACKET@55..56 "]"
+
+== locals.fn (layer 2)
+ROOT@0..34
+  CALL_EXPR@0..34
+    IDENT@0..5 "merge"
+    L_PAREN@5..6 "("
+    ATTR_EXPR@6..13
+      VARIABLE_EXPR@6..11
+        IDENT@6..11 "local"
+      DOT@11..12 "."
+      IDENT@12..13 "a"
+    COMMA@13..14 ","
+    WHITESPACE@14..15 " "
+    ATTR_EXPR@15..22
+      VARIABLE_EXPR@15..20
+        IDENT@15..20 "local"
+      DOT@20..21 "."
+      IDENT@21..22 "b"
+    COMMA@22..23 ","
+    WHITESPACE@23..24 " "
+    TUPLE_EXPR@24..30
+      L_BRACKET@24..25 "["
+      LITERAL_EXPR@25..26
+        NUMBER@25..26 "1"
+      COMMA@26..27 ","
+      WHITESPACE@27..28 " "
+      LITERAL_EXPR@28..29
+        NUMBER@28..29 "2"
+      R_BRACKET@29..30 "]"
+    ELLIPSIS@30..33 "..."
+    R_PAREN@33..34 ")"
+
+== locals.ns (layer 2)
+ROOT@0..42
+  CALL_EXPR@0..42
+    IDENT@0..8 "provider"
+    COLON_COLON@8..10 "::"
+    IDENT@10..13 "aws"
+    COLON_COLON@13..15 "::"
+    IDENT@15..24 "arn_parse"
+    L_PAREN@24..25 "("
+    STRING_EXPR@25..41
+      STRING@25..41 "\"arn:aws:s3:::x\""
+    R_PAREN@41..42 ")"
+
+-- locals.ns (layer 3)
+ROOT@0..16
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..15 "arn:aws:s3:::x"
+  QUOTE@15..16 "\""
+
+== locals.tpl (layer 2)
+ROOT@0..59
+  STRING_EXPR@0..59
+    STRING@0..59 "\"Hello, ${var.name}!  ..."
+
+-- locals.tpl (layer 3)
+ROOT@0..59
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..8 "Hello, "
+  INTERPOLATION@8..19
+    L_INTERP@8..10 "${"
+    RAW@10..18 "var.name"
+    R_BRACE@18..19 "}"
+  TEMPLATE_LITERAL@19..21 "! "
+  INTERPOLATION@21..34
+    L_INTERP@21..23 "${"
+    RAW@23..33 "upper(\"x\")"
+    R_BRACE@33..34 "}"
+  TEMPLATE_LITERAL@34..58 " $${literal} %%{literal}"
+  QUOTE@58..59 "\""
+
+== locals.direct (layer 2)
+ROOT@0..39
+  STRING_EXPR@0..39
+    STRING@0..39 "\"%{ if var.a }yes%{ e ..."
+
+-- locals.direct (layer 3)
+ROOT@0..39
+  QUOTE@0..1 "\""
+  DIRECTIVE@1..14
+    L_DIRECTIVE@1..3 "%{"
+    RAW@3..13 " if var.a "
+    R_BRACE@13..14 "}"
+  TEMPLATE_LITERAL@14..17 "yes"
+  DIRECTIVE@17..26
+    L_DIRECTIVE@17..19 "%{"
+    RAW@19..25 " else "
+    R_BRACE@25..26 "}"
+  TEMPLATE_LITERAL@26..28 "no"
+  DIRECTIVE@28..38
+    L_DIRECTIVE@28..30 "%{"
+    RAW@30..37 " endif "
+    R_BRACE@37..38 "}"
+  QUOTE@38..39 "\""
+
+== locals.strip (layer 2)
+ROOT@0..18
+  STRING_EXPR@0..18
+    STRING@0..18 "\"a ${~ var.x ~} b\""
+
+-- locals.strip (layer 3)
+ROOT@0..18
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..3 "a "
+  INTERPOLATION@3..15
+    L_INTERP@3..5 "${"
+    TILDE@5..6 "~"
+    RAW@6..13 " var.x "
+    TILDE@13..14 "~"
+    R_BRACE@14..15 "}"
+  TEMPLATE_LITERAL@15..17 " b"
+  QUOTE@17..18 "\""
+
+== locals.esc (layer 2)
+ROOT@0..48
+  STRING_EXPR@0..48
+    STRING@0..48 "\"tab\\there \\\"quoted\\\" ..."
+
+-- locals.esc (layer 3)
+ROOT@0..48
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..47 "tab\\there \\\"quoted\\\"  ..."
+  QUOTE@47..48 "\""
+
+== locals.multi (layer 2)
+ROOT@0..18
+  STRING_EXPR@0..18
+    STRING@0..18 "\"${\n    var.a\n  }\""
+
+-- locals.multi (layer 3)
+ROOT@0..18
+  QUOTE@0..1 "\""
+  INTERPOLATION@1..17
+    L_INTERP@1..3 "${"
+    RAW@3..16 "\n    var.a\n  "
+    R_BRACE@16..17 "}"
+  QUOTE@17..18 "\""
+
+== resource.ami (layer 2)
+ROOT@0..9
+  STRING_EXPR@0..9
+    STRING@0..9 "\"ami-123\""
+
+-- resource.ami (layer 3)
+ROOT@0..9
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..8 "ami-123"
+  QUOTE@8..9 "\""
+
+== resource.user_data (layer 2)
+ROOT@0..66
+  HEREDOC_EXPR@0..66
+    HEREDOC@0..66 "<<-EOT\n    #!/bin/bas ..."
+
+-- resource.user_data (layer 3)
+ROOT@0..66
+  HEREDOC_OPEN@0..7 "<<-EOT\n"
+  TEMPLATE_LITERAL@7..33 "    #!/bin/bash\n    e ..."
+  INTERPOLATION@33..44
+    L_INTERP@33..35 "${"
+    RAW@35..43 "var.name"
+    R_BRACE@43..44 "}"
+  TEMPLATE_LITERAL@44..61 "\"\n      indented\n"
+  WHITESPACE@61..63 "  "
+  HEREDOC_CLOSE@63..66 "EOT"
+
+== resource.raw (layer 2)
+ROOT@0..25
+  HEREDOC_EXPR@0..25
+    HEREDOC@0..25 "<<EOT\nno strip\n  here ..."
+
+-- resource.raw (layer 3)
+ROOT@0..25
+  HEREDOC_OPEN@0..6 "<<EOT\n"
+  TEMPLATE_LITERAL@6..22 "no strip\n  here\n"
+  HEREDOC_CLOSE@22..25 "EOT"
+
+== resource.ebs_block_device.device_name (layer 2)
+ROOT@0..11
+  STRING_EXPR@0..11
+    STRING@0..11 "\"/dev/sda1\""
+
+-- resource.ebs_block_device.device_name (layer 3)
+ROOT@0..11
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..10 "/dev/sda1"
+  QUOTE@10..11 "\""
+
+== resource.lifecycle.ignore_changes (layer 2)
+ROOT@0..6
+  TUPLE_EXPR@0..6
+    L_BRACKET@0..1 "["
+    VARIABLE_EXPR@1..5
+      IDENT@1..5 "tags"
+    R_BRACKET@5..6 "]"
+
+== output.value (layer 2)
+ROOT@0..1
+  LITERAL_EXPR@0..1
+    NUMBER@0..1 "1"

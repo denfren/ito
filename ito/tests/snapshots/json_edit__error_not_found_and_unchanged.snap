@@ -1,0 +1,6 @@
+---
+source: ito/tests/json_edit.rs
+assertion_line: 148
+expression: "edit_err(DOC, \"nil\", r#\"c:remove({\"ports\", 9})\"#)"
+---
+runtime error: json.edit: index 9 is out of range for the 2 items at ports

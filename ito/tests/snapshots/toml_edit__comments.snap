@@ -1,0 +1,12 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"c:comment({\"deps\", \"b\"}, \"the b\")\n        c:trailing_comment({\"deps\", \"a\"}, \"the a\")\n        c:trailing_comment({\"package\", \"name\"}, nil)\n        c:comment({\"package\"}, nil)\n        return c:to_string()\"#)"
+---
+[package]
+name = "x"
+version = "1.0"
+
+[deps]
+# the b
+b = 1
+a = 2 # the a

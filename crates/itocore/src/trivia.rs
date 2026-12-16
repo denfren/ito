@@ -1,0 +1,360 @@
+use std::fmt;
+
+use crate::error::{Classify, ErrorClass};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, thiserror::Error)]
+#[error("{message}")]
+#[non_exhaustive]
+pub struct TriviaError {
+    pub kind: TriviaErrorKind,
+
+    pub message: String,
+
+    pub reason: String,
+}
+
+impl TriviaError {
+    pub fn new(kind: TriviaErrorKind, reason: impl fmt::Display) -> Self {
+        Self::of("set", kind, reason)
+    }
+
+    pub fn of(verb: &str, kind: TriviaErrorKind, reason: impl fmt::Display) -> Self {
+        let reason = reason.to_string();
+        Self {
+            kind,
+            message: format!("cannot {verb} trivia: {reason}"),
+            reason,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TriviaErrorKind {
+    NoGap,
+
+    NotTrivia {
+        line: usize,
+
+        col: usize,
+
+        found: String,
+    },
+
+    SwallowsFollowing {
+        line: usize,
+
+        col: usize,
+
+        found: String,
+    },
+
+    CommentsDisabled {
+        line: usize,
+
+        col: usize,
+
+        found: String,
+    },
+
+    ChangesValue {
+        detail: String,
+    },
+
+    LineBreak,
+
+    StaleHandle,
+
+    Rejected,
+}
+
+impl Classify for TriviaError {
+    fn class(&self) -> ErrorClass {
+        match self.kind {
+            TriviaErrorKind::NoGap | TriviaErrorKind::ChangesValue { .. } => {
+                ErrorClass::Unrepresentable
+            }
+            TriviaErrorKind::Rejected => ErrorClass::Internal,
+            _ => ErrorClass::InvalidInput,
+        }
+    }
+}
+
+pub fn shorten(s: &str) -> String {
+    let mut it = s.chars();
+    let head: String = it.by_ref().take(16).collect();
+    if it.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
+
+pub fn not_trivia(line: usize, col: usize, found: &str, message: impl fmt::Display) -> TriviaError {
+    TriviaError::new(
+        TriviaErrorKind::NotTrivia {
+            line,
+            col,
+            found: shorten(found),
+        },
+        message,
+    )
+}
+
+pub fn swallows_following(
+    line: usize,
+    col: usize,
+    found: &str,
+    message: impl fmt::Display,
+) -> TriviaError {
+    TriviaError::new(
+        TriviaErrorKind::SwallowsFollowing {
+            line,
+            col,
+            found: shorten(found),
+        },
+        message,
+    )
+}
+
+pub fn comments_disabled(
+    line: usize,
+    col: usize,
+    found: &str,
+    message: impl fmt::Display,
+) -> TriviaError {
+    TriviaError::new(
+        TriviaErrorKind::CommentsDisabled {
+            line,
+            col,
+            found: shorten(found),
+        },
+        message,
+    )
+}
+
+pub fn first_token_difference<K: PartialEq + fmt::Debug>(
+    old: &[(K, String)],
+    new: &[(K, String)],
+) -> Option<String> {
+    let show = |(k, t): &(K, String)| {
+        if t.is_empty() {
+            format!("a {k:?} node")
+        } else {
+            format!("the token `{}`", shorten(t))
+        }
+    };
+    match old.iter().zip(new).position(|(a, b)| a != b) {
+        Some(i) => Some(format!("{} would become {}", show(&old[i]), show(&new[i]))),
+        None if old.len() > new.len() => {
+            Some(format!("{} would be swallowed", show(&old[new.len()])))
+        }
+        None if new.len() > old.len() => Some(format!("{} would appear", show(&new[old.len()]))),
+        None => None,
+    }
+}
+
+pub fn check_trivia_lines(lines: &[String]) -> Result<(), TriviaError> {
+    match lines.iter().position(|l| l.contains(['\n', '\r'])) {
+        None => Ok(()),
+        Some(i) => Err(TriviaError::new(
+            TriviaErrorKind::LineBreak,
+            format_args!(
+                "line {} contains a line break; pass one entry per line",
+                i + 1
+            ),
+        )),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BlankPolicy {
+    Keep,
+
+    Collapse,
+
+    Remove,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RemoveOptions {
+    pub comment: bool,
+
+    pub blank_before: BlankPolicy,
+
+    pub blank_after: BlankPolicy,
+}
+
+impl Default for RemoveOptions {
+    fn default() -> Self {
+        Self {
+            comment: true,
+            blank_before: BlankPolicy::Collapse,
+            blank_after: BlankPolicy::Collapse,
+        }
+    }
+}
+
+impl RemoveOptions {
+    pub const ITEM_ONLY: RemoveOptions = RemoveOptions {
+        comment: false,
+        blank_before: BlankPolicy::Keep,
+        blank_after: BlankPolicy::Keep,
+    };
+}
+
+pub fn is_blank(line: &str) -> bool {
+    line.trim().is_empty()
+}
+
+pub fn attached_run_len(before: &[String]) -> usize {
+    before.iter().rev().take_while(|l| !is_blank(l)).count()
+}
+
+pub fn tidy_after_removal(
+    before: &[String],
+    attached: usize,
+    after: &[String],
+    at_start: bool,
+    at_end: bool,
+    opts: &RemoveOptions,
+) -> Vec<String> {
+    let before = if opts.comment {
+        &before[..before.len() - attached.min(before.len())]
+    } else {
+        before
+    };
+    let b = before.iter().rev().take_while(|l| is_blank(l)).count();
+    let head = &before[..before.len() - b];
+    let before_run = &before[before.len() - b..];
+    let a = after.iter().take_while(|l| is_blank(l)).count();
+    let after_run = &after[..a];
+    let tail = &after[a..];
+
+    let collapsing = (opts.blank_before == BlankPolicy::Collapse) as usize * b
+        + (opts.blank_after == BlankPolicy::Collapse) as usize * a;
+    let mut governed = collapsing.min(1);
+
+    let touches_now = (at_start && head.is_empty()) || (at_end && tail.is_empty());
+    let touched_before =
+        (at_start && head.is_empty() && b > 0) || (at_end && tail.is_empty() && a > 0);
+    if touches_now && !touched_before {
+        governed = 0;
+    }
+
+    let mut out: Vec<String> = head.to_vec();
+    if opts.blank_before == BlankPolicy::Keep {
+        out.extend_from_slice(before_run);
+    }
+    out.extend(std::iter::repeat_n(String::new(), governed));
+    if opts.blank_after == BlankPolicy::Keep {
+        out.extend_from_slice(after_run);
+    }
+    out.extend_from_slice(tail);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| x.to_string()).collect()
+    }
+
+    fn gap(spec: &str) -> Vec<String> {
+        spec.split_whitespace()
+            .map(|t| {
+                if t == "b" {
+                    String::new()
+                } else {
+                    t.to_string()
+                }
+            })
+            .collect()
+    }
+
+    fn run(before: &str, after: &str, start: bool, end: bool, o: RemoveOptions) -> Vec<String> {
+        let before = gap(before);
+        let attached = attached_run_len(&before);
+        tidy_after_removal(&before, attached, &gap(after), start, end, &o)
+    }
+
+    #[test]
+    fn the_plan_table() {
+        let d = RemoveOptions::default;
+
+        assert_eq!(run("b", "b", false, false, d()), gap("b"));
+
+        assert_eq!(run("b b", "b b", false, false, d()), gap("b"));
+
+        assert_eq!(run("b #B", "b", false, false, d()), gap("b"));
+
+        assert_eq!(run("#h b #B", "", false, false, d()), gap("#h b"));
+
+        let o = RemoveOptions {
+            blank_before: BlankPolicy::Remove,
+            ..d()
+        };
+        assert_eq!(run("b b", "b b", false, false, o), gap("b"));
+
+        let o = RemoveOptions {
+            blank_before: BlankPolicy::Remove,
+            blank_after: BlankPolicy::Remove,
+            ..d()
+        };
+        assert!(run("b b", "b b", false, false, o).is_empty());
+
+        let o = RemoveOptions {
+            comment: false,
+            ..d()
+        };
+        assert_eq!(run("b #B", "b", false, false, o), gap("b #B b"));
+
+        assert!(run("b", "", false, true, d()).is_empty());
+
+        assert_eq!(run("b", "b", false, true, d()), gap("b"));
+
+        assert!(run("", "b", true, false, d()).is_empty());
+
+        assert_eq!(run("b", "b", true, false, d()), gap("b"));
+    }
+
+    #[test]
+    fn keep_leaves_a_side_alone() {
+        let o = RemoveOptions {
+            blank_before: BlankPolicy::Keep,
+            blank_after: BlankPolicy::Collapse,
+            ..RemoveOptions::default()
+        };
+        assert_eq!(run("b b", "b b", false, false, o), gap("b b b"));
+        assert_eq!(
+            run("b #B", "b b", false, false, RemoveOptions::ITEM_ONLY),
+            gap("b #B b b")
+        );
+    }
+
+    #[test]
+    fn comment_lines_are_kept_in_order() {
+        assert_eq!(
+            tidy_after_removal(
+                &s(&["#x", "", "#B"]),
+                1,
+                &s(&["", "#y"]),
+                false,
+                false,
+                &RemoveOptions::default()
+            ),
+            s(&["#x", "", "#y"])
+        );
+    }
+
+    #[test]
+    fn line_breaks() {
+        assert!(check_trivia_lines(&s(&["a\r"])).is_err());
+        assert_eq!(
+            TriviaError::new(TriviaErrorKind::NoGap, "inside a token").to_string(),
+            "cannot set trivia: inside a token"
+        );
+    }
+}

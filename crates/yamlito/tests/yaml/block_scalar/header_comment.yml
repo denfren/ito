@@ -1,0 +1,9 @@
+literal: | # keep
+  text
+folded: >- # strip
+  a
+  b
+empty: |+ # nothing
+seq:
+- |2 # indented
+   x

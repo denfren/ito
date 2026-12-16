@@ -1,0 +1,47 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/crlf.tf
+---
+== layer 1
+ROOT@0..26
+  BODY@0..26
+    ATTRIBUTE@0..5
+      IDENT@0..1 "a"
+      WHITESPACE@1..2 " "
+      EQ@2..3 "="
+      WHITESPACE@3..4 " "
+      RAW@4..5 "1"
+    NEWLINE@5..7 "\r\n"
+    BLOCK@7..24
+      IDENT@7..8 "b"
+      WHITESPACE@8..9 " "
+      L_BRACE@9..10 "{"
+      BODY@10..23
+        NEWLINE@10..12 "\r\n"
+        WHITESPACE@12..14 "  "
+        ATTRIBUTE@14..21
+          IDENT@14..15 "c"
+          WHITESPACE@15..16 " "
+          EQ@16..17 "="
+          WHITESPACE@17..18 " "
+          RAW@18..21 "\"x\""
+        NEWLINE@21..23 "\r\n"
+      R_BRACE@23..24 "}"
+    NEWLINE@24..26 "\r\n"
+
+== a (layer 2)
+ROOT@0..1
+  LITERAL_EXPR@0..1
+    NUMBER@0..1 "1"
+
+== b.c (layer 2)
+ROOT@0..3
+  STRING_EXPR@0..3
+    STRING@0..3 "\"x\""
+
+-- b.c (layer 3)
+ROOT@0..3
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..2 "x"
+  QUOTE@2..3 "\""

@@ -1,0 +1,8 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/unterminated_string.tf
+---
+1:4 Syntax unterminated string
+1:17 Syntax unterminated string
+-- value: Syntax at byte 4: unterminated string

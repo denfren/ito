@@ -1,0 +1,30 @@
+---
+source: ito/tests/hcl_edit.rs
+expression: "edit(DOC,\nr#\"c:insert_item({}, 'resource \"aws_instance\" \"cache\" {\\n  ami = \"z\"\\n}')\n               :insert_item({\"resource\", \"aws_instance\", \"web\"}, 'tags {\\n  Name = \"w\"\\n}', 1)\"#)"
+---
+# the region
+region = "eu"   # where
+count  = 2
+
+tags = {
+  a = 1
+  b = "x"
+}
+
+xs = [1, 2, 3]
+
+# the web host
+resource "aws_instance" "web" {
+  tags {
+    Name = "w"
+  }
+  ami = "x"
+  ports = [80]
+}
+
+resource "aws_instance" "db" {
+  ami = "y"
+}
+resource "aws_instance" "cache" {
+  ami = "z"
+}

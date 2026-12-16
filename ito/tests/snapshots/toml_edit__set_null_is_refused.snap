@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"c:set({\"package\", \"x\"}, null)\"#)"
+---
+ERR: runtime error: toml serialize error: TOML has no null

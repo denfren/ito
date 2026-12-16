@@ -1,0 +1,29 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::ast_string(&tree)"
+input_file: crates/yamlito/tests/yaml/flow/percent_at_column_0.yml
+---
+Stream
+  Document
+    FlowSequence (1 entries)
+      Scalar [plain] "x\n%y"
+        decoded="x %y" value=String("x %y")
+  Document
+    FlowMapping (2 entries)
+      Entry
+        Key
+          Scalar [plain] "k"
+            decoded="k" value=String("k")
+        Value
+          Scalar [single] "'%v'"
+            decoded="%v" value=String("%v")
+      Entry
+        Key
+          Scalar [single] "'%w'"
+            decoded="%w" value=String("%w")
+        Value
+          Scalar [plain] "1"
+            decoded="1" value=Int(1)
+  Document
+    Scalar [double] "\"q\n%r\""
+      decoded="q %r" value=String("q %r")

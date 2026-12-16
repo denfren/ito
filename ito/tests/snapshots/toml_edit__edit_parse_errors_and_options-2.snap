@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_edit.rs
+expression: e.to_string().lines().next().unwrap()
+---
+runtime error: toml.edit: bad option `pretty` (expected `max_depth`: integer >= 1, `duplicate_keys`: "error" | "last", `big_numbers`: "error" | "string")

@@ -1,0 +1,6 @@
+---
+source: tests/snapshots.rs
+expression: text
+input_file: tests/hcl/only_comment.tf
+---
+

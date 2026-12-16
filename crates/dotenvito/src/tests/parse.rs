@@ -1,0 +1,332 @@
+use crate::*;
+
+fn strict(src: &str) -> Document {
+    parse(src, &Dialect::strict()).unwrap_or_else(|e| panic!("{src:?}: {e}"))
+}
+
+fn lit(doc: &Document, key: &str) -> Option<String> {
+    doc.get(key)
+        .unwrap()
+        .expect("present")
+        .literal()
+        .unwrap()
+        .map(str::to_string)
+}
+
+fn err(src: &str, d: &Dialect) -> ParseError {
+    parse(src, d).expect_err(src)
+}
+
+#[test]
+fn basics() {
+    let d = strict("A=1\nB = x\n".replace("B = x", "B=x").as_str());
+    assert_eq!(lit(&d, "A").as_deref(), Some("1"));
+    assert_eq!(lit(&d, "B").as_deref(), Some("x"));
+}
+
+#[test]
+fn absent_bare_and_empty_are_three_things() {
+    let d = Dialect {
+        bare_keys: BareKeys::Allow,
+        ..Dialect::strict()
+    };
+    let doc = parse("BARE\nEMPTY=\nQUOTED=\"\"\nSPACED=  # c\n", &d).unwrap();
+    assert!(doc.get("ABSENT").unwrap().is_none());
+    assert_eq!(doc.get("BARE").unwrap().unwrap().binding(), Binding::Bare);
+    assert_eq!(doc.get("BARE").unwrap().unwrap().literal().unwrap(), None);
+    for k in ["EMPTY", "QUOTED", "SPACED"] {
+        let e = doc.get(k).unwrap().unwrap();
+        assert_eq!(e.literal().unwrap(), Some(""), "{k}");
+        assert!(matches!(e.binding(), Binding::Assigned(t) if t.as_literal() == Some("")));
+    }
+    assert_eq!(
+        doc.get("EMPTY").unwrap().unwrap().quote_style(),
+        Some(QuoteStyle::Unquoted)
+    );
+    assert_eq!(
+        doc.get("QUOTED").unwrap().unwrap().quote_style(),
+        Some(QuoteStyle::Double)
+    );
+    assert_eq!(doc.get("BARE").unwrap().unwrap().quote_style(), None);
+}
+
+#[test]
+fn quotes_and_escapes() {
+    let doc = strict("S='a $B \\n'\nD=\"a\\tb\\n\\\"q\\\" \\$X\"\nU=plain text here\n");
+    assert_eq!(lit(&doc, "S").as_deref(), Some("a $B \\n"));
+    assert_eq!(lit(&doc, "D").as_deref(), Some("a\tb\n\"q\" $X"));
+    assert_eq!(lit(&doc, "U").as_deref(), Some("plain text here"));
+}
+
+#[test]
+fn comments_and_export() {
+    let doc =
+        strict("# top\n\nexport A=1   # one\nB=a#b # two\nC=\"x\"  # three\nD=#notacomment\n");
+    let a = doc.get("A").unwrap().unwrap();
+    assert!(a.is_exported());
+    assert_eq!(a.comment(), Some("one"));
+    assert_eq!(lit(&doc, "B").as_deref(), Some("a#b"));
+    assert_eq!(doc.get("B").unwrap().unwrap().comment(), Some("two"));
+    assert_eq!(doc.get("C").unwrap().unwrap().comment(), Some("three"));
+    assert_eq!(lit(&doc, "D").as_deref(), Some("#notacomment"));
+
+    let doc = strict("export=1\n");
+    assert_eq!(lit(&doc, "export").as_deref(), Some("1"));
+}
+
+#[test]
+fn multiline_follows_the_dialect() {
+    let src = "A=\"one\ntwo\"\nB='x\ny'\n";
+    let e = err(src, &Dialect::strict());
+    assert_eq!(
+        (e.kind.clone(), e.location),
+        (
+            ParseErrorKind::MultilineNotAllowed,
+            Location { line: 3, column: 3 }
+        )
+    );
+    let doc = parse(src, &Dialect::node()).unwrap();
+    assert_eq!(lit(&doc, "A").as_deref(), Some("one\ntwo"));
+    assert_eq!(lit(&doc, "B").as_deref(), Some("x\ny"));
+    assert_eq!(doc.to_string(), src);
+}
+
+#[test]
+fn strict_errors_name_the_setting_that_allows_the_input() {
+    let cases: &[(&str, ParseErrorKind, &str)] = &[
+        ("KEY\n", ParseErrorKind::BareKeyNotAllowed, "bare_keys"),
+        ("A = 1\n", ParseErrorKind::SpaceBeforeEquals, "eq_spacing"),
+        ("A= 1\n", ParseErrorKind::SpaceAfterEquals, "eq_spacing"),
+        (
+            "A.B=1\n",
+            ParseErrorKind::InvalidKeyChar { ch: '.' },
+            "key_chars",
+        ),
+        (
+            "A=`x`\n",
+            ParseErrorKind::QuoteNotEnabled { quote: '`' },
+            "quotes.backtick",
+        ),
+        (
+            "A=\"x\\q\"\n",
+            ParseErrorKind::UnknownEscape { ch: 'q' },
+            "escapes",
+        ),
+        ("A=${B:=x}\n", ParseErrorKind::AssignmentNotSupported, ""),
+    ];
+    for (src, kind, field) in cases {
+        let e = err(src, &Dialect::strict());
+        assert_eq!(&e.kind, kind, "{src:?}");
+        match e.kind.hint() {
+            Some(Hint::Dialect { field: f, .. }) => assert_eq!(f, *field, "{src:?}"),
+            None => assert_eq!(*field, "", "{src:?}"),
+            other => panic!("{other:?}"),
+        }
+    }
+    let e = err("A=cost$5\n", &Dialect::strict());
+    assert_eq!(e.kind, ParseErrorKind::InvalidDollar);
+    assert_eq!(e.location, Location { line: 1, column: 7 });
+    assert_eq!(e.kind.hint(), Some(Hint::QuoteTheValue));
+
+    parse(
+        "KEY\n",
+        &Dialect {
+            bare_keys: BareKeys::Allow,
+            ..Dialect::strict()
+        },
+    )
+    .unwrap();
+    parse(
+        "A = 1\n",
+        &Dialect {
+            eq_spacing: EqSpacing::Trim,
+            ..Dialect::strict()
+        },
+    )
+    .unwrap();
+    parse(
+        "A.B=1\n",
+        &Dialect {
+            key_chars: KeyChars::Loose,
+            ..Dialect::strict()
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn error_positions() {
+    let e = err("A=1\n\nB=\"never closed\n", &Dialect::strict());
+    assert_eq!(e.kind, ParseErrorKind::UnterminatedQuote { quote: '"' });
+    assert_eq!(e.location, Location { line: 3, column: 3 });
+    let e = err(
+        "A=1\nexport B=2\n",
+        &Dialect {
+            export: Export::Reject,
+            ..Dialect::strict()
+        },
+    );
+    assert_eq!(e.kind, ParseErrorKind::ExportNotAllowed);
+    assert_eq!(e.location, Location { line: 2, column: 1 });
+    let e = err("A=\"x\" y\n", &Dialect::strict());
+    assert_eq!(e.kind, ParseErrorKind::TextAfterQuote);
+    assert!(e.to_string().starts_with("line 1, column 7:"), "{e}");
+}
+
+#[test]
+fn dollar_handling_per_dialect() {
+    let doc = parse("A=pa$word\nB=\"$HOME\"\n", &Dialect::node()).unwrap();
+    assert_eq!(lit(&doc, "A").as_deref(), Some("pa$word"));
+    assert_eq!(lit(&doc, "B").as_deref(), Some("$HOME"));
+
+    let names = Dialect {
+        expansion: Expansion::Names,
+        ..Dialect::strict()
+    };
+    parse("A=${B}\n", &names).unwrap();
+    let e = err("A=${B:-x}\n", &names);
+    assert_eq!(e.kind, ParseErrorKind::OperatorNotAllowed);
+
+    let doc = strict("A=\\$X\nB=\"\\$X\"\nC='$X'\n");
+    for k in ["A", "B", "C"] {
+        assert_eq!(lit(&doc, k).as_deref(), Some("$X"), "{k}");
+    }
+    assert_eq!(
+        err("A=$$\n", &Dialect::strict()).kind,
+        ParseErrorKind::InvalidDollar
+    );
+    let doc = parse("A=a$$b\n", &Dialect::compose()).unwrap();
+    assert_eq!(lit(&doc, "A").as_deref(), Some("a$b"));
+}
+
+#[test]
+fn references_are_not_literals() {
+    let doc = strict("A=x${B}y\nC=\"$D\"\n");
+    let e = doc.get("A").unwrap().unwrap().literal().unwrap_err();
+    assert_eq!((e.key.as_str(), e.line), ("A", 1));
+    assert!(doc.get("C").unwrap().unwrap().literal().is_err());
+    let Binding::Assigned(t) = doc.get("A").unwrap().unwrap().binding() else {
+        panic!()
+    };
+    assert_eq!(t.parts().len(), 3);
+    assert!(t.has_references());
+}
+
+#[test]
+fn operators_parse_into_a_tree() {
+    let doc = strict("A=${B:-x${C}y}\n");
+    let Binding::Assigned(t) = doc.get("A").unwrap().unwrap().binding() else {
+        panic!()
+    };
+    let [Part::Var(v)] = t.parts() else {
+        panic!("{t:?}")
+    };
+    let op = v.op.as_ref().unwrap();
+    assert_eq!(
+        (v.name.as_str(), op.kind, op.if_empty),
+        ("B", OpKind::Default, true)
+    );
+    assert_eq!(op.word.parts().len(), 3);
+    for (src, kind, if_empty) in [
+        ("A=${B-w}", OpKind::Default, false),
+        ("A=${B:?w}", OpKind::Required, true),
+        ("A=${B?w}", OpKind::Required, false),
+        ("A=${B:+w}", OpKind::Alternate, true),
+        ("A=${B+w}", OpKind::Alternate, false),
+    ] {
+        let doc = strict(&format!("{src}\n"));
+        let Binding::Assigned(t) = doc.get("A").unwrap().unwrap().binding() else {
+            panic!()
+        };
+        let [Part::Var(v)] = t.parts() else { panic!() };
+        let op = v.op.as_ref().unwrap();
+        assert_eq!((op.kind, op.if_empty), (kind, if_empty), "{src}");
+    }
+}
+
+#[test]
+fn duplicate_keys_are_a_read_time_choice() {
+    let doc = strict("A=1\nB=x\nA=2\nA=3\n");
+    let e = doc.get("A").unwrap_err();
+    assert_eq!(e.lines, vec![1, 3, 4]);
+    assert!(e.to_string().contains("get_first"));
+    assert_eq!(doc.get_first("A").unwrap().literal().unwrap(), Some("1"));
+    assert_eq!(doc.get_last("A").unwrap().literal().unwrap(), Some("3"));
+    assert_eq!(doc.get_all("A").len(), 3);
+    let by_position: Vec<_> = doc
+        .entries()
+        .map(|e| (e.key().to_string(), e.line()))
+        .collect();
+    assert_eq!(by_position.len(), 4);
+    assert!(doc.contains("A") && !doc.contains("Z"));
+}
+
+#[test]
+fn dialect_presets() {
+    let sd = Dialect::systemd();
+    assert_eq!(
+        err("export A=1\n", &sd).kind,
+        ParseErrorKind::ExportNotAllowed
+    );
+    let doc = parse("A=a # not a comment\nB=one \\\ntwo\n", &sd).unwrap();
+    assert_eq!(lit(&doc, "A").as_deref(), Some("a # not a comment"));
+    assert_eq!(lit(&doc, "B").as_deref(), Some("one  two"));
+
+    let doc = parse("A=a\\ b\nB=\"a\\qb\"\n", &Dialect::posix()).unwrap();
+    assert_eq!(lit(&doc, "A").as_deref(), Some("a b"));
+    assert_eq!(lit(&doc, "B").as_deref(), Some("a\\qb"));
+
+    let doc = parse("a.b-c = 1\nBARE\n", &Dialect::compose()).unwrap();
+    assert_eq!(lit(&doc, "a.b-c").as_deref(), Some("1"));
+    assert_eq!(doc.get("BARE").unwrap().unwrap().binding(), Binding::Bare);
+
+    let doc = parse("A=`it's \"x\"`\n", &Dialect::node()).unwrap();
+    assert_eq!(lit(&doc, "A").as_deref(), Some("it's \"x\""));
+}
+
+#[test]
+fn bom_and_line_endings() {
+    let src = "\u{feff}A=1\r\nB=\"x\r\ny\"\r\nC=3";
+    let d = Dialect {
+        multiline: Multiline::DoubleQuoted,
+        ..Dialect::strict()
+    };
+    let doc = parse(src, &d).unwrap();
+    assert_eq!(lit(&doc, "B").as_deref(), Some("x\ny"));
+    assert_eq!(lit(&doc, "C").as_deref(), Some("3"));
+    assert_eq!(doc.to_string(), src);
+    let e = err(
+        src,
+        &Dialect {
+            bom: Bom::Reject,
+            ..d
+        },
+    );
+    assert_eq!(e.kind, ParseErrorKind::BomNotAllowed);
+    assert_eq!(
+        err("A=1\rB=2\n", &Dialect::strict()).kind,
+        ParseErrorKind::StrayCarriageReturn
+    );
+}
+
+#[test]
+fn round_trips_byte_for_byte() {
+    let samples = [
+        "",
+        "\n",
+        "# only a comment",
+        "A=1",
+        "A=1\n",
+        "  export   A  =  1  # c\r\n\r\n\t# x\r\nB='x'\r\n",
+        "A=\"multi\nline\"  # c\nB=${X:-a b}\n",
+        "A= \nB=  # c\nC=\"\"   \n",
+    ];
+    let d = Dialect {
+        eq_spacing: EqSpacing::Trim,
+        multiline: Multiline::DoubleQuoted,
+        ..Dialect::strict()
+    };
+    for s in samples {
+        assert_eq!(parse(s, &d).unwrap().to_string(), s, "{s:?}");
+    }
+}

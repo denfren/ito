@@ -110,7 +110,8 @@ soon as it finishes successfully, so a long sweep does not accumulate.
 it is read by `time.parse_delta` — a number of seconds (fractional
 allowed) or a string (`"30s"`, `"5min"`, `"1h 30min"`; a day is a fixed
 24h). See [`time`](time.md) for the full grammar; there is no separate
-parser here. Negative, non-finite or absurdly long values raise.
+parser here. `0` is allowed; negative, non-finite or absurdly long values
+(beyond about 1.8e19 seconds, e.g. `1e20`) raise.
 
 **`require` from a task is safe.** Luau resolves an import synchronously
 within one resume, so no other task can run between the requirer

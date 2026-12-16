@@ -1,0 +1,9 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"return toml.to_string(toml.parse(\"a = []\\nd = 1979-05-27\\n[t]\\nb = 1\\n\"))\"#)"
+---
+a = []
+d = "1979-05-27"
+
+[t]
+b = 1

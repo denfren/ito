@@ -1,0 +1,42 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::ast_string(&tree)"
+input_file: crates/yamlito/tests/yaml/anchor/seq_entry_key_anchor_more_entries.yml
+---
+Stream
+  Document
+    BlockSequence (2 entries)
+      BlockMapping (2 entries)
+        Entry
+          Key
+            Scalar [plain] "k"
+              NodeProperties
+                anchor &a
+              decoded="k" value=String("k")
+          Value
+            Scalar [plain] "v"
+              decoded="v" value=String("v")
+        Entry
+          Key
+            Scalar [plain] "b"
+              decoded="b" value=String("b")
+          Value
+            Scalar [plain] "1"
+              decoded="1" value=Int(1)
+      BlockMapping (2 entries)
+        Entry
+          Key
+            Scalar [plain] "k"
+              NodeProperties
+                tag Primary("t")
+              decoded="k" value=String("k")
+          Value
+            Scalar [plain] "v"
+              decoded="v" value=String("v")
+        Entry
+          Key
+            Scalar [plain] "b"
+              decoded="b" value=String("b")
+          Value
+            Scalar [plain] "1"
+              decoded="1" value=Int(1)

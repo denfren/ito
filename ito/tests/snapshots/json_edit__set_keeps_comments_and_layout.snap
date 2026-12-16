@@ -1,0 +1,10 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit(DOC, \"nil\", r#\"c:set({\"name\"}, \"api\"):set({\"ports\", 2}, 8443)\"#)"
+---
+{
+  // the service
+  "name": "api",
+  "ports": [80, 8443],
+  "tls": {"on": true}
+}

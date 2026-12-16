@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"local d = toml.parse(\"d = 1979-05-27T07:32:00Z\").d return type(d) .. \" \" .. d\"#)"
+---
+string 1979-05-27T07:32:00Z

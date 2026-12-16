@@ -1,25 +1,5 @@
-//! `ui.progress` — progress bars and spinners, backed by `indicatif`.
-//!
-//! The chapter `docs/src/modules/ui-progress.md` is the surface description.
-//! Implementation notes:
-//!
-//! - Every bar/spinner joins one shared `indicatif::MultiProgress` (created on
-//!   first use) so concurrent indicators stack instead of overwriting each
-//!   other. A finished bar keeps its last frame; indicatif reaps it once every
-//!   bar above it has finished too.
-//! - Output that shares the terminal (`print`, `io.*`, log records, prompts)
-//!   goes through [`suspended`]/[`pause`] so it never garbles a live bar.
-//!   `ui.progress.suspend(fn)` does *not* use indicatif's own `suspend`, which
-//!   holds the multi's lock while `fn` runs (touching a bar inside deadlocks);
-//!   it hides the draw target for the duration instead, and is async.
-//! - [`teardown`] abandons still-running bars when the run ends or fails.
-//! - A style is a set of optional overrides applied over the bar's or
-//!   spinner's default template, so `:progress_chars()` alone keeps `{msg}`.
-//!
-//! Both draw to **stderr**, indicatif's own default. Host-only (`ito`): see
-//! [`crate::scripting::ui`].
-
 use super::super::fmt::ansi;
+use crate::scripting::args::{LuaExt, Methods};
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 use mlua::{Lua, Result as LuaResult, Table, UserData, UserDataMethods, UserDataRef, Value};
 use std::cell::{Cell, RefCell};
@@ -27,11 +7,11 @@ use std::io::Write;
 use std::time::Duration;
 
 thread_local! {
-    /// The `MultiProgress` every `bar()`/`spinner()` joins, created lazily.
+
     static MULTI: RefCell<Option<MultiProgress>> = const { RefCell::new(None) };
-    /// Every bar handed out, so [`teardown`] can stop the unfinished ones.
+
     static LIVE: RefCell<Vec<ProgressBar>> = const { RefCell::new(Vec::new()) };
-    /// Nesting depth of [`pause`].
+
     static DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -39,15 +19,12 @@ fn multi() -> Option<MultiProgress> {
     MULTI.with(|cell| cell.borrow().clone())
 }
 
-/// Forget all state: a fresh engine must not inherit the last one's bars.
 pub fn reset() {
     MULTI.with(|cell| *cell.borrow_mut() = None);
     LIVE.with(|cell| cell.borrow_mut().clear());
     DEPTH.with(|d| d.set(0));
 }
 
-/// Stop every unfinished bar (abandon, keeping its last frame) and drop the
-/// shared state. Runs when a script ends, successfully or not.
 pub fn teardown() {
     let live = LIVE.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
     for pb in live {
@@ -58,15 +35,8 @@ pub fn teardown() {
     reset();
 }
 
-/// Join the shared `MultiProgress`, creating it if needed. Returns the bar
-/// `MultiProgress::add` hands back: styling or ticking a bar *before* it is
-/// added can draw it standalone first and leave a line nobody erases.
 fn join_multi(pb: ProgressBar) -> ProgressBar {
-    let pb = MULTI.with(|cell| {
-        cell.borrow_mut()
-            .get_or_insert_with(new_multi)
-            .add(pb)
-    });
+    let pb = MULTI.with(|cell| cell.borrow_mut().get_or_insert_with(new_multi).add(pb));
     LIVE.with(|cell| {
         let mut live = cell.borrow_mut();
         live.retain(|p| !p.is_finished());
@@ -75,51 +45,80 @@ fn join_multi(pb: ProgressBar) -> ProgressBar {
     pb
 }
 
-/// A fresh multi. Unit tests get a hidden target: their `stderr` is the test
-/// harness's, not a terminal the bars should paint over.
 fn new_multi() -> MultiProgress {
-    #[cfg(test)]
-    {
-        MultiProgress::with_draw_target(ProgressDrawTarget::hidden())
+    MultiProgress::with_draw_target(draw_target())
+}
+
+const REFRESH_HZ: u8 = 20;
+
+fn draw_target() -> ProgressDrawTarget {
+    if cfg!(test) {
+        return ProgressDrawTarget::hidden();
     }
-    #[cfg(not(test))]
+    #[cfg(unix)]
     {
-        MultiProgress::new()
+        match tty() {
+            Some(term) => ProgressDrawTarget::term(term, REFRESH_HZ),
+            None => ProgressDrawTarget::hidden(),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        ProgressDrawTarget::stderr_with_hz(REFRESH_HZ)
     }
 }
 
-/// Erase a bar's line. Only `finish_and_clear` calls this: `finish` and
-/// `abandon` keep the last frame on screen, which `remove` would undo.
+#[cfg(unix)]
+fn tty() -> Option<dialoguer::console::Term> {
+    let open = || {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/tty")
+    };
+    let (read, write) = (open().ok()?, open().ok()?);
+    let term = dialoguer::console::Term::read_write_pair(read, write);
+    term.is_term().then_some(term)
+}
+
+pub(crate) fn has_terminal() -> bool {
+    #[cfg(unix)]
+    {
+        tty().is_some()
+    }
+    #[cfg(not(unix))]
+    {
+        use std::io::IsTerminal;
+        std::io::stderr().is_terminal()
+    }
+}
+
 fn leave_multi(pb: &ProgressBar) {
     if let Some(multi) = multi() {
         multi.remove(pb);
     }
 }
 
-/// Run `f` with the bars hidden and redrawn afterwards: for plain writes to
-/// the terminal (`print`, log lines). `f` must not touch a bar.
-pub fn suspended<R>(f: impl FnOnce() -> R) -> R {
+pub fn suspended<R>(to_terminal: bool, f: impl FnOnce() -> R) -> R {
     match multi() {
-        Some(m) => m.suspend(f),
-        None => f(),
+        Some(m) if to_terminal => m.suspend(f),
+        _ => f(),
     }
 }
 
-/// `stderr` whose writes pause the bars. The log subscriber's writer.
 pub struct SuspendedStderr;
 
 impl Write for SuspendedStderr {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        suspended(|| std::io::stderr().write(buf))
+        use std::io::IsTerminal;
+        let mut stderr = std::io::stderr();
+        suspended(stderr.is_terminal(), || stderr.write(buf))
     }
     fn flush(&mut self) -> std::io::Result<()> {
         std::io::stderr().flush()
     }
 }
 
-/// Holds the bars hidden while alive (nestable); restores and redraws on drop.
-/// Unlike `MultiProgress::suspend` it holds no lock, so the code it guards may
-/// touch bars and may await.
 pub(crate) struct Pause(Option<MultiProgress>);
 
 pub(crate) fn pause() -> Pause {
@@ -144,8 +143,8 @@ impl Drop for Pause {
                 d.get() == 0
             })
         {
-            m.set_draw_target(ProgressDrawTarget::stderr());
-            m.suspend(|| ()); // forces a redraw
+            m.set_draw_target(draw_target());
+            m.suspend(|| ());
         }
     }
 }
@@ -154,8 +153,6 @@ fn err(what: &str, e: impl std::fmt::Display) -> mlua::Error {
     mlua::Error::runtime(format!("ui.progress.{what}: {e}"))
 }
 
-/// Overrides collected by the style builder; applied over the default
-/// template of whatever the style lands on.
 #[derive(Default, Clone)]
 struct StyleSpec {
     template: Option<String>,
@@ -165,7 +162,7 @@ struct StyleSpec {
 
 impl StyleSpec {
     fn build(&self, spinner: bool) -> ProgressStyle {
-        let colour = ansi::enabled_stderr();
+        let colour = ansi::enabled_for(has_terminal());
         let base = match (spinner, colour) {
             (false, true) => BAR_TEMPLATE,
             (false, false) => BAR_TEMPLATE_PLAIN,
@@ -183,13 +180,12 @@ impl StyleSpec {
     }
 }
 
-/// A style under construction; `Rc`-shared so methods return the same
-/// handle for chaining.
 #[derive(Clone)]
 struct StyleBuilder(std::rc::Rc<RefCell<StyleSpec>>);
 
 impl UserData for StyleBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "style");
         methods.add_method("template", |_, this, template: String| {
             ProgressStyle::with_template(&template).map_err(|e| err("style", e))?;
             this.0.borrow_mut().template = Some(template);
@@ -211,7 +207,6 @@ impl UserData for StyleBuilder {
             Ok(this.clone())
         });
         methods.add_method("progress_chars", |_, this, chars: String| {
-            // indicatif panics on < 2 cells or unequal widths; check up front.
             let ok = chars.chars().count() >= 2
                 && std::panic::catch_unwind(|| ProgressStyle::default_bar().progress_chars(&chars))
                     .is_ok();
@@ -227,22 +222,24 @@ impl UserData for StyleBuilder {
     }
 }
 
-/// A handle around one `ProgressBar`.
 struct Handle {
     pb: ProgressBar,
     spinner: bool,
 }
 
-/// Read a tick interval (delta grammar); positive and finite.
 fn interval(v: &Value) -> LuaResult<Duration> {
     let secs = super::super::time::parse_delta_value(v, "enable_steady_tick")?;
     Duration::try_from_secs_f64(secs)
         .ok()
         .filter(|d| !d.is_zero())
-        .ok_or_else(|| err("enable_steady_tick", format!("{secs} is not a valid interval")))
+        .ok_or_else(|| {
+            err(
+                "enable_steady_tick",
+                format!("{secs} is not a valid interval"),
+            )
+        })
 }
 
-/// Without a terminal indicatif draws nothing; say the line on stderr instead.
 fn say(pb: &ProgressBar, msg: &str) {
     if pb.is_hidden() {
         eprintln!("{msg}");
@@ -251,6 +248,7 @@ fn say(pb: &ProgressBar, msg: &str) {
 
 impl UserData for Handle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "bar");
         methods.add_method("style", |_, this, style: UserDataRef<StyleBuilder>| {
             this.pb.set_style(style.0.borrow().build(this.spinner));
             Ok(())
@@ -301,9 +299,7 @@ impl UserData for Handle {
         });
         methods.add_method("position", |_, this, ()| Ok(this.pb.position()));
         methods.add_method("length", |_, this, ()| Ok(this.pb.length()));
-        methods.add_method("elapsed", |_, this, ()| {
-            Ok(this.pb.elapsed().as_secs_f64())
-        });
+        methods.add_method("elapsed", |_, this, ()| Ok(this.pb.elapsed().as_secs_f64()));
         methods.add_method("eta", |_, this, ()| Ok(this.pb.eta().as_secs_f64()));
         methods.add_method("per_sec", |_, this, ()| Ok(this.pb.per_sec()));
         methods.add_method("is_finished", |_, this, ()| Ok(this.pb.is_finished()));
@@ -327,7 +323,7 @@ impl UserData for Handle {
                 }
                 None => this.pb.finish(),
             }
-            // No leave_multi(): remove() would erase the frame just drawn.
+
             Ok(())
         });
         methods.add_method("finish_and_clear", |_, this, ()| {
@@ -348,25 +344,20 @@ impl UserData for Handle {
     }
 }
 
-/// Bar template: message, filled/unfilled bar, count and ETA.
 const BAR_TEMPLATE: &str = "{msg} [{bar:40.cyan/blue}] {pos}/{len} ({eta})";
 const BAR_TEMPLATE_PLAIN: &str = "{msg} [{bar:40}] {pos}/{len} ({eta})";
 
-/// Spinner template: the animated glyph, then the message.
 const SPINNER_TEMPLATE: &str = "{spinner:.cyan} {msg}";
 const SPINNER_TEMPLATE_PLAIN: &str = "{spinner} {msg}";
 
-/// How often a bar's or spinner's own thread redraws.
 const TICK: Duration = Duration::from_millis(100);
 
-/// Build the `ui.progress` table.
 pub fn module(lua: &Lua) -> LuaResult<Table> {
     let module = lua.create_table()?;
 
-    // ui.progress.bar(len[, msg]) -> handle
     module.set(
         "bar",
-        lua.create_function(|_, (len, msg): (u64, Option<String>)| {
+        lua.function("ui.progress.bar", |_, (len, msg): (u64, Option<String>)| {
             let pb = join_multi(ProgressBar::new(len));
             pb.set_style(StyleSpec::default().build(false));
             pb.set_message(msg.unwrap_or_default());
@@ -375,10 +366,9 @@ pub fn module(lua: &Lua) -> LuaResult<Table> {
         })?,
     )?;
 
-    // ui.progress.spinner([msg]) -> handle
     module.set(
         "spinner",
-        lua.create_function(|_, msg: Option<String>| {
+        lua.function("ui.progress.spinner", |_, msg: Option<String>| {
             let pb = join_multi(ProgressBar::new_spinner());
             pb.set_style(StyleSpec::default().build(true));
             pb.set_message(msg.unwrap_or_default());
@@ -387,20 +377,18 @@ pub fn module(lua: &Lua) -> LuaResult<Table> {
         })?,
     )?;
 
-    // ui.progress.style() -> empty style builder (overrides only)
     module.set(
         "style",
-        lua.create_function(|_, ()| {
+        lua.function("ui.progress.style", |_, ()| {
             Ok(StyleBuilder(std::rc::Rc::new(RefCell::new(
                 StyleSpec::default(),
             ))))
         })?,
     )?;
 
-    // ui.progress.clear() -- erase every bar's line from the display.
     module.set(
         "clear",
-        lua.create_function(|_, ()| {
+        lua.function("ui.progress.clear", |_, ()| {
             if let Some(m) = multi() {
                 let _ = m.clear();
             }
@@ -408,11 +396,9 @@ pub fn module(lua: &Lua) -> LuaResult<Table> {
         })?,
     )?;
 
-    // ui.progress.suspend(fn) -- hide the bars, await fn, redraw. The bars stay
-    // usable inside `fn` (the draw target is hidden, nothing is locked).
     module.set(
         "suspend",
-        lua.create_async_function(async |_, f: mlua::Function| {
+        lua.async_function("ui.progress.suspend", async |_, f: mlua::Function| {
             let _pause = pause();
             f.call_async::<()>(()).await
         })?,

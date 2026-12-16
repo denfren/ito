@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit_err(DOC, \"nil\", r#\"c:set_raw({\"name\"}, \"{oops\")\"#)"
+---
+runtime error: json.edit: invalid value: unexpected character 'o' (at line 1, column 2 of the text) (editing name)

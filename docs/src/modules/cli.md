@@ -108,11 +108,14 @@ local tag  = cli.opt("t/tag=", "release tag", {required = true, value_name = "ta
 local mode = cli.arg("mode?", "how fast", {default = "fast", choices = {"fast", "slow"}})
 ```
 
-`required` (options only) makes absence a usage error. `default` is what an
+`required` (options only; boolean, default `false`) makes absence a usage
+error. `default` (a string; a number is converted to one) is what an
 absent value reads as — it does not count as an occurrence (`:count()` stays
 `0`); only an optional argument may have one, and flags take none. `choices`
-restricts the accepted values (the default must be one of them).
-`value_name` is the `<name>` the help shows (`--tag=<tag>`). Defaults,
+(a list of strings) restricts the accepted values to exact, case-sensitive
+matches (the default must be one of them).
+`value_name` (string, options only; default `value`) is the `<name>` the
+help shows (`--tag=<tag>`). Defaults,
 required and choices are listed in the option's help text. Unknown keys and
 contradictions (`required` with `default`) raise at the declaring call.
 Reading an option from the environment is not offered: `cli` is available

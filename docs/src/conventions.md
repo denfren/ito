@@ -55,3 +55,19 @@ cursor, a task — is called with `:` (e.g. `doc:with_attribute(...)`,
 `h:block("resource")`). This is ordinary Luau: `:` is sugar that passes
 the value before it as the first argument (`v:f(a)` is exactly
 `v.f(v, a)`), while `.` on a module table is a plain field lookup.
+
+## Extra arguments are an error
+
+A function rejects extra arguments (a trailing `nil` counts as not passed).
+Plain Luau drops surplus arguments silently; every ito function and method
+raises instead, so a misremembered signature fails where it is written:
+
+```lua
+time.parse_delta("1h", "foo")   -- error: time.parse_delta: unexpected argument #2 (takes at most 1)
+time.parse_delta("1h", nil)     -- 3600: a trailing nil is the same as not passing it
+```
+
+A method counts its arguments after the receiver (`c:parse(path, x)`: `x` is
+argument #2). Functions that take any number of arguments (`print`,
+`path.join`, `fmt` styles, `task.spawn`'s forwarded arguments, …) have no limit.
+An options table is checked separately: an unknown key is its own error.

@@ -168,7 +168,7 @@ A `DescribeInstances` builder.
 | `:name(value)` | `tag:Name` |
 | `:tag(key, value)` | `tag:<key>` |
 | `:tag_key(key)` | `tag-key` |
-| `:instance_state(value)` | `instance-state-name` |
+| `:instance_state(value)` | `instance-state-name`: `pending`, `running`, `shutting-down`, `stopping`, `stopped`, `terminated` |
 | `:instance_type(value)` | `instance-type` |
 | `:vpc_id(value)` | `vpc-id` |
 | `:subnet_id(value)` | `subnet-id` |
@@ -255,8 +255,8 @@ A `DescribeImages` builder.
 | `:name(value)` | the `name` filter |
 | `:tag(key, value)` | `tag:<key>` |
 | `:tag_key(key)` | `tag-key` |
-| `:state(value)` | `available`, `pending`, `failed`, … |
-| `:architecture(value)` | `x86_64`, `arm64`, … |
+| `:state(value)` | `available`, `pending`, `failed`, `invalid`, `deregistered`, `transient`, `error`, `disabled` |
+| `:architecture(value)` | `x86_64`, `arm64`, `i386`, `x86_64_mac`, `arm64_mac` |
 | `:include_deprecated()` | include deprecated AMIs |
 | `:filter(name, value)` | any filter, by name |
 | `:send(...)` | finalize the builder and run the request (async) |
@@ -330,7 +330,7 @@ A `DescribeSnapshots` builder.
 | `:ids(list)` | several snapshot ids |
 | `:owner(value)` | account id, or `self`/`amazon` |
 | `:volume_id(value)` | `volume-id` |
-| `:status(value)` | `pending`, `completed`, `error` |
+| `:status(value)` | `pending`, `completed`, `error`, `recoverable`, `recovering` |
 | `:tag(key, value)` | `tag:<key>` |
 | `:tag_key(key)` | `tag-key` |
 | `:filter(name, value)` | any filter, by name |

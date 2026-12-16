@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"return toml.to_string({a = {b = {1, null}}})\"#)"
+---
+ERR: runtime error: toml serialize error at `a.b[2]`: TOML has no null

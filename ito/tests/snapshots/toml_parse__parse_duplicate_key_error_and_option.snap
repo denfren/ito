@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"return toml.parse(\"a = 1\\na = 2\\n\")\"#)"
+---
+ERR: runtime error: toml.parse: duplicate key `a` at line 2, column 1

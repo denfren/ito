@@ -1,51 +1,4 @@
-//! Luau bindings for the common cryptographic digests.
-//!
-//! Registered as the global `hash`. Six algorithms — `md5`, `sha1`, `sha224`,
-//! `sha256`, `sha384` and `sha512` — each in four forms:
-//!
-//! ```lua
-//! hash.sha256("abc")             --> "ba7816bf..." (lowercase hex)
-//! hash.sha256_bytes("abc")       --> a 32-byte buffer
-//! hash.sha256_file("archive.gz") --> "..." (hex, streamed, never read into Luau)
-//! hash.sha256_file_bytes("a.gz") --> a 32-byte buffer
-//! ```
-//!
-//! Hex output is lowercase: compare an uppercase published digest with
-//! `:lower()`. `_file` paths are taken as bytes (non-UTF-8 names work on unix).
-//!
-//! **Hex is the default return** because it is what a hash is nearly always
-//! wanted for — a name, a comparison against a published checksum, a cache key —
-//! and a raw digest reaching Luau as a string would be arbitrary bytes that
-//! print as mojibake. The `_bytes` form returns a `buffer` rather than a string
-//! for the same reason `proc.buffer()` does: it is honest about the content.
-//!
-//! **The `_file` forms exist so a script need not read the file first.** A
-//! digest is defined over a byte stream, so there is no reason to materialize
-//! one in Luau to hash it — these read in 64 KiB chunks on a blocking thread, so
-//! a multi-gigabyte file costs one buffer rather than its own size in Luau heap,
-//! and other `task`s keep running while it is read.
-//!
-//! ## Capability split
-//!
-//! `register` installs the string/buffer forms, which are **pure**: bytes in,
-//! digest out, no ambient state. [`register_host_files`] adds the `_file` forms
-//! under `host_io` (`ito`), because reading a path by name is a
-//! filesystem read, and under `ied` that would bypass the rooted VFS's
-//! containment entirely — `Source::render` settles which paths may be *named*,
-//! and a hash of a file outside the root leaks its contents a bit at a time just
-//! as surely as reading it would. Absent rather than stubbed, so
-//! `if hash.sha256_file then` is a usable feature test; under `ied` a
-//! script reads through `fs` and hashes the result (`fs.read` fails on
-//! non-UTF-8 content, so binary files need `ito`). A rooted `_file` form is possible but not provided.
-//!
-//! ## Not here
-//!
-//! No non-cryptographic checksums (crc32, xxhash) and no BLAKE3: each answers a
-//! different question (frame integrity, hash tables, speed) and none has come up.
-//! No HMAC and no incremental/streaming handle — a `hash.new("sha256")` returning
-//! an updatable object is the shape to add if hashing something that is neither a
-//! value nor a file ever comes up, and adding it later costs nothing.
-
+use crate::scripting::args::LuaExt;
 use crate::scripting::encoding::hex_encode;
 use md5::Md5;
 use mlua::{Lua, Result as LuaResult, Table, Value};
@@ -54,20 +7,10 @@ use sha2::{Digest, Sha224, Sha256, Sha384, Sha512};
 use std::io::Read;
 use std::path::PathBuf;
 
-/// Chunk size for the file readers. Large enough that syscall overhead is noise
-/// next to the hashing itself, small enough to stay off the large-allocation path.
 const CHUNK: usize = 64 * 1024;
 
-/// Borrow the bytes behind a Luau value, accepting the two spellings a byte
-/// string has here.
-///
-/// A `buffer` is included because that is what `proc.buffer()` and
-/// `hash.*_bytes` hand back — hashing a captured command's output, or a digest
-/// of a digest, should not need a conversion through a string.
 fn bytes_of(value: &Value) -> LuaResult<Vec<u8>> {
     match value {
-        // `as_bytes` rather than `to_str`: a Luau string is 8-bit clean and a
-        // digest is defined over bytes, so nothing may be UTF-8 validated.
         Value::String(s) => Ok(s.as_bytes().to_vec()),
         Value::Buffer(b) => Ok(b.to_vec()),
         other => Err(mlua::Error::runtime(format!(
@@ -77,7 +20,6 @@ fn bytes_of(value: &Value) -> LuaResult<Vec<u8>> {
     }
 }
 
-/// Hash `value`'s bytes with `D`, returning the raw digest.
 fn digest_value<D: Digest>(value: &Value) -> LuaResult<Vec<u8>> {
     let bytes = bytes_of(value)?;
     let mut hasher = D::new();
@@ -85,11 +27,6 @@ fn digest_value<D: Digest>(value: &Value) -> LuaResult<Vec<u8>> {
     Ok(hasher.finalize().to_vec())
 }
 
-/// Hash a file's contents with `D` without loading it into memory.
-///
-/// Blocking `std::fs` on purpose, handed to `spawn_blocking` by the caller: the
-/// runtime is single-threaded, so reading inline would pin its only thread and
-/// stall every other `task` for the duration of a large file.
 fn digest_file_blocking<D: Digest>(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     let mut file = std::fs::File::open(path)?;
     let mut hasher = D::new();
@@ -104,7 +41,6 @@ fn digest_file_blocking<D: Digest>(path: &std::path::Path) -> std::io::Result<Ve
     Ok(hasher.finalize().to_vec())
 }
 
-/// Install `<name>` (hex) and `<name>_bytes` (buffer) for one algorithm.
 fn add_value_forms<D: Digest + 'static>(
     lua: &Lua,
     exports: &Table,
@@ -112,16 +48,19 @@ fn add_value_forms<D: Digest + 'static>(
 ) -> LuaResult<()> {
     exports.raw_set(
         name,
-        lua.create_function(|_, value: Value| Ok(hex_encode(digest_value::<D>(&value)?)))?,
+        lua.function(format!("hash.{name}"), |_, value: Value| {
+            Ok(hex_encode(digest_value::<D>(&value)?))
+        })?,
     )?;
     exports.raw_set(
         format!("{name}_bytes"),
-        lua.create_function(|lua, value: Value| lua.create_buffer(digest_value::<D>(&value)?))?,
+        lua.function(format!("hash.{name}_bytes"), |lua, value: Value| {
+            lua.create_buffer(digest_value::<D>(&value)?)
+        })?,
     )?;
     Ok(())
 }
 
-/// Install `<name>_file` (hex) and `<name>_file_bytes` (buffer) for one algorithm.
 fn add_file_form<D: Digest + Send + 'static>(
     lua: &Lua,
     exports: &Table,
@@ -129,21 +68,22 @@ fn add_file_form<D: Digest + Send + 'static>(
 ) -> LuaResult<()> {
     exports.raw_set(
         format!("{name}_file"),
-        lua.create_async_function(|_, path: mlua::LuaString| async move {
+        lua.async_function(format!("hash.{name}_file"), |_, path: mlua::LuaString| async move {
             Ok(hex_encode(digest_path::<D>(&path).await?))
         })?,
     )?;
     exports.raw_set(
         format!("{name}_file_bytes"),
-        lua.create_async_function(|lua, path: mlua::LuaString| async move {
-            lua.create_buffer(digest_path::<D>(&path).await?)
-        })?,
+        lua.async_function(
+            format!("hash.{name}_file_bytes"),
+            |lua, path: mlua::LuaString| async move {
+                lua.create_buffer(digest_path::<D>(&path).await?)
+            },
+        )?,
     )?;
     Ok(())
 }
 
-/// Hash the file named by a Luau string on a blocking thread. The path is
-/// taken as bytes, so a non-UTF-8 name works on unix (Luau strings are bytes).
 async fn digest_path<D: Digest + Send + 'static>(path: &mlua::LuaString) -> LuaResult<Vec<u8>> {
     #[cfg(unix)]
     let path = {
@@ -152,7 +92,7 @@ async fn digest_path<D: Digest + Send + 'static>(path: &mlua::LuaString) -> LuaR
     };
     #[cfg(not(unix))]
     let path = PathBuf::from(path.to_str()?.to_string());
-    // Same wording as `fs` read errors: `<verb> <path>: <cause>`.
+
     let display = path.display().to_string();
     tokio::task::spawn_blocking(move || digest_file_blocking::<D>(&path))
         .await
@@ -160,8 +100,6 @@ async fn digest_path<D: Digest + Send + 'static>(path: &mlua::LuaString) -> LuaR
         .map_err(|e| mlua::Error::runtime(format!("hash {display}: {e}")))
 }
 
-/// Register the `hash` module's pure half: the string/buffer forms, on every
-/// binary.
 pub fn register(lua: &Lua) -> LuaResult<()> {
     let exports = lua.create_table()?;
     add_value_forms::<Md5>(lua, &exports, "md5")?;
@@ -174,12 +112,6 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
     Ok(())
 }
 
-/// Add the `_file` forms to the already-registered `hash` table.
-///
-/// Host-only (`ito`), for the reason given in the module docs: naming a
-/// path to read is a filesystem capability, and the rooted binaries' `fs` is
-/// where that question is already answered. Like the other reach-into-a-table
-/// steps in `Engine::build`, this must run before `sandbox(true)` freezes it.
 pub fn register_host_files(lua: &Lua) -> LuaResult<()> {
     let exports: Table = lua.globals().get("hash")?;
     add_file_form::<Md5>(lua, &exports, "md5")?;
@@ -195,8 +127,6 @@ pub fn register_host_files(lua: &Lua) -> LuaResult<()> {
 mod tests {
     use super::*;
 
-    /// The runtime shape the `_file` forms need: `spawn_blocking` wants a
-    /// reactor, and the async functions are driven by `exec_async`.
     fn eval(script: &str) -> LuaResult<()> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -212,8 +142,6 @@ mod tests {
         })
     }
 
-    /// The published test vectors for "abc", so a dependency bump that changed
-    /// an algorithm's behaviour would fail here rather than silently.
     #[test]
     fn known_vectors_for_abc() {
         eval(
@@ -230,7 +158,6 @@ mod tests {
         .unwrap();
     }
 
-    /// The empty input is the case a chunked reader gets wrong, so it is pinned.
     #[test]
     fn hashes_the_empty_input() {
         eval(
@@ -242,7 +169,6 @@ mod tests {
         .unwrap();
     }
 
-    /// The `_bytes` form must be the same digest, just undecoded.
     #[test]
     fn bytes_form_matches_the_hex_form() {
         eval(
@@ -259,7 +185,6 @@ mod tests {
         .unwrap();
     }
 
-    /// A buffer must hash as the same bytes a string of them would.
     #[test]
     fn accepts_a_buffer_as_input() {
         eval(
@@ -271,7 +196,6 @@ mod tests {
         .unwrap();
     }
 
-    /// Input is bytes, not text: nothing may be UTF-8 validated on the way in.
     #[test]
     fn hashes_non_utf8_input() {
         eval(
@@ -283,13 +207,11 @@ mod tests {
         .unwrap();
     }
 
-    /// The whole point of the `_file` form: the same answer as reading it would
-    /// give, across more than one read chunk.
     #[test]
     fn file_form_matches_the_string_form() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("big.bin");
-        // Larger than CHUNK, so the loop runs more than once.
+
         let contents = "x".repeat(CHUNK * 2 + 7);
         std::fs::write(&path, &contents).unwrap();
         let script = format!(
@@ -316,7 +238,6 @@ mod tests {
         .unwrap();
     }
 
-    /// Non-UTF-8 input: pinned digest of bytes FF FE 00 01.
     #[test]
     fn non_utf8_vector_is_pinned() {
         eval(
@@ -358,7 +279,10 @@ mod tests {
     #[test]
     fn missing_file_raises() {
         let err = eval(r#"hash.sha256_file("/no/such/file-xyz")"#).unwrap_err();
-        assert!(err.to_string().contains("hash /no/such/file-xyz"), "got: {err}");
+        assert!(
+            err.to_string().contains("hash /no/such/file-xyz"),
+            "got: {err}"
+        );
     }
 
     #[test]

@@ -1,20 +1,9 @@
-//! `path` module: pure lexical path manipulation.
-//!
-//! These are total string functions — no disk access, no sandbox
-//! resolution. They operate on script-visible paths, so their results
-//! feed straight back into the disk-touching `fs.` functions
-//! (`fs.read(path.join(dir, name))`). Mirrors the `std::fs` /
-//! `std::path` split: `fs.` is I/O, `path.` is string math.
-//!
-//! Arguments are strings exactly (no coercion) and must be valid UTF-8; every
-//! error is prefixed with the function (`path.join: …`). The batch forms take an
-//! array of paths and return one result per input — `false` marks "no result"
-//! (no match / not under the base), so the array has no holes and `#out == #in`.
-
+use crate::scripting::args::LuaExt;
 use std::collections::HashSet;
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
+use crate::scripting::codec;
 use mlua::{Lua, Table, Value, Variadic};
 
 type R<T> = mlua::Result<T>;
@@ -23,7 +12,6 @@ fn err(func: &str, msg: impl Display) -> mlua::Error {
     mlua::Error::runtime(format!("path.{func}: {msg}"))
 }
 
-/// A string argument, exactly: no coercion, UTF-8 only.
 fn str_arg(func: &str, what: &str, v: &Value) -> R<String> {
     match v {
         Value::String(s) => s
@@ -37,22 +25,19 @@ fn str_arg(func: &str, what: &str, v: &Value) -> R<String> {
     }
 }
 
-/// One element of a parsed `capture` pattern.
 enum Elem {
-    /// A literal segment that must match exactly.
     Literal(String),
-    /// `{name}` — captures exactly one segment.
+
     One(String),
-    /// `{name?}` — captures zero or one segment.
+
     OptOne(String),
-    /// `{name*}` — captures one-or-more segments (joined with `/`).
+
     Many(String),
-    /// `{name*?}` — captures zero-or-more segments (joined with `/`).
+
     OptMany(String),
 }
 
 impl Elem {
-    /// `true` for the variable-width captures (`*` / `*?`).
     fn is_variable_width(&self) -> bool {
         matches!(self, Elem::Many(_) | Elem::OptMany(_))
     }
@@ -65,19 +50,12 @@ impl Elem {
     }
 }
 
-/// Split a path/pattern into its meaningful segments. Leading/trailing
-/// slashes, empty segments and `.` are ignored, so `/a/b/` == `a/./b`.
 fn segments(s: &str) -> Vec<&str> {
     s.split('/')
         .filter(|seg| !seg.is_empty() && *seg != ".")
         .collect()
 }
 
-/// Parse a capture pattern into elements. Rejected: empty or duplicate capture
-/// names, a segment mixing literal text with braces, and two variable-width
-/// captures (`{x*}` / `{x*?}`) directly adjacent, which have no boundary to
-/// split on. Any other order is well defined: a variable-width capture is
-/// greedy and backs off until the rest of the pattern matches.
 fn parse_pattern(func: &str, pattern: &str) -> R<Vec<Elem>> {
     let mut elems = Vec::new();
     for seg in segments(pattern) {
@@ -93,7 +71,10 @@ fn parse_pattern(func: &str, pattern: &str) -> R<Vec<Elem>> {
                 (inner, Elem::One)
             };
             if name.is_empty() {
-                return Err(err(func, format!("empty capture name in pattern: {pattern}")));
+                return Err(err(
+                    func,
+                    format!("empty capture name in pattern: {pattern}"),
+                ));
             }
             make(name.to_string())
         } else if seg.contains('{') || seg.contains('}') {
@@ -132,10 +113,6 @@ fn parse_pattern(func: &str, pattern: &str) -> R<Vec<Elem>> {
     Ok(elems)
 }
 
-/// Match `path_segs` against `elems`, recording captures into `out`.
-/// Returns `true` on a full match. Variable-width captures are greedy and
-/// back off until the remainder matches. A capture that matched nothing is
-/// absent from `out` (optional captures never map to `""`).
 fn match_segments(elems: &[Elem], path_segs: &[&str], out: &mut Vec<(String, String)>) -> bool {
     match elems.split_first() {
         None => path_segs.is_empty(),
@@ -152,7 +129,6 @@ fn match_segments(elems: &[Elem], path_segs: &[&str], out: &mut Vec<(String, Str
                 None => false,
             },
             Elem::OptOne(name) => {
-                // Try consuming one segment; fall back to consuming none.
                 if let Some((seg, tail)) = path_segs.split_first() {
                     let mark = out.len();
                     out.push((name.clone(), (*seg).to_string()));
@@ -181,9 +157,6 @@ fn match_segments(elems: &[Elem], path_segs: &[&str], out: &mut Vec<(String, Str
     }
 }
 
-// Scalar path-component extractors, shared by the string and the
-// element-wise array overloads. They follow `std::path`: see the doc chapter
-// for the dotfile / trailing-dot / root cases.
 fn parent_of(p: &str) -> String {
     Path::new(p)
         .parent()
@@ -209,9 +182,6 @@ fn stem_of(p: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Lexically clean a path: drop `.` and empty segments, resolve `..` against
-/// the segment before it. A leading `..` of a relative path is kept; one at the
-/// root of an absolute path is dropped. The empty result is `"."`.
 fn normalize_of(p: &str) -> String {
     let abs = p.starts_with('/');
     let mut out: Vec<&str> = Vec::new();
@@ -238,9 +208,6 @@ fn normalize_of(p: &str) -> String {
     }
 }
 
-/// Coerce a `join`/`product` argument into a flat list of string
-/// segments: a string is a single segment, an array (table) must be all
-/// strings. Rejects nested arrays and non-string elements.
 fn as_segments(func: &str, what: &str, arg: &Value) -> R<Vec<String>> {
     match arg {
         Value::String(_) => Ok(vec![str_arg(func, what, arg)?]),
@@ -255,9 +222,6 @@ fn as_segments(func: &str, what: &str, arg: &Value) -> R<Vec<String>> {
     }
 }
 
-/// Join an ordered list of segments into one path string. An empty segment is
-/// skipped (it would add a trailing slash); an absolute segment replaces
-/// everything before it, as `std::path::PathBuf::push` does.
 fn join_segments(segs: &[String]) -> String {
     let mut p = PathBuf::new();
     for seg in segs.iter().filter(|s| !s.is_empty()) {
@@ -266,7 +230,6 @@ fn join_segments(segs: &[String]) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// Each element of a flat array as a string, rejecting non-strings.
 fn string_elems(func: &str, what: &str, arr: &Table) -> R<Vec<String>> {
     let mut out = Vec::with_capacity(arr.raw_len());
     for elem in arr.clone().sequence_values::<Value>() {
@@ -287,14 +250,7 @@ fn string_elems(func: &str, what: &str, arr: &Table) -> R<Vec<String>> {
     Ok(out)
 }
 
-/// Apply `one` to a string subject, or element-wise to an array of them. In the
-/// array form `nil` results become `false`, so the result array has no holes.
-fn map_subject(
-    lua: &Lua,
-    func: &str,
-    subject: &Value,
-    one: impl Fn(&str) -> R<Value>,
-) -> R<Value> {
+fn map_subject(lua: &Lua, func: &str, subject: &Value, one: impl Fn(&str) -> R<Value>) -> R<Value> {
     match subject {
         Value::String(_) => one(&str_arg(func, "path", subject)?),
         Value::Table(arr) => {
@@ -306,29 +262,19 @@ fn map_subject(
                     v => v,
                 });
             }
-            Ok(Value::Table(lua.create_sequence_from(out)?))
+            Ok(Value::Table(codec::array(
+                lua,
+                lua.create_sequence_from(out)?,
+            )))
         }
         other => Err(err(
             func,
-            format!(
-                "path must be a string or array, got {}",
-                other.type_name()
-            ),
+            format!("path must be a string or array, got {}", other.type_name()),
         )),
     }
 }
 
-/// `path` expressed relative to `base_segs`, or `None` when it does not lie
-/// under it (unless `up`, which reaches it through `..` segments).
-///
-/// The comparison is whole-segment, which is the whole point of having this
-/// here rather than as a `string.sub` at each call site: a lexical prefix test
-/// calls `/repo-old` a child of `/repo`, and a trailing slash on either side
-/// shifts every offset by one.
 fn relative_one(base: &str, base_segs: &[&str], path: &str, up: bool) -> Option<String> {
-    // An absolute path is not under a relative base, nor the reverse:
-    // `segments` drops the leading slash, so without this `"a/b"` would
-    // report as `"b"` under `"/a"`.
     if path.starts_with('/') != base.starts_with('/') {
         return None;
     }
@@ -357,15 +303,12 @@ fn opt(v: Option<String>, lua: &Lua) -> R<Value> {
     })
 }
 
-/// Register the `path` module on `lua`.
 pub fn register(lua: &Lua) -> R<()> {
     let module = lua.create_table()?;
 
-    // path.join(parts)  -> String  (one array of string segments)
-    // path.join(a, b)   -> String  (each of a/b a string or string array)
     module.set(
         "join",
-        lua.create_function(|_, args: Variadic<Value>| {
+        lua.function("path.join", |_, args: Variadic<Value>| {
             let mut segs = Vec::new();
             for (i, arg) in args.iter().enumerate() {
                 segs.extend(as_segments("join", &format!("argument {}", i + 1), arg)?);
@@ -374,13 +317,9 @@ pub fn register(lua: &Lua) -> R<()> {
         })?,
     )?;
 
-    // path.product(a, b, ...) -> [String]
-    // Cartesian product of the axes (each a string or string array), each
-    // combination joined into a path, left-major. An empty axis yields an
-    // empty result.
     module.set(
         "product",
-        lua.create_function(|_, args: Variadic<Value>| {
+        lua.function("path.product", |_, args: Variadic<Value>| {
             if args.len() < 2 {
                 return Err(err("product", "needs at least two axes"));
             }
@@ -389,42 +328,43 @@ pub fn register(lua: &Lua) -> R<()> {
                 let axis = as_segments("product", &format!("argument {}", i + 1), arg)?;
                 acc = acc
                     .iter()
-                    .flat_map(|l| axis.iter().map(move |r| join_segments(&[l.clone(), r.clone()])))
+                    .flat_map(|l| {
+                        axis.iter()
+                            .map(move |r| join_segments(&[l.clone(), r.clone()]))
+                    })
                     .collect();
             }
             Ok(acc)
         })?,
     )?;
 
-    // path.relative_to(path, base[, opts]) -> String | nil
-    // path.relative_to(paths, base[, opts]) -> [String | false]   (element-wise)
-    // `opts.up = true` also reaches paths outside `base`, through `..`.
     module.set(
         "relative_to",
-        lua.create_function(|lua, (subject, base, opts): (Value, Value, Option<Table>)| {
-            let base = str_arg("relative_to", "base", &base)?;
-            let up = match &opts {
-                Some(t) => match t.get::<Value>("up")? {
-                    Value::Nil => false,
-                    Value::Boolean(b) => b,
-                    _ => return Err(err("relative_to", "opts.up must be a boolean")),
-                },
-                None => false,
-            };
-            let base_segs = segments(&base);
-            map_subject(lua, "relative_to", &subject, |p| {
-                opt(relative_one(&base, &base_segs, p, up), lua)
-            })
-        })?,
+        lua.function(
+            "path.relative_to",
+            |lua, (subject, base, opts): (Value, Value, Option<Table>)| {
+                let base = str_arg("relative_to", "base", &base)?;
+                let up = match &opts {
+                    Some(t) => match t.get::<Value>("up")? {
+                        Value::Nil => false,
+                        Value::Boolean(b) => b,
+                        _ => return Err(err("relative_to", "opts.up must be a boolean")),
+                    },
+                    None => false,
+                };
+                let base_segs = segments(&base);
+                map_subject(lua, "relative_to", &subject, |p| {
+                    opt(relative_one(&base, &base_segs, p, up), lua)
+                })
+            },
+        )?,
     )?;
 
-    // The single-path component extractors, each with an element-wise
-    // array overload (array of paths -> array of results).
     macro_rules! component_fn {
         ($name:literal, $f:expr) => {
             module.set(
                 $name,
-                lua.create_function(|lua, arg: Value| -> R<Value> {
+                lua.function(concat!("path.", $name), |lua, arg: Value| -> R<Value> {
                     map_subject(lua, $name, &arg, |p| {
                         Ok(Value::String(lua.create_string($f(p))?))
                     })
@@ -438,27 +378,24 @@ pub fn register(lua: &Lua) -> R<()> {
     component_fn!("stem", stem_of);
     component_fn!("normalize", normalize_of);
 
-    // path.is_absolute(path) -> bool
     module.set(
         "is_absolute",
-        lua.create_function(|_, p: Value| {
+        lua.function("path.is_absolute", |_, p: Value| {
             Ok(Path::new(&str_arg("is_absolute", "path", &p)?).is_absolute())
         })?,
     )?;
 
-    // path.split(path) -> parent, file_name
     module.set(
         "split",
-        lua.create_function(|_, p: Value| {
+        lua.function("path.split", |_, p: Value| {
             let p = str_arg("split", "path", &p)?;
             Ok((parent_of(&p), file_name_of(&p)))
         })?,
     )?;
 
-    // path.with_extension(path, ext) -> String   ("" removes it)
     module.set(
         "with_extension",
-        lua.create_function(|_, (p, ext): (Value, Value)| {
+        lua.function("path.with_extension", |_, (p, ext): (Value, Value)| {
             let p = str_arg("with_extension", "path", &p)?;
             let ext = str_arg("with_extension", "ext", &ext)?;
             Ok(Path::new(&p)
@@ -468,10 +405,9 @@ pub fn register(lua: &Lua) -> R<()> {
         })?,
     )?;
 
-    // path.with_file_name(path, name) -> String
     module.set(
         "with_file_name",
-        lua.create_function(|_, (p, name): (Value, Value)| {
+        lua.function("path.with_file_name", |_, (p, name): (Value, Value)| {
             let p = str_arg("with_file_name", "path", &p)?;
             let name = str_arg("with_file_name", "name", &name)?;
             Ok(Path::new(&p)
@@ -481,19 +417,9 @@ pub fn register(lua: &Lua) -> R<()> {
         })?,
     )?;
 
-    // path.capture(path, pattern) -> table | nil
-    // path.capture(paths, pattern) -> [table | false]   (element-wise)
-    // Match `path` against a segment pattern with named captures and
-    // return a table of the captures, or `nil` on no match. Placeholders:
-    //   {name}    one segment (required)
-    //   {name?}   zero or one segment
-    //   {name*}   one-or-more segments, joined with "/"
-    //   {name*?}  zero-or-more segments, joined with "/"
-    // An optional capture that matches nothing is absent from the table. The
-    // pattern is parsed once for an array of paths.
     module.set(
         "capture",
-        lua.create_function(|lua, (subject, pattern): (Value, Value)| {
+        lua.function("path.capture", |lua, (subject, pattern): (Value, Value)| {
             let pattern = str_arg("capture", "pattern", &pattern)?;
             let elems = parse_pattern("capture", &pattern)?;
             map_subject(lua, "capture", &subject, |p| {
@@ -702,7 +628,11 @@ mod tests {
     }
 
     fn eval_err(src: &str) -> String {
-        lua().load(src).eval::<Value>().expect_err("must raise").to_string()
+        lua()
+            .load(src)
+            .eval::<Value>()
+            .expect_err("must raise")
+            .to_string()
     }
 
     #[test]
@@ -774,12 +704,32 @@ mod tests {
 
     #[test]
     fn new_functions() {
-        assert_eq!(eval_string(r#"local d, n = path.split("/a/b.txt") return d .. "|" .. n"#), "/a|b.txt");
-        assert_eq!(eval_string(r#"return path.with_extension("/a/b.txt", "md")"#), "/a/b.md");
-        assert_eq!(eval_string(r#"return path.with_extension("/a/b.txt", "")"#), "/a/b");
-        assert_eq!(eval_string(r#"return path.with_file_name("/a/b.txt", "c")"#), "/a/c");
-        assert_eq!(eval_string(r#"return tostring(path.is_absolute("/a")) .. tostring(path.is_absolute("a"))"#), "truefalse");
-        assert_eq!(eval_string(r#"return path.normalize("a/./b/../c//d/")"#), "a/c/d");
+        assert_eq!(
+            eval_string(r#"local d, n = path.split("/a/b.txt") return d .. "|" .. n"#),
+            "/a|b.txt"
+        );
+        assert_eq!(
+            eval_string(r#"return path.with_extension("/a/b.txt", "md")"#),
+            "/a/b.md"
+        );
+        assert_eq!(
+            eval_string(r#"return path.with_extension("/a/b.txt", "")"#),
+            "/a/b"
+        );
+        assert_eq!(
+            eval_string(r#"return path.with_file_name("/a/b.txt", "c")"#),
+            "/a/c"
+        );
+        assert_eq!(
+            eval_string(
+                r#"return tostring(path.is_absolute("/a")) .. tostring(path.is_absolute("a"))"#
+            ),
+            "truefalse"
+        );
+        assert_eq!(
+            eval_string(r#"return path.normalize("a/./b/../c//d/")"#),
+            "a/c/d"
+        );
         assert_eq!(eval_string(r#"return path.normalize("../a")"#), "../a");
         assert_eq!(eval_string(r#"return path.normalize("/../a")"#), "/a");
         assert_eq!(eval_string(r#"return path.normalize("a/..")"#), ".");
@@ -794,20 +744,37 @@ mod tests {
             .expect("eval");
         assert_eq!(out.raw_len(), 3);
         assert!(matches!(out.get::<Value>(1).unwrap(), Value::Table(_)));
-        assert!(matches!(out.get::<Value>(2).unwrap(), Value::Boolean(false)));
+        assert!(matches!(
+            out.get::<Value>(2).unwrap(),
+            Value::Boolean(false)
+        ));
         assert_eq!(
-            eval_string(r#"local r = path.relative_to({"/a/b", "/x"}, "/a") return #r .. tostring(r[2])"#),
+            eval_string(
+                r#"local r = path.relative_to({"/a/b", "/x"}, "/a") return #r .. tostring(r[2])"#
+            ),
             "2false"
         );
     }
 
     #[test]
     fn errors_name_the_function_and_argument() {
-        assert!(eval_err(r#"return path.parent({{"x"}})"#).contains("path.parent: paths: array elements must be strings"));
+        assert!(
+            eval_err(r#"return path.parent({{"x"}})"#)
+                .contains("path.parent: paths: array elements must be strings")
+        );
         assert!(eval_err(r#"return path.join({1,2})"#).contains("path.join: argument 1"));
-        assert!(eval_err(r#"return path.capture("a", 5)"#).contains("path.capture: pattern must be a string"));
-        assert!(eval_err(r#"return path.relative_to("a", 5)"#).contains("path.relative_to: base must be a string"));
-        assert!(eval_err(r#"return path.capture("a", "{}")"#).contains("path.capture: empty capture name"));
+        assert!(
+            eval_err(r#"return path.capture("a", 5)"#)
+                .contains("path.capture: pattern must be a string")
+        );
+        assert!(
+            eval_err(r#"return path.relative_to("a", 5)"#)
+                .contains("path.relative_to: base must be a string")
+        );
+        assert!(
+            eval_err(r#"return path.capture("a", "{}")"#)
+                .contains("path.capture: empty capture name")
+        );
         assert!(eval_err(r#"return path.product("a")"#).contains("path.product"));
     }
 }

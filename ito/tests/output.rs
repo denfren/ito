@@ -1,6 +1,3 @@
-//! Output surfaces: vanilla `print` in both binaries, the `io` handles and
-//! stdin in `ito`, and what `ied -q` covers.
-
 use assert_cmd::Command;
 use assert_cmd::assert::Assert;
 use predicates::prelude::*;
@@ -34,7 +31,9 @@ print({})"#;
     for mut cmd in [ito(), ied()] {
         cmd.run_script(SRC)
             .success()
-            .stdout(predicate::str::starts_with("a\t1\ttrue\tnil\ncustom\ntable: 0x"));
+            .stdout(predicate::str::starts_with(
+                "a\t1\ttrue\tnil\ncustom\ntable: 0x",
+            ));
     }
 }
 

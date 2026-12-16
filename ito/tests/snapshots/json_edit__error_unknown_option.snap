@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit_err(DOC, \"{comment = true}\", \"\")"
+---
+runtime error: json.edit: bad option `comment` (expected `max_depth`: integer >= 1, `duplicate_keys`: "error" | "keep" | "first" | "last", `trailing_commas`: boolean, `comments`: boolean, `big_numbers`: "error" | "string")

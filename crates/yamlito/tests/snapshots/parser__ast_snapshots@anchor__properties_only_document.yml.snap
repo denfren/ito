@@ -1,0 +1,21 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::ast_string(&tree)"
+input_file: crates/yamlito/tests/yaml/anchor/properties_only_document.yml
+---
+Stream
+  Document
+    Null
+      NodeProperties
+        anchor &a
+  Document
+    Null
+      NodeProperties
+        tag Secondary("str")
+  Document
+    Null
+      NodeProperties
+        anchor &b
+  Document
+    Scalar [plain] "after"
+      decoded="after" value=String("after")

@@ -1,0 +1,31 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::ast_string(&tree)"
+input_file: crates/yamlito/tests/yaml/key/explicit_key_properties_only.yml
+---
+Stream
+  Document
+    BlockMapping (3 entries)
+      Entry
+        Key
+          Null
+            NodeProperties
+              anchor &a
+        Value
+          Scalar [plain] "0"
+            decoded="0" value=Int(0)
+      Entry
+        Key
+          Null
+            NodeProperties
+              tag Secondary("str")
+        Value
+          Scalar [plain] "1"
+            decoded="1" value=Int(1)
+      Entry
+        Key
+          Null
+            NodeProperties
+              anchor &b
+              tag Secondary("str")
+        Value (none)

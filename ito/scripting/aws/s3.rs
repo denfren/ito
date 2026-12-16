@@ -1,87 +1,4 @@
-//! Luau bindings for AWS S3, registered as `aws.s3`.
-//!
-//! Mostly read-only: the operations that answer questions about buckets and
-//! objects, plus the tag writes (see *Tagging*). Object bodies are read-only —
-//! nothing here uploads or deletes an object.
-//!
-//! Required arguments go to the entry function — `get_object(bucket, key)`,
-//! since two arguments in that order are unambiguous — and the returned builder
-//! carries the optional parts until `:send()`.
-//!
-//! # The two return values
-//!
-//! Every `:send()` either raises or returns **two** values:
-//!
-//! 1. a table describing the call, always carrying `ok` — "what you expect when
-//!    everything goes right". Test it first, then read the rest.
-//! 2. the response as native Luau data, or — when `:send()` was given a target —
-//!    a reference to where the body went.
-//!
-//! ```lua
-//! local r, buckets = aws.s3.list_buckets():send()
-//! local r, body = aws.s3.get_object("b", "k"):send()
-//! local r, path = aws.s3.get_object("b", "k"):send(proc.file("out.tar"))
-//! ```
-//!
-//! `ok` is false only where non-existence is a normal answer (a missing object).
-//! Credentials, permissions, connectivity and a missing *bucket* raise instead:
-//! those are bugs, not answers.
-//!
-//! A target is accepted by every operation, not just `get_object`, and streams
-//! the body verbatim — `proc`'s own redirect values, so there is one vocabulary
-//! for bytes across `proc`, `ssh` and `s3`. Note that only `get_object` has a
-//! payload body: the list operations' wire format is XML, so a target on those
-//! receives the SDK-parsed data re-serialized as JSON rather than the raw
-//! response.
-//!
-//! # Versions
-//!
-//! `list_object_versions` is the version-aware listing: on a versioned bucket
-//! `list_objects` only ever reports current keys, so noncurrent versions and
-//! delete markers are invisible to it. It is a separate operation rather than a
-//! flag on `list_objects` because its result has a different *shape* — two
-//! arrays, one of versions and one of delete markers, since a delete marker is
-//! not an object and carries no size or storage class. Reaching a specific
-//! version once you have its id is `get_object`/`head_object` with
-//! `:version_id(id)`.
-//!
-//! # Tagging
-//!
-//! Tags are their own six operations because S3 gives them no other door. A
-//! listing never carries them and `head_object` only reports how *many* an
-//! object has (the `x-amz-tagging-count` header), so reading one object's tags
-//! is always one more request — which is why a sweep over a prefix costs a
-//! request per key, and why these functions have to exist rather than being a
-//! field on `list_objects`.
-//!
-//! `put_object_tagging`/`put_bucket_tagging` **replace the whole tag set**. They
-//! are not a merge, and S3 offers no merging form: adding one tag means
-//! `get_*_tagging`, modifying the returned table, and putting it back. The read
-//! side hands back exactly the shape the write side takes — a `{[key]=value}`
-//! map — so that round-trip needs no reshaping.
-//!
-//! ```lua
-//! local r, tags = aws.s3.get_object_tagging("b", "k"):send()
-//! tags.Reviewed = "yes"
-//! aws.s3.put_object_tagging("b", "k"):tags(tags):send()
-//! ```
-//!
-//! `:tags()` is required on a put: an omitted one would silently wipe the set,
-//! and wiping is what `delete_*_tagging` says out loud.
-//!
-//! A bucket with no tag set answers `GetBucketTagging` with the `NoSuchTagSet`
-//! error. That is not a failure — it is "no tags" — so it comes back `ok = true`
-//! with an empty table, the same as an object with no tags. `ok` stays reserved
-//! for existence questions, and a tag read has none: an untagged bucket is a
-//! bucket.
-//!
-//! # Input, for whenever writing objects lands
-//!
-//! Object *bodies* are not part of this module yet. When they arrive the
-//! convention is `:body(<value>)` on the builder — a string or buffer is the
-//! body verbatim, a table is serialized to JSON, and `proc.file(path)` streams
-//! from disk — so `:send()` keeps meaning one thing in both directions.
-
+use crate::scripting::args::{LuaExt, Methods};
 use aws_sdk_s3::Client;
 use aws_sdk_s3::error::SdkError;
 use aws_sdk_s3::operation::get_object::GetObjectError;
@@ -96,25 +13,20 @@ use mlua::{
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use super::{BoxError, ClientSource, array, date_to_string, err_in, lua_err};
+use super::{
+    ClientSource, StatefulBuilder, array, date_to_string, err_in, sdk_err, set_opt, stateful,
+};
 use crate::scripting::redirect::{
     Redirect, body_target_from_value as target_from_value, capture_to_value, open_shared_file,
     write_all_blocking,
 };
 
-/// The `{ ok = .. }` envelope every operation returns as its first value.
 fn envelope(lua: &Lua, ok: bool) -> LuaResult<Table> {
     let t = lua.create_table()?;
     t.raw_set("ok", ok)?;
     Ok(t)
 }
 
-/// Send `bytes` to a target and return the second return value: the captured
-/// value, or the path for a file target, or nil for a discard.
-///
-/// Used for the operations whose body is not a stream — the SDK has already
-/// parsed those, so a target receives the data re-serialized rather than the
-/// original XML.
 async fn deliver_bytes(lua: &Lua, target: &Redirect, bytes: &[u8]) -> LuaResult<Value> {
     match target {
         Redirect::Capture { kind, .. } => capture_to_value(lua, *kind, bytes),
@@ -132,20 +44,12 @@ async fn deliver_bytes(lua: &Lua, target: &Redirect, bytes: &[u8]) -> LuaResult<
     }
 }
 
-/// Serialize a Luau value to compact JSON, for the case where a target asked for
-/// bytes but the operation only ever had parsed data.
 fn to_json_bytes(lua: &Lua, value: &Value) -> LuaResult<Vec<u8>> {
     let json: serde_json::Value = lua.from_value(value.clone())?;
     serde_json::to_vec(&json)
         .map_err(|e| mlua::Error::runtime(format!("failed to serialize response: {e}")))
 }
 
-/// Return `(envelope, data)` — or, when a target was given, `(envelope, ref)`
-/// with the data re-serialized as JSON and sent to the target.
-///
-/// A `nil` `data` means there was no response to deliver (the object does not
-/// exist), so a target is left untouched: a not-found must not create a file or
-/// write `null` into one.
 async fn respond(
     lua: &Lua,
     ok: bool,
@@ -163,7 +67,6 @@ async fn respond(
     Ok(MultiValue::from_vec(vec![Value::Table(env), second]))
 }
 
-/// `max_keys` must be a positive count; S3 would otherwise answer one entry.
 fn check_max_keys(n: &i32) -> LuaResult<()> {
     if *n <= 0 {
         return Err(err_in(
@@ -174,38 +77,31 @@ fn check_max_keys(n: &i32) -> LuaResult<()> {
     Ok(())
 }
 
-// --- list_buckets ----------------------------------------------------------
-
-/// Builder for `ListBuckets`. Takes no arguments; it exists so that every
-/// operation is configured and finalized the same way.
 struct ListBuckets {
     client: Client,
 }
 
 impl UserData for ListBuckets {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "list_buckets");
         methods.add_async_function(
             "send",
             |lua, (ud, target): (AnyUserData, Value)| async move {
                 let target = target_from_value(&target)?;
-                // The borrow is scoped: it must not be held across the await, or
-                // a task touching this builder meanwhile would hit a borrow error.
+
                 let client = ud.borrow::<Self>()?.client.clone();
 
-                // Paginated: the account may hold more buckets than one page.
                 let mut stream = client.list_buckets().into_paginator().send();
                 let buckets = lua.create_table()?;
                 let mut idx = 0;
                 while let Some(page) = stream.next().await {
-                    let page = page.map_err(|e| lua_err(BoxError::from(e)))?;
+                    let page = page.map_err(|e| sdk_err("list_buckets", e))?;
                     for bucket in page.buckets.unwrap_or_default() {
                         idx += 1;
                         buckets.raw_set(idx, bucket_to_table(&lua, bucket)?)?;
                     }
                 }
 
-                // A missing bucket list is not a thing; anything that could make
-                // this fail has already raised.
                 respond(&lua, true, Value::Table(array(&lua, buckets)), target).await
             },
         );
@@ -214,24 +110,17 @@ impl UserData for ListBuckets {
 
 fn bucket_to_table(lua: &Lua, bucket: Bucket) -> LuaResult<Table> {
     let t = lua.create_table()?;
-    if let Some(v) = bucket.name {
-        t.raw_set("name", v)?;
-    }
-    if let Some(v) = bucket.bucket_region {
-        t.raw_set("region", v)?;
-    }
-    if let Some(v) = bucket.bucket_arn {
-        t.raw_set("arn", v)?;
-    }
-    if let Some(v) = bucket.creation_date.as_ref().and_then(date_to_string) {
-        t.raw_set("creation_date", v)?;
-    }
+    set_opt(&t, "name", bucket.name)?;
+    set_opt(&t, "region", bucket.bucket_region)?;
+    set_opt(&t, "arn", bucket.bucket_arn)?;
+    set_opt(
+        &t,
+        "creation_date",
+        bucket.creation_date.as_ref().and_then(date_to_string),
+    )?;
     Ok(t)
 }
 
-// --- list_objects ----------------------------------------------------------
-
-/// Shared request state, mutated in place by the builder methods.
 #[derive(Clone)]
 struct ListObjectsState {
     bucket: String,
@@ -241,37 +130,31 @@ struct ListObjectsState {
     max_keys: Option<i32>,
 }
 
-/// Builder for `ListObjectsV2`, finalized with `:send()`.
 struct ListObjects {
     client: Client,
     state: Arc<Mutex<ListObjectsState>>,
 }
 
+stateful!(ListObjects, ListObjectsState);
+
 impl UserData for ListObjects {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "list_objects");
         methods.add_function("prefix", |_, (ud, v): (AnyUserData, String)| {
-            ud.borrow::<Self>()?.state.lock().unwrap().prefix = Some(v);
-            Ok(ud)
+            Self::update(ud, |s| s.prefix = Some(v))
         });
 
-        // A delimiter turns the flat key space into one directory level:
-        // `common_prefixes` gets the "subdirectories", `objects` the leaves.
         methods.add_function("delimiter", |_, (ud, v): (AnyUserData, String)| {
-            ud.borrow::<Self>()?.state.lock().unwrap().delimiter = Some(v);
-            Ok(ud)
+            Self::update(ud, |s| s.delimiter = Some(v))
         });
 
         methods.add_function("start_after", |_, (ud, v): (AnyUserData, String)| {
-            ud.borrow::<Self>()?.state.lock().unwrap().start_after = Some(v);
-            Ok(ud)
+            Self::update(ud, |s| s.start_after = Some(v))
         });
 
-        // A cap on total keys, for the "just show me some" case. Pagination is
-        // otherwise followed to exhaustion.
         methods.add_function("max_keys", |_, (ud, v): (AnyUserData, i32)| {
             check_max_keys(&v)?;
-            ud.borrow::<Self>()?.state.lock().unwrap().max_keys = Some(v);
-            Ok(ud)
+            Self::update(ud, |s| s.max_keys = Some(v))
         });
 
         methods.add_async_function(
@@ -293,7 +176,7 @@ impl UserData for ListObjects {
                 if let Some(v) = &state.start_after {
                     req = req.start_after(v);
                 }
-                // Page size: no point fetching more than the cap.
+
                 if let Some(n) = state.max_keys {
                     req = req.max_keys(n.min(1000));
                 }
@@ -305,13 +188,8 @@ impl UserData for ListObjects {
 
                 let mut stream = req.into_paginator().send();
                 'pages: while let Some(page) = stream.next().await {
-                    // A missing bucket raises: it is a bug in the script's
-                    // input, not an answer. An empty prefix is already an empty
-                    // result, which covers "nothing there".
-                    let page = page.map_err(|e| lua_err(BoxError::from(e)))?;
+                    let page = page.map_err(|e| sdk_err("list_objects_v2", e))?;
 
-                    // The cap is on objects, counted here: `max_keys` on the
-                    // request only sizes each *page*.
                     for object in page.contents.unwrap_or_default() {
                         if state.max_keys.is_some_and(|max| n_objects >= max) {
                             break;
@@ -320,8 +198,6 @@ impl UserData for ListObjects {
                         objects.raw_set(n_objects, object_to_table(&lua, object)?)?;
                     }
 
-                    // The page's prefixes are kept even when the cap cuts its
-                    // objects short, so a delimiter listing never loses them.
                     for cp in page.common_prefixes.unwrap_or_default() {
                         if let Some(p) = cp.prefix {
                             n_prefixes += 1;
@@ -333,7 +209,6 @@ impl UserData for ListObjects {
                     }
                 }
 
-                // Both keys are always present, so neither needs a nil guard.
                 let data = lua.create_table()?;
                 data.raw_set("objects", array(&lua, objects))?;
                 data.raw_set("common_prefixes", array(&lua, prefixes))?;
@@ -346,32 +221,22 @@ impl UserData for ListObjects {
 
 fn object_to_table(lua: &Lua, object: Object) -> LuaResult<Table> {
     let t = lua.create_table()?;
-    if let Some(v) = object.key {
-        t.raw_set("key", v)?;
-    }
-    if let Some(v) = object.size {
-        t.raw_set("size", v)?;
-    }
-    if let Some(v) = object.e_tag {
-        t.raw_set("etag", v)?;
-    }
-    if let Some(v) = object.storage_class {
-        t.raw_set("storage_class", v.as_str().to_string())?;
-    }
-    if let Some(v) = object.last_modified.as_ref().and_then(date_to_string) {
-        t.raw_set("last_modified", v)?;
-    }
+    set_opt(&t, "key", object.key)?;
+    set_opt(&t, "size", object.size)?;
+    set_opt(&t, "etag", object.e_tag)?;
+    set_opt(
+        &t,
+        "storage_class",
+        object.storage_class.map(|v| v.as_str().to_string()),
+    )?;
+    set_opt(
+        &t,
+        "last_modified",
+        object.last_modified.as_ref().and_then(date_to_string),
+    )?;
     Ok(t)
 }
 
-// --- list_object_versions --------------------------------------------------
-
-/// Shared request state, mutated in place by the builder methods.
-///
-/// The markers are a *pair*: a key can hold more versions than one page, so
-/// resuming needs both halves. They are exposed as one `:start_after(key[, id])`
-/// rather than two methods, since a version id marker without its key marker is
-/// meaningless to S3.
 #[derive(Clone)]
 struct ListObjectVersionsState {
     bucket: String,
@@ -382,27 +247,24 @@ struct ListObjectVersionsState {
     max_keys: Option<i32>,
 }
 
-/// Builder for `ListObjectVersions`, finalized with `:send()`.
 struct ListObjectVersions {
     client: Client,
     state: Arc<Mutex<ListObjectVersionsState>>,
 }
 
+stateful!(ListObjectVersions, ListObjectVersionsState);
+
 impl UserData for ListObjectVersions {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "list_object_versions");
         methods.add_function("prefix", |_, (ud, v): (AnyUserData, String)| {
-            ud.borrow::<Self>()?.state.lock().unwrap().prefix = Some(v);
-            Ok(ud)
+            Self::update(ud, |s| s.prefix = Some(v))
         });
 
         methods.add_function("delimiter", |_, (ud, v): (AnyUserData, String)| {
-            ud.borrow::<Self>()?.state.lock().unwrap().delimiter = Some(v);
-            Ok(ud)
+            Self::update(ud, |s| s.delimiter = Some(v))
         });
 
-        // Both halves of S3's version cursor, the second optional: a key marker
-        // alone resumes at the next key, and adding the version id marker
-        // resumes mid-key.
         methods.add_function(
             "start_after",
             |_, (ud, key, version_id): (AnyUserData, String, Option<String>)| {
@@ -416,13 +278,9 @@ impl UserData for ListObjectVersions {
             },
         );
 
-        // A cap on total entries, counting versions and delete markers together:
-        // that is what S3's own `max-keys` bounds per page, and counting them
-        // separately would make the limit depend on the mix.
         methods.add_function("max_keys", |_, (ud, v): (AnyUserData, i32)| {
             check_max_keys(&v)?;
-            ud.borrow::<Self>()?.state.lock().unwrap().max_keys = Some(v);
-            Ok(ud)
+            Self::update(ud, |s| s.max_keys = Some(v))
         });
 
         methods.add_async_function(
@@ -441,9 +299,6 @@ impl UserData for ListObjectVersions {
                 let mut n_markers = 0;
                 let mut n_prefixes = 0;
 
-                // Paged by hand: unlike `ListObjectsV2` this operation has no
-                // SDK paginator, and its cursor is the two `next_*_marker`
-                // fields fed back as the two `*_marker` inputs.
                 let mut key_marker = state.key_marker.clone();
                 let mut version_id_marker = state.version_id_marker.clone();
                 'pages: loop {
@@ -464,14 +319,11 @@ impl UserData for ListObjectVersions {
                         req = req.max_keys(n.min(1000));
                     }
 
-                    // A missing bucket raises, as for every other listing: it is
-                    // a bug in the script's input, not an answer.
-                    let page = req.send().await.map_err(|e| lua_err(BoxError::from(e)))?;
+                    let page = req
+                        .send()
+                        .await
+                        .map_err(|e| sdk_err("list_object_versions", e))?;
 
-                    // S3 returns versions and markers as two lists; merged back
-                    // into key order (stable, so each list keeps its own
-                    // newest-first order) so a cap keeps a key-ordered prefix
-                    // rather than all versions before any marker.
                     let mut entries: Vec<(String, Result<ObjectVersion, DeleteMarkerEntry>)> =
                         Vec::new();
                     for v in page.versions.unwrap_or_default() {
@@ -517,9 +369,7 @@ impl UserData for ListObjectVersions {
                     if page.is_truncated != Some(true) {
                         break;
                     }
-                    // A truncated page always names its continuation; without one
-                    // there is nothing to ask for, so stop rather than re-send
-                    // the same request forever.
+
                     if page.next_key_marker.is_none() && page.next_version_id_marker.is_none() {
                         break;
                     }
@@ -527,7 +377,6 @@ impl UserData for ListObjectVersions {
                     version_id_marker = page.next_version_id_marker;
                 }
 
-                // All three keys are always present, so none needs a nil guard.
                 let data = lua.create_table()?;
                 data.raw_set("versions", array(&lua, versions))?;
                 data.raw_set("delete_markers", array(&lua, delete_markers))?;
@@ -541,50 +390,38 @@ impl UserData for ListObjectVersions {
 
 fn version_to_table(lua: &Lua, version: ObjectVersion) -> LuaResult<Table> {
     let t = lua.create_table()?;
-    if let Some(v) = version.key {
-        t.raw_set("key", v)?;
-    }
-    if let Some(v) = version.version_id {
-        t.raw_set("version_id", v)?;
-    }
-    // Always set: "is this the current version?" is the question this listing
-    // exists to answer, so it must not be absent-means-false.
+    set_opt(&t, "key", version.key)?;
+    set_opt(&t, "version_id", version.version_id)?;
+
     t.raw_set("is_latest", version.is_latest.unwrap_or(false))?;
-    if let Some(v) = version.size {
-        t.raw_set("size", v)?;
-    }
-    if let Some(v) = version.e_tag {
-        t.raw_set("etag", v)?;
-    }
-    if let Some(v) = version.storage_class {
-        t.raw_set("storage_class", v.as_str().to_string())?;
-    }
-    if let Some(v) = version.last_modified.as_ref().and_then(date_to_string) {
-        t.raw_set("last_modified", v)?;
-    }
+    set_opt(&t, "size", version.size)?;
+    set_opt(&t, "etag", version.e_tag)?;
+    set_opt(
+        &t,
+        "storage_class",
+        version.storage_class.map(|v| v.as_str().to_string()),
+    )?;
+    set_opt(
+        &t,
+        "last_modified",
+        version.last_modified.as_ref().and_then(date_to_string),
+    )?;
     Ok(t)
 }
 
-/// A delete marker is not an object: it has no size, etag or storage class, so
-/// its table carries only the four fields S3 reports.
 fn delete_marker_to_table(lua: &Lua, marker: DeleteMarkerEntry) -> LuaResult<Table> {
     let t = lua.create_table()?;
-    if let Some(v) = marker.key {
-        t.raw_set("key", v)?;
-    }
-    if let Some(v) = marker.version_id {
-        t.raw_set("version_id", v)?;
-    }
+    set_opt(&t, "key", marker.key)?;
+    set_opt(&t, "version_id", marker.version_id)?;
     t.raw_set("is_latest", marker.is_latest.unwrap_or(false))?;
-    if let Some(v) = marker.last_modified.as_ref().and_then(date_to_string) {
-        t.raw_set("last_modified", v)?;
-    }
+    set_opt(
+        &t,
+        "last_modified",
+        marker.last_modified.as_ref().and_then(date_to_string),
+    )?;
     Ok(t)
 }
 
-// --- head_object -----------------------------------------------------------
-
-/// Builder for `HeadObject`, finalized with `:send()`.
 struct HeadObject {
     client: Client,
     bucket: String,
@@ -594,6 +431,7 @@ struct HeadObject {
 
 impl UserData for HeadObject {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "head_object");
         methods.add_function("version_id", |_, (ud, v): (AnyUserData, String)| {
             *ud.borrow::<Self>()?.version_id.lock().unwrap() = Some(v);
             Ok(ud)
@@ -620,16 +458,10 @@ impl UserData for HeadObject {
 
                 let out = match req.send().await {
                     Ok(out) => out,
-                    // HEAD has no response body, so S3 cannot send an error
-                    // code; the SDK models it as a bare `NotFound`. That is a
-                    // normal answer to "is it there?" — everything else raises.
+
                     Err(SdkError::ServiceError(e))
                         if matches!(e.err(), HeadObjectError::NotFound(_)) =>
                     {
-                        // The same `NotFound` also answers a missing *bucket*,
-                        // which is a bug in the script's input and raises. One
-                        // more request, paid only on this path; any other
-                        // outcome (403 without ListBucket, say) stays "no key".
                         if let Err(SdkError::ServiceError(b)) =
                             client.head_bucket().bucket(&bucket).send().await
                             && matches!(b.err(), HeadBucketError::NotFound(_))
@@ -641,30 +473,25 @@ impl UserData for HeadObject {
                         }
                         return respond(&lua, false, Value::Nil, target).await;
                     }
-                    Err(e) => return Err(lua_err(BoxError::from(e))),
+                    Err(e) => return Err(sdk_err("head_object", e)),
                 };
 
                 let t = lua.create_table()?;
-                if let Some(v) = out.content_length {
-                    t.raw_set("content_length", v)?;
-                }
-                if let Some(v) = out.content_type {
-                    t.raw_set("content_type", v)?;
-                }
-                if let Some(v) = out.e_tag {
-                    t.raw_set("etag", v)?;
-                }
-                if let Some(v) = out.version_id {
-                    t.raw_set("version_id", v)?;
-                }
-                if let Some(v) = out.storage_class {
-                    t.raw_set("storage_class", v.as_str().to_string())?;
-                }
-                if let Some(v) = out.last_modified.as_ref().and_then(date_to_string) {
-                    t.raw_set("last_modified", v)?;
-                }
+                set_opt(&t, "content_length", out.content_length)?;
+                set_opt(&t, "content_type", out.content_type)?;
+                set_opt(&t, "etag", out.e_tag)?;
+                set_opt(&t, "version_id", out.version_id)?;
+                set_opt(
+                    &t,
+                    "storage_class",
+                    out.storage_class.map(|v| v.as_str().to_string()),
+                )?;
+                set_opt(
+                    &t,
+                    "last_modified",
+                    out.last_modified.as_ref().and_then(date_to_string),
+                )?;
 
-                // Always a table, possibly empty, so `.metadata.x` needs no guard.
                 let metadata = lua.create_table()?;
                 for (k, v) in out.metadata.unwrap_or_default() {
                     metadata.raw_set(k, v)?;
@@ -677,9 +504,6 @@ impl UserData for HeadObject {
     }
 }
 
-// --- get_object ------------------------------------------------------------
-
-/// Builder for `GetObject`, finalized with `:send([target])`.
 struct GetObject {
     client: Client,
     bucket: String,
@@ -691,19 +515,17 @@ struct GetObject {
 
 impl UserData for GetObject {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "get_object");
         methods.add_function("version_id", |_, (ud, v): (AnyUserData, String)| {
             *ud.borrow::<Self>()?.version_id.lock().unwrap() = Some(v);
             Ok(ud)
         });
 
-        // A raw HTTP range header (`bytes=0-1023`), the spelling S3 documents.
         methods.add_function("range", |_, (ud, v): (AnyUserData, String)| {
             *ud.borrow::<Self>()?.range.lock().unwrap() = Some(v);
             Ok(ud)
         });
 
-        // Parse the body as `"json"`, `"yaml"` or `"toml"` instead of returning
-        // the raw string; a body that does not parse raises.
         methods.add_function("parse", |_, (ud, fmt): (AnyUserData, String)| {
             parse_format(&fmt)?;
             *ud.borrow::<Self>()?.parse.lock().unwrap() = Some(fmt);
@@ -736,45 +558,41 @@ impl UserData for GetObject {
 
                 let out = match req.send().await {
                     Ok(out) => out,
-                    // A missing key is a normal answer; a missing bucket, denied
-                    // access or bad credential is not.
+
                     Err(SdkError::ServiceError(e))
                         if matches!(e.err(), GetObjectError::NoSuchKey(_)) =>
                     {
                         let env = envelope(&lua, false)?;
                         return Ok(MultiValue::from_vec(vec![Value::Table(env), Value::Nil]));
                     }
-                    Err(e) => return Err(lua_err(BoxError::from(e))),
+                    Err(e) => return Err(sdk_err("get_object", e)),
                 };
 
                 let env = envelope(&lua, true)?;
                 if let Some(v) = &out.content_type {
                     env.raw_set("content_type", v.clone())?;
                 }
-                if let Some(v) = out.content_length {
-                    env.raw_set("content_length", v)?;
-                }
+                set_opt(&env, "content_length", out.content_length)?;
                 if let Some(v) = &out.e_tag {
                     env.raw_set("etag", v.clone())?;
                 }
                 if let Some(v) = &out.version_id {
                     env.raw_set("version_id", v.clone())?;
                 }
-                if let Some(v) = out.last_modified.as_ref().and_then(date_to_string) {
-                    env.raw_set("last_modified", v)?;
-                }
+                set_opt(
+                    &env,
+                    "last_modified",
+                    out.last_modified.as_ref().and_then(date_to_string),
+                )?;
 
                 let mut body = out.body;
 
                 let second = match target {
-                    // No target: the body comes back as data — parsed when the
-                    // reported content type says it is a format we can parse,
-                    // otherwise the raw string.
                     None => {
                         let bytes = body
                             .collect()
                             .await
-                            .map_err(|e| lua_err(BoxError::from(e)))?
+                            .map_err(|e| sdk_err("get_object", e))?
                             .into_bytes();
                         parse_body(&lua, parse.as_deref(), &bytes)?
                     }
@@ -782,24 +600,21 @@ impl UserData for GetObject {
                         let bytes = body
                             .collect()
                             .await
-                            .map_err(|e| lua_err(BoxError::from(e)))?
+                            .map_err(|e| sdk_err("get_object", e))?
                             .into_bytes();
                         capture_to_value(&lua, kind, &bytes)?
                     }
                     Some(Redirect::Null) => {
-                        // Still drained, so an error mid-body is reported rather
-                        // than silently dropped.
                         while let Some(chunk) = body.next().await {
-                            chunk.map_err(|e| lua_err(BoxError::from(e)))?;
+                            chunk.map_err(|e| sdk_err("get_object", e))?;
                         }
                         Value::Nil
                     }
-                    // Written chunk by chunk as it arrives, so a large object
-                    // never has to fit in memory.
+
                     Some(Redirect::File { path, file, append }) => {
                         let mut handle = Some(open_shared_file(&path, &file, append)?);
                         while let Some(chunk) = body.next().await {
-                            let chunk = chunk.map_err(|e| lua_err(BoxError::from(e)))?;
+                            let chunk = chunk.map_err(|e| sdk_err("get_object", e))?;
                             let f = handle.take().expect("handle round-trips each chunk");
                             handle = Some(write_all_blocking(f, chunk.to_vec(), &path).await?);
                         }
@@ -816,7 +631,6 @@ impl UserData for GetObject {
     }
 }
 
-/// Validate a `:parse()` format name.
 fn parse_format(fmt: &str) -> LuaResult<&str> {
     match fmt {
         "json" | "yaml" | "toml" => Ok(fmt),
@@ -827,13 +641,8 @@ fn parse_format(fmt: &str) -> LuaResult<&str> {
     }
 }
 
-/// Turn a body into Luau data: the raw string unless `format` (set by
-/// `:parse()`) names a codec. The return type never depends on what the uploader
-/// put in `Content-Type`; a body that does not parse as the requested format
-/// raises.
 fn parse_body(lua: &Lua, format: Option<&str>, bytes: &[u8]) -> LuaResult<Value> {
     let Some(format) = format else {
-        // A Luau string is 8-bit clean, so binary survives intact.
         return Ok(Value::String(lua.create_string(bytes)?));
     };
     let format = parse_format(format)?;
@@ -844,30 +653,38 @@ fn parse_body(lua: &Lua, format: Option<&str>, bytes: &[u8]) -> LuaResult<Value>
         )
     };
     let text = std::str::from_utf8(bytes).map_err(|e| fail(e.to_string()))?;
+
+    let to_lua = |v: &crate::scripting::value::Value| {
+        crate::scripting::codec::to_lua(lua, v).map_err(|e| {
+            let m = e.to_string();
+            let m = m.strip_prefix("runtime error: ").unwrap_or(&m);
+            fail(m.replace(&format!(" {}", crate::scripting::bignum::HINT), ""))
+        })
+    };
     match format {
-        "json" => lua.to_value(
-            &serde_json::from_str::<serde_json::Value>(text).map_err(|e| fail(e.to_string()))?,
-        ),
-        "yaml" => {
-            let tree = yamlito::parse(text).map_err(|e| fail(format!("{e:?}")))?;
-            let v = yamlito::Yaml::from_tree(&tree).map_err(|e| fail(format!("{e:?}")))?;
-            lua.to_value(&v)
+        "json" => {
+            use crate::scripting::json::{decode_options, parse_options, value::from_json};
+            let o = crate::scripting::opts::Opts::default();
+            let at = |m: &str, (line, col): (u32, u32)| {
+                fail(format!("{m} at line {line}, column {}", col + 1))
+            };
+            let tree = jsonito::parse_with(text, &parse_options(&o))
+                .map_err(|e| at(&e.message, e.line_col(text)))?;
+            let v = jsonito::Value::from_tree_with(&tree, &decode_options(&o))
+                .map_err(|e| at(&e.message, e.line_col(text)))?;
+            to_lua(&from_json(&v))
         }
-        _ => lua.to_value(
-            &text
-                .parse::<::toml::Value>()
-                .map_err(|e| fail(e.to_string()))?,
-        ),
+
+        "yaml" => to_lua(&crate::scripting::yaml::value::parse_text(text).map_err(fail)?),
+        _ => {
+            let t = tomlito::Value::parse(text).map_err(|e| fail(e.to_string()))?;
+
+            let v = crate::scripting::toml::value::from_toml(&t);
+            crate::scripting::codec::to_lua(lua, &v)
+        }
     }
 }
 
-// --- tagging ---------------------------------------------------------------
-
-/// Turn S3's `TagSet` into a `{[key]=value}` table.
-///
-/// Always a table, possibly empty, so `.tags.Env` needs no guard — the same
-/// judgement `head_object`'s `metadata` makes. A tag with no key or no value
-/// cannot exist in S3; one is skipped rather than invented.
 fn tag_set_to_table(lua: &Lua, tags: &[Tag]) -> LuaResult<Table> {
     let t = lua.create_table()?;
     for tag in tags {
@@ -876,12 +693,6 @@ fn tag_set_to_table(lua: &Lua, tags: &[Tag]) -> LuaResult<Table> {
     Ok(t)
 }
 
-/// Turn a `{[key]=value}` table into S3's `Tagging` document.
-///
-/// Ordered by key: S3 does not care, but a stable order makes a request
-/// reproducible and a test assertable. Non-string keys and values are rejected
-/// by name, since a tag is a string pair on the wire and a silent `tostring`
-/// would put `"1"` on a bucket where the script wrote `1`.
 fn table_to_tagging(tags: &Table) -> LuaResult<Tagging> {
     let mut pairs: BTreeMap<String, String> = BTreeMap::new();
     for entry in tags.pairs::<Value, Value>() {
@@ -912,18 +723,10 @@ fn table_to_tagging(tags: &Table) -> LuaResult<Tagging> {
         .map_err(|e| mlua::Error::runtime(format!("invalid tag set: {e}")))
 }
 
-/// Whether an SDK error is S3 reporting that a bucket simply carries no tags.
-///
-/// `GetBucketTagging` answers an untagged bucket with a service error rather
-/// than an empty document, and the SDK models it as unhandled — no variant to
-/// match, so the error code is the only thing there is. It is a normal answer,
-/// not a failure: an untagged bucket is a bucket.
 fn is_no_such_tag_set(err: &impl ProvideErrorMetadata) -> bool {
     err.code() == Some("NoSuchTagSet")
 }
 
-/// Reject an empty bucket name or object key here rather than letting S3 answer
-/// with a signing or 400 error the script author has to decode.
 fn require_non_empty(what: &str, value: &str) -> LuaResult<()> {
     if value.is_empty() {
         return Err(mlua::Error::runtime(format!("{what} must not be empty")));
@@ -931,8 +734,6 @@ fn require_non_empty(what: &str, value: &str) -> LuaResult<()> {
     Ok(())
 }
 
-/// Tagging sends take no body target; one passed anyway raises instead of being
-/// silently ignored.
 fn no_target(extra: &Value) -> LuaResult<()> {
     if extra.is_nil() {
         return Ok(());
@@ -943,16 +744,10 @@ fn no_target(extra: &Value) -> LuaResult<()> {
     ))
 }
 
-/// `(envelope, data)` for the tagging operations.
-///
-/// Tagging has no body to stream — the result is a handful of string pairs — so
-/// `:send()` takes no target and this needs none of `respond`'s delivery
-/// machinery.
 fn tagging_result(env: Table, data: Value) -> LuaResult<MultiValue> {
     Ok(MultiValue::from_vec(vec![Value::Table(env), data]))
 }
 
-/// Builder for `GetObjectTagging`, finalized with `:send()`.
 struct GetObjectTagging {
     client: Client,
     bucket: String,
@@ -962,6 +757,7 @@ struct GetObjectTagging {
 
 impl UserData for GetObjectTagging {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "get_object_tagging");
         methods.add_function("version_id", |_, (ud, v): (AnyUserData, String)| {
             *ud.borrow::<Self>()?.version_id.lock().unwrap() = Some(v);
             Ok(ud)
@@ -986,14 +782,12 @@ impl UserData for GetObjectTagging {
                     req = req.version_id(v);
                 }
 
-                // A missing key is `ok = false` like `head_object`/`get_object`; a
-                // missing bucket still raises.
                 let out = match req.send().await {
                     Ok(out) => out,
                     Err(SdkError::ServiceError(e)) if e.err().code() == Some("NoSuchKey") => {
                         return tagging_result(envelope(&lua, false)?, Value::Nil);
                     }
-                    Err(e) => return Err(lua_err(BoxError::from(e))),
+                    Err(e) => return Err(sdk_err("get_object_tagging", e)),
                 };
 
                 let env = envelope(&lua, true)?;
@@ -1007,7 +801,6 @@ impl UserData for GetObjectTagging {
     }
 }
 
-/// Builder for `PutObjectTagging`, finalized with `:send()`.
 struct PutObjectTagging {
     client: Client,
     bucket: String,
@@ -1018,13 +811,12 @@ struct PutObjectTagging {
 
 impl UserData for PutObjectTagging {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "put_object_tagging");
         methods.add_function("version_id", |_, (ud, v): (AnyUserData, String)| {
             *ud.borrow::<Self>()?.version_id.lock().unwrap() = Some(v);
             Ok(ud)
         });
 
-        // Converted here rather than at `:send()`, so a malformed table raises
-        // at the call that wrote it.
         methods.add_function("tags", |_, (ud, tags): (AnyUserData, Table)| {
             let tagging = table_to_tagging(&tags)?;
             *ud.borrow::<Self>()?.tags.lock().unwrap() = Some(tagging);
@@ -1046,9 +838,6 @@ impl UserData for PutObjectTagging {
                     )
                 };
 
-                // A put replaces the whole set, so an omitted `:tags()` would clear
-                // it. Refuse rather than do that by accident: erasing is
-                // `delete_object_tagging`, which says so.
                 let Some(tags) = tags else {
                     return Err(mlua::Error::runtime(
                         "put_object_tagging requires :tags(t) — a put replaces the \
@@ -1065,11 +854,13 @@ impl UserData for PutObjectTagging {
                     req = req.version_id(v);
                 }
 
-                let out = req.send().await.map_err(|e| lua_err(BoxError::from(e)))?;
+                let out = req
+                    .send()
+                    .await
+                    .map_err(|e| sdk_err("put_object_tagging", e))?;
 
                 let env = envelope(&lua, true)?;
-                // S3 names the version the tags landed on, which on a versioned
-                // bucket is the only way to know which one that was.
+
                 if let Some(v) = &out.version_id {
                     env.raw_set("version_id", v.clone())?;
                 }
@@ -1079,7 +870,6 @@ impl UserData for PutObjectTagging {
     }
 }
 
-/// Builder for `DeleteObjectTagging`, finalized with `:send()`.
 struct DeleteObjectTagging {
     client: Client,
     bucket: String,
@@ -1089,6 +879,7 @@ struct DeleteObjectTagging {
 
 impl UserData for DeleteObjectTagging {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "delete_object_tagging");
         methods.add_function("version_id", |_, (ud, v): (AnyUserData, String)| {
             *ud.borrow::<Self>()?.version_id.lock().unwrap() = Some(v);
             Ok(ud)
@@ -1113,7 +904,10 @@ impl UserData for DeleteObjectTagging {
                     req = req.version_id(v);
                 }
 
-                let out = req.send().await.map_err(|e| lua_err(BoxError::from(e)))?;
+                let out = req
+                    .send()
+                    .await
+                    .map_err(|e| sdk_err("delete_object_tagging", e))?;
 
                 let env = envelope(&lua, true)?;
                 if let Some(v) = &out.version_id {
@@ -1125,7 +919,6 @@ impl UserData for DeleteObjectTagging {
     }
 }
 
-/// Builder for `GetBucketTagging`, finalized with `:send()`.
 struct GetBucketTagging {
     client: Client,
     bucket: String,
@@ -1133,6 +926,7 @@ struct GetBucketTagging {
 
 impl UserData for GetBucketTagging {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "get_bucket_tagging");
         methods.add_async_function(
             "send",
             |lua, (ud, extra): (AnyUserData, Value)| async move {
@@ -1144,16 +938,13 @@ impl UserData for GetBucketTagging {
 
                 let tags = match client.get_bucket_tagging().bucket(bucket).send().await {
                     Ok(out) => tag_set_to_table(&lua, out.tag_set())?,
-                    // "No tags" is an answer, and S3 spells it as an error. A
-                    // missing bucket, denied access or bad credential is not, and
-                    // still raises.
+
                     Err(SdkError::ServiceError(e)) if is_no_such_tag_set(e.err()) => {
                         lua.create_table()?
                     }
-                    Err(e) => return Err(lua_err(BoxError::from(e))),
+                    Err(e) => return Err(sdk_err("get_bucket_tagging", e)),
                 };
 
-                // `ok` is true either way: reading "no tags" succeeded.
                 let env = envelope(&lua, true)?;
                 tagging_result(env, Value::Table(tags))
             },
@@ -1161,7 +952,6 @@ impl UserData for GetBucketTagging {
     }
 }
 
-/// Builder for `PutBucketTagging`, finalized with `:send()`.
 struct PutBucketTagging {
     client: Client,
     bucket: String,
@@ -1170,6 +960,7 @@ struct PutBucketTagging {
 
 impl UserData for PutBucketTagging {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "put_bucket_tagging");
         methods.add_function("tags", |_, (ud, tags): (AnyUserData, Table)| {
             let tagging = table_to_tagging(&tags)?;
             *ud.borrow::<Self>()?.tags.lock().unwrap() = Some(tagging);
@@ -1202,7 +993,7 @@ impl UserData for PutBucketTagging {
                     .tagging(tags)
                     .send()
                     .await
-                    .map_err(|e| lua_err(BoxError::from(e)))?;
+                    .map_err(|e| sdk_err("put_bucket_tagging", e))?;
 
                 let env = envelope(&lua, true)?;
                 tagging_result(env, Value::Nil)
@@ -1211,7 +1002,6 @@ impl UserData for PutBucketTagging {
     }
 }
 
-/// Builder for `DeleteBucketTagging`, finalized with `:send()`.
 struct DeleteBucketTagging {
     client: Client,
     bucket: String,
@@ -1219,6 +1009,7 @@ struct DeleteBucketTagging {
 
 impl UserData for DeleteBucketTagging {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "delete_bucket_tagging");
         methods.add_async_function(
             "send",
             |lua, (ud, extra): (AnyUserData, Value)| async move {
@@ -1233,7 +1024,7 @@ impl UserData for DeleteBucketTagging {
                     .bucket(bucket)
                     .send()
                     .await
-                    .map_err(|e| lua_err(BoxError::from(e)))?;
+                    .map_err(|e| sdk_err("delete_bucket_tagging", e))?;
 
                 let env = envelope(&lua, true)?;
                 tagging_result(env, Value::Nil)
@@ -1242,21 +1033,13 @@ impl UserData for DeleteBucketTagging {
     }
 }
 
-// --- module ----------------------------------------------------------------
-
-/// Build the `aws.s3` module table over `source`.
-///
-/// Every entry point shares the one source, so a script making several calls
-/// resolves credentials once. Called for the `aws.s3` global (ambient
-/// configuration) and again per `aws.config():build()`, so the surface cannot
-/// differ between them.
 pub(crate) fn module(lua: &Lua, source: ClientSource) -> LuaResult<Table> {
     let exports = lua.create_table()?;
 
     let c = source.clone();
     exports.raw_set(
         "list_buckets",
-        lua.create_async_function(move |_, ()| {
+        lua.async_function("aws.s3.list_buckets", move |_, ()| {
             let c = c.clone();
             async move {
                 Ok(ListBuckets {
@@ -1269,7 +1052,7 @@ pub(crate) fn module(lua: &Lua, source: ClientSource) -> LuaResult<Table> {
     let c = source.clone();
     exports.raw_set(
         "list_objects",
-        lua.create_async_function(move |_, bucket: String| {
+        lua.async_function("aws.s3.list_objects", move |_, bucket: String| {
             let c = c.clone();
             async move {
                 require_non_empty("bucket", &bucket)?;
@@ -1290,7 +1073,7 @@ pub(crate) fn module(lua: &Lua, source: ClientSource) -> LuaResult<Table> {
     let c = source.clone();
     exports.raw_set(
         "list_object_versions",
-        lua.create_async_function(move |_, bucket: String| {
+        lua.async_function("aws.s3.list_object_versions", move |_, bucket: String| {
             let c = c.clone();
             async move {
                 require_non_empty("bucket", &bucket)?;
@@ -1312,103 +1095,115 @@ pub(crate) fn module(lua: &Lua, source: ClientSource) -> LuaResult<Table> {
     let c = source.clone();
     exports.raw_set(
         "head_object",
-        lua.create_async_function(move |_, (bucket, key): (String, String)| {
-            let c = c.clone();
-            async move {
-                require_non_empty("bucket", &bucket)?;
-                require_non_empty("key", &key)?;
-                Ok(HeadObject {
-                    client: c.s3().await,
-                    bucket,
-                    key,
-                    version_id: Arc::new(Mutex::new(None)),
-                })
-            }
-        })?,
+        lua.async_function(
+            "aws.s3.head_object",
+            move |_, (bucket, key): (String, String)| {
+                let c = c.clone();
+                async move {
+                    require_non_empty("bucket", &bucket)?;
+                    require_non_empty("key", &key)?;
+                    Ok(HeadObject {
+                        client: c.s3().await,
+                        bucket,
+                        key,
+                        version_id: Arc::new(Mutex::new(None)),
+                    })
+                }
+            },
+        )?,
     )?;
 
     let c = source.clone();
     exports.raw_set(
         "get_object",
-        lua.create_async_function(move |_, (bucket, key): (String, String)| {
-            let c = c.clone();
-            async move {
-                require_non_empty("bucket", &bucket)?;
-                require_non_empty("key", &key)?;
-                Ok(GetObject {
-                    client: c.s3().await,
-                    bucket,
-                    key,
-                    version_id: Arc::new(Mutex::new(None)),
-                    range: Arc::new(Mutex::new(None)),
-                    parse: Arc::new(Mutex::new(None)),
-                })
-            }
-        })?,
+        lua.async_function(
+            "aws.s3.get_object",
+            move |_, (bucket, key): (String, String)| {
+                let c = c.clone();
+                async move {
+                    require_non_empty("bucket", &bucket)?;
+                    require_non_empty("key", &key)?;
+                    Ok(GetObject {
+                        client: c.s3().await,
+                        bucket,
+                        key,
+                        version_id: Arc::new(Mutex::new(None)),
+                        range: Arc::new(Mutex::new(None)),
+                        parse: Arc::new(Mutex::new(None)),
+                    })
+                }
+            },
+        )?,
     )?;
 
-    // Tagging. The object forms take `(bucket, key)` and the bucket forms take
-    // `bucket` — positional, since at most two arguments in that order cannot
-    // be read the wrong way round.
     let c = source.clone();
     exports.raw_set(
         "get_object_tagging",
-        lua.create_async_function(move |_, (bucket, key): (String, String)| {
-            let c = c.clone();
-            async move {
-                require_non_empty("bucket", &bucket)?;
-                require_non_empty("key", &key)?;
-                Ok(GetObjectTagging {
-                    client: c.s3().await,
-                    bucket,
-                    key,
-                    version_id: Arc::new(Mutex::new(None)),
-                })
-            }
-        })?,
+        lua.async_function(
+            "aws.s3.get_object_tagging",
+            move |_, (bucket, key): (String, String)| {
+                let c = c.clone();
+                async move {
+                    require_non_empty("bucket", &bucket)?;
+                    require_non_empty("key", &key)?;
+                    Ok(GetObjectTagging {
+                        client: c.s3().await,
+                        bucket,
+                        key,
+                        version_id: Arc::new(Mutex::new(None)),
+                    })
+                }
+            },
+        )?,
     )?;
 
     let c = source.clone();
     exports.raw_set(
         "put_object_tagging",
-        lua.create_async_function(move |_, (bucket, key): (String, String)| {
-            let c = c.clone();
-            async move {
-                require_non_empty("bucket", &bucket)?;
-                require_non_empty("key", &key)?;
-                Ok(PutObjectTagging {
-                    client: c.s3().await,
-                    bucket,
-                    key,
-                    version_id: Arc::new(Mutex::new(None)),
-                    tags: Arc::new(Mutex::new(None)),
-                })
-            }
-        })?,
+        lua.async_function(
+            "aws.s3.put_object_tagging",
+            move |_, (bucket, key): (String, String)| {
+                let c = c.clone();
+                async move {
+                    require_non_empty("bucket", &bucket)?;
+                    require_non_empty("key", &key)?;
+                    Ok(PutObjectTagging {
+                        client: c.s3().await,
+                        bucket,
+                        key,
+                        version_id: Arc::new(Mutex::new(None)),
+                        tags: Arc::new(Mutex::new(None)),
+                    })
+                }
+            },
+        )?,
     )?;
 
     let c = source.clone();
     exports.raw_set(
         "delete_object_tagging",
-        lua.create_async_function(move |_, (bucket, key): (String, String)| {
-            let c = c.clone();
-            async move {
-                require_non_empty("bucket", &bucket)?;
-                require_non_empty("key", &key)?;
-                Ok(DeleteObjectTagging {
-                    client: c.s3().await,
-                    bucket,
-                    key,
-                    version_id: Arc::new(Mutex::new(None)),
-                })
-            }
-        })?,
+        lua.async_function(
+            "aws.s3.delete_object_tagging",
+            move |_, (bucket, key): (String, String)| {
+                let c = c.clone();
+                async move {
+                    require_non_empty("bucket", &bucket)?;
+                    require_non_empty("key", &key)?;
+                    Ok(DeleteObjectTagging {
+                        client: c.s3().await,
+                        bucket,
+                        key,
+                        version_id: Arc::new(Mutex::new(None)),
+                    })
+                }
+            },
+        )?,
     )?;
 
     let c = source.clone();
     exports.raw_set(
         "get_bucket_tagging",
-        lua.create_async_function(move |_, bucket: String| {
+        lua.async_function("aws.s3.get_bucket_tagging", move |_, bucket: String| {
             let c = c.clone();
             async move {
                 require_non_empty("bucket", &bucket)?;
@@ -1423,7 +1218,7 @@ pub(crate) fn module(lua: &Lua, source: ClientSource) -> LuaResult<Table> {
     let c = source.clone();
     exports.raw_set(
         "put_bucket_tagging",
-        lua.create_async_function(move |_, bucket: String| {
+        lua.async_function("aws.s3.put_bucket_tagging", move |_, bucket: String| {
             let c = c.clone();
             async move {
                 require_non_empty("bucket", &bucket)?;
@@ -1438,7 +1233,7 @@ pub(crate) fn module(lua: &Lua, source: ClientSource) -> LuaResult<Table> {
 
     exports.raw_set(
         "delete_bucket_tagging",
-        lua.create_async_function(move |_, bucket: String| {
+        lua.async_function("aws.s3.delete_bucket_tagging", move |_, bucket: String| {
             let c = source.clone();
             async move {
                 require_non_empty("bucket", &bucket)?;
@@ -1482,7 +1277,6 @@ mod tests {
         );
     }
 
-    /// Absent scalars are omitted rather than set to nil.
     #[test]
     fn absent_object_fields_are_omitted() {
         let lua = Lua::new();
@@ -1523,8 +1317,6 @@ mod tests {
         );
     }
 
-    /// `is_latest` is the question this listing exists to answer, so an absent
-    /// flag must read as `false` rather than as nil.
     #[test]
     fn absent_is_latest_reads_as_false() {
         let lua = Lua::new();
@@ -1536,7 +1328,6 @@ mod tests {
         assert!(!t.get::<bool>("is_latest").unwrap());
     }
 
-    /// A delete marker is not an object: no size, etag or storage class.
     #[test]
     fn converts_delete_marker_fields() {
         let lua = Lua::new();
@@ -1591,12 +1382,92 @@ mod tests {
         assert_eq!(t.get::<i64>("a").unwrap(), 1);
     }
 
-    /// Asked-for parsing that fails raises: the script named the format.
     #[test]
     fn malformed_json_raises_when_parse_requested() {
         let lua = Lua::new();
         let err = parse_body(&lua, Some("json"), b"not json at all").unwrap_err();
         assert!(err.to_string().contains("get_object:parse"), "{err}");
+    }
+
+    #[test]
+    fn parses_json_body_like_json_parse() {
+        use mlua::LuaSerdeExt;
+        let lua = Lua::new();
+        let v = parse_body(&lua, Some("json"), br#"{"a":null,"b":[1.5]}"#).unwrap();
+        let Value::Table(t) = v else {
+            panic!("expected a table");
+        };
+        assert_eq!(t.get::<Value>("a").unwrap(), lua.null());
+
+        let err = parse_body(&lua, Some("json"), br#"{"n":18446744073709551616}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("body is not valid json: "), "{err}");
+        assert!(err.contains("beyond 2^53"), "{err}");
+        assert!(
+            !err.contains("big_numbers") && !err.contains("option"),
+            "{err}"
+        );
+        let err = parse_body(&lua, Some("json"), br#"{"a":1,"a":2}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("body is not valid json: "), "{err}");
+        let err = parse_body(&lua, Some("json"), b"[1,")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("at line 1, column"), "{err}");
+    }
+
+    #[test]
+    fn parses_yaml_body_strictly() {
+        let lua = Lua::new();
+        let v = parse_body(&lua, Some("yaml"), b"a: 1\n2: [x]\n").unwrap();
+        let Value::Table(t) = v else {
+            panic!("expected a table");
+        };
+        assert_eq!(t.get::<i64>("a").unwrap(), 1);
+        assert_eq!(t.get::<Vec<String>>("2").unwrap(), ["x"]);
+
+        let err = parse_body(&lua, Some("yaml"), b"a: 1\na: 2\n")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("body is not valid yaml: key \"a\" occurs twice"),
+            "{err}"
+        );
+        assert!(!err.contains("option"), "{err}");
+        let err = parse_body(&lua, Some("yaml"), b"n: 18446744073709551616\n")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("integer 18446744073709551616 at `n` is beyond 2^53"),
+            "{err}"
+        );
+        assert!(
+            !err.contains("BigNumbers") && !err.contains("big_numbers") && !err.contains("option"),
+            "{err}"
+        );
+
+        let v = parse_body(&lua, Some("yaml"), b"a: &x [1]\nb: *x\n").unwrap();
+        let Value::Table(t) = v else {
+            panic!("expected a table");
+        };
+        assert_eq!(t.get::<Vec<i64>>("b").unwrap(), [1]);
+        let err = parse_body(&lua, Some("yaml"), b"a: &x {k: 1}\nb: {<<: *x}\n")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("body is not valid yaml: merge key `<<` is not applied at byte 17"),
+            "{err}"
+        );
+        assert!(
+            !err.contains("MergeKeys") && !err.contains("option"),
+            "{err}"
+        );
+        let err = parse_body(&lua, Some("yaml"), b"a: [")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("body is not valid yaml: "), "{err}");
     }
 
     #[test]
@@ -1606,8 +1477,6 @@ mod tests {
         assert!(parse_body(&lua, Some("xml"), b"<a/>").is_err());
     }
 
-    /// Without `:parse()` the body is always the raw string, whatever the
-    /// uploader's content type claimed (S3-10).
     #[test]
     fn body_is_a_string_by_default() {
         let lua = Lua::new();
@@ -1622,7 +1491,6 @@ mod tests {
         assert!(check_max_keys(&1).is_ok());
     }
 
-    /// Binary bodies survive: a Luau string is 8-bit clean.
     #[test]
     fn binary_body_survives_intact() {
         let lua = Lua::new();
@@ -1634,8 +1502,6 @@ mod tests {
         }
     }
 
-    /// A non-userdata target names the accepted values, since the failure is a
-    /// script-author mistake rather than an AWS one.
     #[test]
     fn rejects_non_redirect_target() {
         let msg = match target_from_value(&Value::Integer(1)) {
@@ -1646,19 +1512,15 @@ mod tests {
         assert!(msg.contains("proc.file(path)"), "{msg}");
     }
 
-    /// A missing argument is no target, not an error.
     #[test]
     fn nil_target_is_none() {
         assert!(target_from_value(&Value::Nil).unwrap().is_none());
     }
 
-    /// `INHERIT` would write a body to stdout, which a report owning stdout must
-    /// not be interleaved with.
     #[test]
     fn rejects_inherit_and_stream_aliases() {
         let lua = Lua::new();
-        // Every inherit target, named or slot-matched: all three write to one of
-        // this process's streams, which is the thing being rejected.
+
         for sentinel in [
             Redirect::Inherit(InheritTarget::Same),
             Redirect::Inherit(InheritTarget::Stdout),
@@ -1674,8 +1536,6 @@ mod tests {
         }
     }
 
-    /// The runtime shape module tests need: current-thread plus a `LocalSet`,
-    /// since the delivery paths are async and `spawn_blocking` needs a reactor.
     fn block_on<F: std::future::Future>(f: F) -> F::Output {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1712,7 +1572,6 @@ mod tests {
 
         let v = block_on(deliver_bytes(&lua, &target, b"{\"a\":1}")).unwrap();
 
-        // The second return value is the path, not a handle.
         match v {
             Value::String(s) => assert_eq!(s.to_str().unwrap().to_owned(), path.to_str().unwrap()),
             other => panic!("expected a string, got {}", other.type_name()),
@@ -1720,7 +1579,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
     }
 
-    /// A discard yields no second value, but must not fail.
     #[test]
     fn null_target_returns_nil() {
         let lua = Lua::new();
@@ -1728,8 +1586,6 @@ mod tests {
         assert!(v.is_nil());
     }
 
-    /// A not-found must leave a file target untouched rather than creating it
-    /// and writing `null` into it.
     #[test]
     fn not_found_does_not_write_to_a_target() {
         let lua = Lua::new();
@@ -1753,8 +1609,6 @@ mod tests {
         assert!(!path.exists(), "a not-found must not create the file");
     }
 
-    /// With a target, a list response is re-serialized as JSON — the wire format
-    /// is XML, which the SDK has already parsed by this point.
     #[test]
     fn list_data_is_reserialized_for_a_target() {
         let lua = Lua::new();
@@ -1797,7 +1651,6 @@ mod tests {
         assert_eq!(t.get::<String>("Owner").unwrap(), "infra");
     }
 
-    /// An empty tag set is a table, not nil, so `.tags.Env` needs no guard.
     #[test]
     fn empty_tag_set_is_still_a_table() {
         let lua = Lua::new();
@@ -1806,8 +1659,6 @@ mod tests {
         assert!(t.get::<Value>("Env").unwrap().is_nil());
     }
 
-    /// An empty *value* is a legal tag: S3 allows it, so it must round-trip
-    /// rather than be dropped as "absent".
     #[test]
     fn empty_tag_value_survives() {
         let lua = Lua::new();
@@ -1825,7 +1676,6 @@ mod tests {
 
         let tagging = table_to_tagging(&tags).unwrap();
 
-        // Sorted by key, so a request is reproducible.
         let pairs: Vec<(&str, &str)> = tagging
             .tag_set()
             .iter()
@@ -1834,7 +1684,6 @@ mod tests {
         assert_eq!(pairs, vec![("Env", "prod"), ("Owner", "infra")]);
     }
 
-    /// An empty table is a legal put: it is the "replace with nothing" form.
     #[test]
     fn empty_map_converts_to_an_empty_tagging() {
         let lua = Lua::new();
@@ -1842,8 +1691,6 @@ mod tests {
         assert!(tagging.tag_set().is_empty());
     }
 
-    /// A tag is a string pair on the wire; coercing silently would put `"1"` on
-    /// a bucket where the script wrote `1`.
     #[test]
     fn rejects_non_string_tag_values() {
         let lua = Lua::new();
@@ -1857,8 +1704,6 @@ mod tests {
         assert!(msg.contains("string keys to string values"), "{msg}");
     }
 
-    /// The read side's shape is the write side's shape, so read/modify/write
-    /// needs no reshaping.
     #[test]
     fn tag_conversion_round_trips() {
         let lua = Lua::new();
@@ -1878,8 +1723,6 @@ mod tests {
         assert_eq!(pairs, vec![("Env", "prod"), ("Team", "infra")]);
     }
 
-    /// The `NoSuchTagSet` code is matched by name: the SDK models it as an
-    /// unhandled error, so there is no variant to match on.
     #[test]
     fn recognises_the_no_such_tag_set_code() {
         use aws_smithy_types::error::ErrorMetadata;
@@ -1887,7 +1730,6 @@ mod tests {
         let no_tags = ErrorMetadata::builder().code("NoSuchTagSet").build();
         assert!(is_no_such_tag_set(&no_tags));
 
-        // A denied read is not "no tags": it must still raise.
         let denied = ErrorMetadata::builder().code("AccessDenied").build();
         assert!(!is_no_such_tag_set(&denied));
 
@@ -1895,8 +1737,6 @@ mod tests {
         assert!(!is_no_such_tag_set(&unknown));
     }
 
-    /// An empty bucket or key is caught here rather than becoming a 400 the
-    /// script author has to decode.
     #[test]
     fn rejects_empty_bucket_and_key() {
         let msg = match require_non_empty("bucket", "") {
@@ -1907,7 +1747,6 @@ mod tests {
         assert!(require_non_empty("key", "k").is_ok());
     }
 
-    /// Without a target the data comes back as-is, not serialized.
     #[test]
     fn no_target_returns_the_data_itself() {
         let lua = Lua::new();

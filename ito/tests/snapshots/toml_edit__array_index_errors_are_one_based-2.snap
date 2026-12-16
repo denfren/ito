@@ -1,0 +1,6 @@
+---
+source: ito/tests/toml_edit.rs
+assertion_line: 159
+expression: "run(r#\"c:set({\"l\"}, {1, 2}) c:insert({\"l\"}, 5, 9)\"#)"
+---
+ERR: runtime error: toml.edit: index 5 is out of range for the 2 items at l

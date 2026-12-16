@@ -1,0 +1,52 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::ast_string(&tree)"
+input_file: crates/yamlito/tests/yaml/anchor/properties_only_nodes.yml
+---
+Stream
+  Document
+    BlockMapping (4 entries)
+      Entry
+        Key
+          Scalar [plain] "same_line"
+            decoded="same_line" value=String("same_line")
+        Value
+          Null
+            NodeProperties
+              anchor &x
+      Entry
+        Key
+          Scalar [plain] "next_line"
+            decoded="next_line" value=String("next_line")
+        Value
+          Null
+            NodeProperties
+              anchor &y
+      Entry
+        Key
+          Scalar [plain] "seq"
+            decoded="seq" value=String("seq")
+        Value
+          BlockSequence (3 entries)
+            Null
+              NodeProperties
+                anchor &z
+            Null
+              NodeProperties
+                tag Secondary("str")
+            Scalar [plain] "last"
+              decoded="last" value=String("last")
+      Entry
+        Key
+          Scalar [plain] "flow"
+            decoded="flow" value=String("flow")
+        Value
+          FlowSequence (3 entries)
+            Null
+              NodeProperties
+                anchor &f
+            Null
+              NodeProperties
+                tag Secondary("str")
+            Scalar [plain] "b"
+              decoded="b" value=String("b")

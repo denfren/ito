@@ -1,0 +1,13 @@
+---
+source: tests/snapshots.rs
+expression: text
+input_file: tests/hcl/comments.tf
+---
+a = 1
+b = 2
+c = 3
+d = 4
+e = 5
+blk = {
+  x = 1
+}

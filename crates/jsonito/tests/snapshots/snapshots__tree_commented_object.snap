@@ -1,0 +1,55 @@
+---
+source: tests/snapshots.rs
+expression: dump(&parse(src).unwrap())
+---
+STREAM@0..88
+  DOCUMENT@0..88
+    OBJECT@0..87
+      L_BRACE@0..1 "{"
+      NEWLINE@1..2 "\n"
+      WHITESPACE@2..4 "  "
+      LINE_COMMENT@4..11 "// lead"
+      NEWLINE@11..12 "\n"
+      WHITESPACE@12..14 "  "
+      MEMBER@14..20
+        STRING@14..17 "\"a\""
+        COLON@17..18 ":"
+        WHITESPACE@18..19 " "
+        SCALAR@19..20
+          NUMBER@19..20 "1"
+      COMMA@20..21 ","
+      WHITESPACE@21..22 " "
+      LINE_COMMENT@22..30 "// trail"
+      NEWLINE@30..31 "\n"
+      WHITESPACE@31..33 "  "
+      MEMBER@33..58
+        STRING@33..36 "\"b\""
+        COLON@36..37 ":"
+        WHITESPACE@37..38 " "
+        ARRAY@38..58
+          L_BRACKET@38..39 "["
+          SCALAR@39..43
+            TRUE_KW@39..43 "true"
+          COMMA@43..44 ","
+          WHITESPACE@44..45 " "
+          BLOCK_COMMENT@45..52 "/* c */"
+          WHITESPACE@52..53 " "
+          SCALAR@53..57
+            NULL_KW@53..57 "null"
+          R_BRACKET@57..58 "]"
+      COMMA@58..59 ","
+      NEWLINE@59..60 "\n"
+      WHITESPACE@60..62 "  "
+      MEMBER@62..85
+        STRING@62..65 "\"c\""
+        COLON@65..66 ":"
+        NEWLINE@66..67 "\n"
+        WHITESPACE@67..71 "    "
+        LINE_COMMENT@71..77 "// key"
+        NEWLINE@77..78 "\n"
+        WHITESPACE@78..82 "    "
+        SCALAR@82..85
+          STRING@82..85 "\"x\""
+      NEWLINE@85..86 "\n"
+      R_BRACE@86..87 "}"
+    NEWLINE@87..88 "\n"

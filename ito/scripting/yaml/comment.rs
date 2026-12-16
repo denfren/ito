@@ -1,131 +1,92 @@
-//! Adapter: map a cursor's `SyntaxNode` to the nearest AST node
-//! that owns comments (`BlockMappingEntry`, `BlockSequenceEntry`,
-//! `Document`) and dispatch the call. All per-variant quirks live on
-//! those AST types.
-//!
-//! Cursors that resolve to no block-style anchor — i.e. cursors sitting
-//! inside a `FLOW_MAPPING` or `FLOW_SEQUENCE` — error on write and
-//! return empty on read. Block-style YAML is the only form where
-//! line-comments round-trip cleanly, and auto-reflowing a flow
-//! construct to attach one is out of scope.
+use mlua::{AnyUserData, Lua, Value as LuaValue};
+use yamlito::ast;
+use yamlito::edit;
 
-use yamlito::SyntaxTree;
-use yamlito::ast::{AstNode, BlockMappingEntry, BlockSequenceEntry, Document};
-use yamlito::syntax::{SyntaxKind, SyntaxNode};
+use super::edit::{Core, Path, path_arg, path_err};
+use crate::scripting::fmtpath::Ctx;
+use crate::scripting::trivia::{CommentSlot, Gap, TriviaCore};
+use crate::scripting::views::ViewCore;
 
-/// Enclosing anchor for comment operations. The variants match the
-/// three AST types that expose comment methods.
-enum Anchor {
-    MapEntry(BlockMappingEntry),
-    SeqEntry(BlockSequenceEntry),
-    Doc(Document),
-}
+impl TriviaCore for Core {
+    type Path = Path;
+    const GAPS: &'static [Gap] = &Gap::ALL;
+    const SLOTS: &'static [CommentSlot] = &CommentSlot::ALL;
 
-impl Anchor {
-    fn find(cursor_node: &SyntaxNode) -> Option<Self> {
-        // Walk up looking for the first block-style entry or document.
-        let mut cur = Some(cursor_node.clone());
-        while let Some(n) = cur {
-            match n.kind() {
-                SyntaxKind::BLOCK_MAPPING_ENTRY => {
-                    return BlockMappingEntry::cast(n).map(Anchor::MapEntry);
-                }
-                SyntaxKind::BLOCK_SEQUENCE_ENTRY => {
-                    return BlockSequenceEntry::cast(n).map(Anchor::SeqEntry);
-                }
-                SyntaxKind::DOCUMENT => {
-                    return Document::cast(n).map(Anchor::Doc);
-                }
-                SyntaxKind::FLOW_MAPPING
-                | SyntaxKind::FLOW_SEQUENCE
-                | SyntaxKind::FLOW_MAPPING_ENTRY
-                | SyntaxKind::FLOW_SEQUENCE_ENTRY => {
-                    // Crossing into a flow construct means we can't
-                    // attach a line comment without reflowing; bail.
-                    return None;
-                }
-                _ => {}
+    fn read_path(
+        lua: &Lua,
+        ud: &AnyUserData,
+        method: &str,
+        v: &LuaValue,
+    ) -> mlua::Result<Option<Path>> {
+        path_arg(lua, ud, method, v).map(Some)
+    }
+
+    fn write_path(lua: &Lua, ud: &AnyUserData, method: &str, v: &LuaValue) -> mlua::Result<Path> {
+        path_arg(lua, ud, method, v)
+    }
+
+    fn gap(&self, path: &Path, gap: Gap) -> mlua::Result<Option<Vec<String>>> {
+        let segs = path.segs();
+        let read = match gap {
+            Gap::Before => ast::trivia_before(&self.tree, &segs),
+            Gap::After => ast::trivia_after(&self.tree, &segs),
+            Gap::Inside => ast::trivia_inside(&self.tree, &segs),
+            Gap::Comma => unreachable!("only json registers trivia_comma"),
+        };
+        match read {
+            Err(e) if e.is_not_found() => Ok(None),
+            other => other.map_err(path_err),
+        }
+    }
+
+    fn set_gap(&mut self, path: &Path, gap: Gap, lines: &[String]) -> mlua::Result<()> {
+        let segs = path.segs();
+        match gap {
+            Gap::Before => edit::set_trivia_before(&mut self.tree, &segs, lines),
+            Gap::After => edit::set_trivia_after(&mut self.tree, &segs, lines),
+            Gap::Inside => edit::set_trivia_inside(&mut self.tree, &segs, lines),
+            Gap::Comma => unreachable!("only json registers trivia_comma"),
+        }
+        .map_err(|e| self.edit_fail(e, path))
+    }
+
+    fn comment(&self, path: &Path, slot: CommentSlot) -> mlua::Result<Option<String>> {
+        let segs = path.segs();
+        let read = match slot {
+            CommentSlot::Leading => ast::leading_comment(&self.tree, &segs),
+            CommentSlot::Trailing => ast::trailing_comment(&self.tree, &segs),
+            CommentSlot::Key => ast::key_comment(&self.tree, &segs),
+        };
+        match read {
+            Err(e) if e.is_not_found() => match self.missing_hint(&path.0) {
+                Some(hint) => Err(mlua::Error::runtime(format!(
+                    "yaml.edit: {}: nothing at {}{hint}",
+                    slot.methods().0,
+                    path.render()
+                ))),
+                None => Ok(None),
+            },
+            other => other.map_err(path_err),
+        }
+    }
+
+    fn write_comment(
+        &mut self,
+        path: &Path,
+        slot: CommentSlot,
+        text: Option<&str>,
+    ) -> mlua::Result<()> {
+        let segs = path.segs();
+        let r = match (slot, text) {
+            (CommentSlot::Leading, Some(t)) => edit::set_leading_comment(&mut self.tree, &segs, t),
+            (CommentSlot::Leading, None) => edit::remove_leading_comment(&mut self.tree, &segs),
+            (CommentSlot::Trailing, Some(t)) => {
+                edit::set_trailing_comment(&mut self.tree, &segs, t)
             }
-            cur = n.parent();
-        }
-        None
-    }
-}
-
-pub fn read_leading(cursor_node: &SyntaxNode) -> String {
-    match Anchor::find(cursor_node) {
-        Some(Anchor::MapEntry(e)) => e.leading_comment(),
-        Some(Anchor::SeqEntry(e)) => e.leading_comment(),
-        Some(Anchor::Doc(d)) => d.leading_comment(),
-        None => String::new(),
-    }
-}
-
-pub fn write_leading(
-    tree: &mut SyntaxTree,
-    cursor_node: &SyntaxNode,
-    text: &str,
-) -> Result<(), String> {
-    match Anchor::find(cursor_node) {
-        Some(Anchor::MapEntry(e)) => e.set_leading_comment(tree, Some(text)),
-        Some(Anchor::SeqEntry(e)) => e.set_leading_comment(tree, Some(text)),
-        Some(Anchor::Doc(d)) => {
-            d.set_leading_comment(tree, Some(text));
-            Ok(())
-        }
-        None => Err(
-            "cannot attach a comment inside a flow-style mapping or sequence; \
-             convert to block form first"
-                .to_string(),
-        ),
-    }
-}
-
-pub fn clear_leading(tree: &mut SyntaxTree, cursor_node: &SyntaxNode) {
-    match Anchor::find(cursor_node) {
-        // Clearing block leading comments never fails the line guard.
-        Some(Anchor::MapEntry(e)) => {
-            let _ = e.set_leading_comment(tree, None);
-        }
-        Some(Anchor::SeqEntry(e)) => {
-            let _ = e.set_leading_comment(tree, None);
-        }
-        Some(Anchor::Doc(d)) => d.set_leading_comment(tree, None),
-        None => {}
-    }
-}
-
-pub fn read_trailing(cursor_node: &SyntaxNode) -> String {
-    match Anchor::find(cursor_node) {
-        Some(Anchor::MapEntry(e)) => e.trailing_comment(),
-        Some(Anchor::SeqEntry(e)) => e.trailing_comment(),
-        // Documents don't carry same-line trailing comments in the
-        // entry sense; return empty.
-        _ => String::new(),
-    }
-}
-
-pub fn write_trailing(
-    tree: &mut SyntaxTree,
-    cursor_node: &SyntaxNode,
-    text: &str,
-) -> Result<(), String> {
-    match Anchor::find(cursor_node) {
-        Some(Anchor::MapEntry(e)) => e.set_trailing_comment(tree, text),
-        Some(Anchor::SeqEntry(e)) => e.set_trailing_comment(tree, text),
-        Some(Anchor::Doc(_)) => {
-            Err("documents cannot carry a same-line trailing comment".to_string())
-        }
-        None => Err(
-            "cannot attach a trailing comment inside a flow-style mapping or sequence".to_string(),
-        ),
-    }
-}
-
-pub fn clear_trailing(tree: &mut SyntaxTree, cursor_node: &SyntaxNode) {
-    match Anchor::find(cursor_node) {
-        Some(Anchor::MapEntry(e)) => e.clear_trailing_comment(tree),
-        Some(Anchor::SeqEntry(e)) => e.clear_trailing_comment(tree),
-        _ => {}
+            (CommentSlot::Trailing, None) => edit::remove_trailing_comment(&mut self.tree, &segs),
+            (CommentSlot::Key, Some(t)) => edit::set_key_comment(&mut self.tree, &segs, t),
+            (CommentSlot::Key, None) => edit::remove_key_comment(&mut self.tree, &segs),
+        };
+        r.map_err(|e| self.edit_fail_with(e, path, Ctx::default().and_removing(text.is_none())))
     }
 }

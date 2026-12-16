@@ -56,12 +56,12 @@ matter. That makes an inline YAML secret usable too: a value written as
 and the indentation is tolerated —
 
 ```lua
-local doc = yaml.parse(fs.read("vars.yml"))
+local doc = yaml.parse(fs.read("vars.yml"), {tags = "strip"})
 local secret = ansible.vault.decrypt(doc.db_password, pw)
 ```
 
-(the `!vault` tag is not interpreted by [`yaml`](yaml.md); the block scalar's
-text is what `decrypt` receives.)
+(`tags = "strip"` drops the `!vault` tag, which [`yaml`](yaml.md) does not
+interpret; the block scalar's text is what `decrypt` receives.)
 
 ## `ansible.vault.encrypt`
 

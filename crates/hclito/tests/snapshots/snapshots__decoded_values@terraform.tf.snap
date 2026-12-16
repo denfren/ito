@@ -1,0 +1,6 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/terraform.tf
+---
+error: not a literal: this needs evaluation (variable, call, operator, `for`, …) at byte 248 (line 16, column 11)

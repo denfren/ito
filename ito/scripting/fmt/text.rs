@@ -1,35 +1,4 @@
-//! Text helpers: character- and escape-aware string functions.
-//!
-//! Luau strings are immutable values, so each of these is a pure function that
-//! takes a string (plus arguments) and returns a new string. Each is available
-//! as `fmt.<name>(s, …)` and as the `string` method `s:<name>(…)`.
-//!
-//! Positions and lengths count **visible characters**: Unicode `chars()`, not
-//! bytes, and with ANSI escape sequences (see [`tokens`]) not counted. The
-//! escapes of a styled string are never cut in half: `cropped`/`truncated`/
-//! `replaced_at` keep every escape sequence and drop only the visible
-//! characters outside the selection, so a style opened before the cut is still
-//! closed after it.
-//!
-//! - `trimmed` / `trimmed_start` / `trimmed_end` — strip Unicode whitespace, or
-//!   the characters of an optional `chars` set.
-//! - `truncated(s, len[, ellipsis])` — keep at most `len` visible characters.
-//! - `cropped(s, start[, len])` — substring by 1-based character index
-//!   (negative `start` counts from the end; `len` is a length, not an end
-//!   index; both clamp).
-//! - `replaced_at(s, index, sub)` — replace the character at `index`; raises
-//!   when out of range.
-//! - `padded_start` / `padded_end(s, len[, pad])` — pad to `len` characters.
-//! - `removed(s, sub[, n])` / `replaced(s, from, to[, n])` — **literal**
-//!   (not pattern) removal/replacement of the first `n` (default all).
-//! - `starts_with` `ends_with` `contains` `without_prefix` `without_suffix`
-//!   `lines` — literal prefix/suffix/substring tests and line splitting.
-//! - `fmt.strip(s)` / `s:without_ansi()` and `fmt.width(s)` / `s:width()`.
-//!
-//! `upper`/`lower` are intentionally not registered: Luau's built-in
-//! `string.upper`/`string.lower` already cover them. Invalid UTF-8 raises (the
-//! arguments are converted to Rust strings).
-
+use crate::scripting::args::LuaExt;
 use mlua::{Lua, Table};
 use unicode_width::UnicodeWidthChar;
 
@@ -37,18 +6,11 @@ use super::def;
 
 type Result<T> = mlua::Result<T>;
 
-/// One piece of a string: an escape sequence, or a visible character.
 enum Tok {
     Esc(String),
     Ch(char),
 }
 
-/// Split into escape sequences and visible characters.
-///
-/// Recognised: CSI (`\27[` … final byte `@`–`~`, or the C1 `U+009B`), OSC
-/// (`\27]` … BEL or `\27\`), nF escapes (`\27` + intermediates `0x20`–`0x2f`
-/// + a final byte) and any other two-byte escape. An unterminated sequence
-/// runs to the end of the string, as a terminal would treat it.
 fn tokens(s: &str) -> Vec<Tok> {
     let cs: Vec<char> = s.chars().collect();
     let mut out = Vec::with_capacity(cs.len());
@@ -84,7 +46,6 @@ fn tokens(s: &str) -> Vec<Tok> {
                     break;
                 }
                 if f == '\u{1b}' {
-                    // The `\` of a String Terminator.
                     i = (i + 1).min(cs.len());
                     break;
                 }
@@ -104,8 +65,6 @@ fn visible(toks: &[Tok]) -> i64 {
     toks.iter().filter(|t| matches!(t, Tok::Ch(_))).count() as i64
 }
 
-/// Rebuild the string keeping every escape; `f` decides, per visible
-/// character (by visible index), what to emit in its place (`None` drops it).
 fn rebuild(toks: &[Tok], mut f: impl FnMut(i64, char) -> Option<String>) -> String {
     let mut out = String::new();
     let mut i = 0;
@@ -123,7 +82,6 @@ fn rebuild(toks: &[Tok], mut f: impl FnMut(i64, char) -> Option<String>) -> Stri
     out
 }
 
-/// Remove ANSI escape sequences.
 pub fn strip(s: &str) -> String {
     tokens(s)
         .into_iter()
@@ -134,9 +92,6 @@ pub fn strip(s: &str) -> String {
         .collect()
 }
 
-/// Display width: sum of Unicode character widths (wide CJK/emoji = 2,
-/// combining marks, tabs, newlines and other controls = 0), escapes excluded.
-/// The same measure the table renderer uses.
 pub fn width(s: &str) -> usize {
     tokens(s)
         .iter()
@@ -147,8 +102,6 @@ pub fn width(s: &str) -> usize {
         .sum()
 }
 
-/// A 1-based char index (negative counts from the end, `-1` is the last
-/// char) as a 0-based offset, clamped to `[0, total]`.
 fn char_index(index: i64, total: i64) -> i64 {
     let idx = if index < 0 { total + index } else { index - 1 };
     idx.clamp(0, total)
@@ -196,7 +149,11 @@ fn replaced_at(s: &str, index: i64, sub: &str) -> Result<String> {
         )));
     }
     Ok(rebuild(&toks, |i, c| {
-        Some(if i == idx { sub.to_string() } else { c.to_string() })
+        Some(if i == idx {
+            sub.to_string()
+        } else {
+            c.to_string()
+        })
     }))
 }
 
@@ -224,128 +181,166 @@ fn count(n: Option<i64>) -> Result<usize> {
     }
 }
 
-fn trim_with(s: &str, chars: Option<&str>, f: impl Fn(&str, &dyn Fn(char) -> bool) -> String) -> String {
+fn trim_with(
+    s: &str,
+    chars: Option<&str>,
+    f: impl Fn(&str, &dyn Fn(char) -> bool) -> String,
+) -> String {
     match chars {
         None => f(s, &char::is_whitespace),
         Some(set) => f(s, &|c| set.contains(c)),
     }
 }
 
-/// Register the text helpers on the `fmt` table and the `string` table.
 pub fn register(lua: &Lua, fmt: &Table, string: &Table) -> Result<()> {
     def(
         fmt,
         string,
         "trimmed",
-        lua.create_function(|_, (s, chars): (String, Option<String>)| {
-            Ok(trim_with(&s, chars.as_deref(), |s, p| s.trim_matches(p).to_string()))
+        lua.function("fmt.trimmed", |_, (s, chars): (String, Option<String>)| {
+            Ok(trim_with(&s, chars.as_deref(), |s, p| {
+                s.trim_matches(p).to_string()
+            }))
         })?,
     )?;
     def(
         fmt,
         string,
         "trimmed_start",
-        lua.create_function(|_, (s, chars): (String, Option<String>)| {
-            Ok(trim_with(&s, chars.as_deref(), |s, p| {
-                s.trim_start_matches(p).to_string()
-            }))
-        })?,
+        lua.function(
+            "fmt.trimmed_start",
+            |_, (s, chars): (String, Option<String>)| {
+                Ok(trim_with(&s, chars.as_deref(), |s, p| {
+                    s.trim_start_matches(p).to_string()
+                }))
+            },
+        )?,
     )?;
     def(
         fmt,
         string,
         "trimmed_end",
-        lua.create_function(|_, (s, chars): (String, Option<String>)| {
-            Ok(trim_with(&s, chars.as_deref(), |s, p| {
-                s.trim_end_matches(p).to_string()
-            }))
-        })?,
+        lua.function(
+            "fmt.trimmed_end",
+            |_, (s, chars): (String, Option<String>)| {
+                Ok(trim_with(&s, chars.as_deref(), |s, p| {
+                    s.trim_end_matches(p).to_string()
+                }))
+            },
+        )?,
     )?;
     def(
         fmt,
         string,
         "truncated",
-        lua.create_function(|_, (s, len, ell): (String, i64, Option<String>)| {
-            Ok(truncated(&s, len, ell.as_deref().unwrap_or("")))
-        })?,
+        lua.function(
+            "fmt.truncated",
+            |_, (s, len, ell): (String, i64, Option<String>)| {
+                Ok(truncated(&s, len, ell.as_deref().unwrap_or("")))
+            },
+        )?,
     )?;
     def(
         fmt,
         string,
         "cropped",
-        lua.create_function(|_, (s, start, len): (String, i64, Option<i64>)| {
-            Ok(cropped(&s, start, len))
-        })?,
+        lua.function(
+            "fmt.cropped",
+            |_, (s, start, len): (String, i64, Option<i64>)| Ok(cropped(&s, start, len)),
+        )?,
     )?;
     def(
         fmt,
         string,
         "replaced_at",
-        lua.create_function(|_, (s, index, sub): (String, i64, String)| {
-            replaced_at(&s, index, &sub)
-        })?,
+        lua.function(
+            "fmt.replaced_at",
+            |_, (s, index, sub): (String, i64, String)| replaced_at(&s, index, &sub),
+        )?,
     )?;
     def(
         fmt,
         string,
         "padded_start",
-        lua.create_function(|_, (s, len, pad): (String, i64, Option<String>)| {
-            padded(&s, len, pad.as_deref().unwrap_or(" "), true)
-        })?,
+        lua.function(
+            "fmt.padded_start",
+            |_, (s, len, pad): (String, i64, Option<String>)| {
+                padded(&s, len, pad.as_deref().unwrap_or(" "), true)
+            },
+        )?,
     )?;
     def(
         fmt,
         string,
         "padded_end",
-        lua.create_function(|_, (s, len, pad): (String, i64, Option<String>)| {
-            padded(&s, len, pad.as_deref().unwrap_or(" "), false)
-        })?,
+        lua.function(
+            "fmt.padded_end",
+            |_, (s, len, pad): (String, i64, Option<String>)| {
+                padded(&s, len, pad.as_deref().unwrap_or(" "), false)
+            },
+        )?,
     )?;
     def(
         fmt,
         string,
         "removed",
-        lua.create_function(|_, (s, sub, n): (String, String, Option<i64>)| {
-            let n = count(n)?;
-            Ok(if sub.is_empty() { s } else { s.replacen(sub.as_str(), "", n) })
-        })?,
+        lua.function(
+            "fmt.removed",
+            |_, (s, sub, n): (String, String, Option<i64>)| {
+                let n = count(n)?;
+                Ok(if sub.is_empty() {
+                    s
+                } else {
+                    s.replacen(sub.as_str(), "", n)
+                })
+            },
+        )?,
     )?;
     def(
         fmt,
         string,
         "replaced",
-        lua.create_function(|_, (s, from, to, n): (String, String, String, Option<i64>)| {
-            let n = count(n)?;
-            Ok(if from.is_empty() {
-                s
-            } else {
-                s.replacen(from.as_str(), to.as_str(), n)
-            })
-        })?,
+        lua.function(
+            "fmt.replaced",
+            |_, (s, from, to, n): (String, String, String, Option<i64>)| {
+                let n = count(n)?;
+                Ok(if from.is_empty() {
+                    s
+                } else {
+                    s.replacen(from.as_str(), to.as_str(), n)
+                })
+            },
+        )?,
     )?;
     def(
         fmt,
         string,
         "starts_with",
-        lua.create_function(|_, (s, p): (String, String)| Ok(s.starts_with(p.as_str())))?,
+        lua.function("fmt.starts_with", |_, (s, p): (String, String)| {
+            Ok(s.starts_with(p.as_str()))
+        })?,
     )?;
     def(
         fmt,
         string,
         "ends_with",
-        lua.create_function(|_, (s, p): (String, String)| Ok(s.ends_with(p.as_str())))?,
+        lua.function("fmt.ends_with", |_, (s, p): (String, String)| {
+            Ok(s.ends_with(p.as_str()))
+        })?,
     )?;
     def(
         fmt,
         string,
         "contains",
-        lua.create_function(|_, (s, p): (String, String)| Ok(s.contains(p.as_str())))?,
+        lua.function("fmt.contains", |_, (s, p): (String, String)| {
+            Ok(s.contains(p.as_str()))
+        })?,
     )?;
     def(
         fmt,
         string,
         "without_prefix",
-        lua.create_function(|_, (s, p): (String, String)| {
+        lua.function("fmt.without_prefix", |_, (s, p): (String, String)| {
             Ok(s.strip_prefix(p.as_str()).map(str::to_string).unwrap_or(s))
         })?,
     )?;
@@ -353,7 +348,7 @@ pub fn register(lua: &Lua, fmt: &Table, string: &Table) -> Result<()> {
         fmt,
         string,
         "without_suffix",
-        lua.create_function(|_, (s, p): (String, String)| {
+        lua.function("fmt.without_suffix", |_, (s, p): (String, String)| {
             Ok(s.strip_suffix(p.as_str()).map(str::to_string).unwrap_or(s))
         })?,
     )?;
@@ -361,19 +356,22 @@ pub fn register(lua: &Lua, fmt: &Table, string: &Table) -> Result<()> {
         fmt,
         string,
         "lines",
-        lua.create_function(|lua, s: String| lua.create_sequence_from(s.lines()))?,
+        lua.function("fmt.lines", |lua, s: String| {
+            Ok(crate::scripting::codec::array(
+                lua,
+                lua.create_sequence_from(s.lines())?,
+            ))
+        })?,
     )?;
 
-    // `fmt.strip` reads better than `fmt.without_ansi`; as a method the
-    // `without_*` family name says it is not whitespace stripping.
-    let strip_fn = lua.create_function(|_, s: String| Ok(strip(&s)))?;
+    let strip_fn = lua.function("fmt.strip", |_, s: String| Ok(strip(&s)))?;
     fmt.set("strip", strip_fn.clone())?;
     string.set("without_ansi", strip_fn)?;
     def(
         fmt,
         string,
         "width",
-        lua.create_function(|_, s: String| Ok(width(&s) as i64))?,
+        lua.function("fmt.width", |_, s: String| Ok(width(&s) as i64))?,
     )?;
 
     Ok(())
@@ -389,12 +387,12 @@ mod tests {
         assert_eq!(strip("\u{1b}[1m\u{1b}[31mx\u{1b}[39m\u{1b}[22m"), "x");
         assert_eq!(strip("plain"), "plain");
         assert_eq!(strip("\u{1b}[38;2;255;128;0mo\u{1b}[0m"), "o");
-        // An unterminated CSI is dropped whole, as a terminal would.
+
         assert_eq!(strip("a\u{1b}[31"), "a");
-        // OSC 8 hyperlink, BEL- and ST-terminated.
+
         assert_eq!(strip("\u{1b}]8;;http://x\u{7}link\u{1b}]8;;\u{7}"), "link");
         assert_eq!(strip("\u{1b}]0;t\u{1b}\\ok"), "ok");
-        // C1 CSI, nF and a two-byte escape followed by non-ASCII text.
+
         assert_eq!(strip("\u{9b}31mé"), "é");
         assert_eq!(strip("\u{1b}(Bx"), "x");
         assert_eq!(strip("\u{1b}7é"), "é");
@@ -454,8 +452,16 @@ mod tests {
         assert_eq!(ev(r#"return ("a.b.c"):removed(".", 0)"#), "a.b.c");
         assert_eq!(ev(r#"return ("prefix-x"):without_prefix("prefix-")"#), "x");
         assert_eq!(ev(r#"return ("x.lua"):without_suffix(".lua")"#), "x");
-        assert_eq!(ev(r#"return table.concat(("a\r\nb\n\nc\n"):lines(), "|")"#), "a|b||c");
-        assert_eq!(ev(r#"return tostring(("abc"):starts_with("ab") and ("abc"):ends_with("bc") and ("abc"):contains("b"))"#), "true");
+        assert_eq!(
+            ev(r#"return table.concat(("a\r\nb\n\nc\n"):lines(), "|")"#),
+            "a|b||c"
+        );
+        assert_eq!(
+            ev(
+                r#"return tostring(("abc"):starts_with("ab") and ("abc"):ends_with("bc") and ("abc"):contains("b"))"#
+            ),
+            "true"
+        );
         assert!(lua.load(r#"return ("a"):removed("a", -1)"#).exec().is_err());
     }
 }

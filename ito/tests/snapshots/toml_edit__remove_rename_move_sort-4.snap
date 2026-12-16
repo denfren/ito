@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"c:sort({\"deps\"}, \"up\")\"#)"
+---
+ERR: runtime error: toml.edit: sort: bad order `up` (expected "asc", "desc" or a function)

@@ -1,0 +1,6 @@
+---
+source: ito/tests/toml_edit.rs
+assertion_line: 148
+expression: "run(r#\"c:set({\"package\", \"name\", \"x\"}, 1)\"#)"
+---
+ERR: runtime error: toml.edit: package.name: expected a table, found a scalar

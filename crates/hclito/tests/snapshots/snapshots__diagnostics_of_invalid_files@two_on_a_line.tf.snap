@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/two_on_a_line.tf
+---
+1:6 Syntax unexpected input after the expression
+-- value: Syntax at byte 6: unexpected input after the expression

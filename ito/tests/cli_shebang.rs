@@ -37,7 +37,6 @@ fn shebang_stripping_preserves_line_numbers_in_errors() {
 
 #[test]
 fn non_shebang_first_line_starting_with_hash_bang_is_untouched_when_absent() {
-    // Sanity: a script with no shebang runs unaffected (first line is code).
     let dir = TempDir::new().unwrap();
     let script = dir.path().join("s.lua");
     fs::write(&script, "print(\"no shebang\")\n").unwrap();
@@ -61,8 +60,6 @@ fn shebang_stripped_for_ied_too() {
         .stdout(predicate::str::contains("edited"));
 }
 
-/// Writes an executable `s.ito` into `dir` whose shebang runs the built `ito`
-/// with `flags`, followed by `body`.
 #[cfg(unix)]
 fn shebang_script(dir: &std::path::Path, flags: &str, body: &str) {
     use std::os::unix::fs::PermissionsExt;
@@ -80,7 +77,6 @@ fn shebang_script(dir: &std::path::Path, flags: &str, body: &str) {
 #[test]
 #[cfg(unix)]
 fn executed_shebang_script_reports_the_right_line() {
-    // The shebang line counts as line 1, so the error is on line 3.
     let dir = TempDir::new().unwrap();
     shebang_script(dir.path(), "", "print(\"ok\")\nerror(\"boom\")\n");
     Command::new("./s.ito")
@@ -93,7 +89,6 @@ fn executed_shebang_script_reports_the_right_line() {
 #[test]
 #[cfg(unix)]
 fn executed_shebang_script_owns_its_arguments() {
-    // What the user types after the script lands in `argv`, flag-looking or not.
     let dir = TempDir::new().unwrap();
     shebang_script(dir.path(), "", "print(table.concat(argv, \"|\"))\n");
     Command::new("./s.ito")
@@ -107,9 +102,6 @@ fn executed_shebang_script_owns_its_arguments() {
 #[test]
 #[cfg(unix)]
 fn shebang_script_with_dash_c_is_found_and_reroots_fs() {
-    // The end-to-end shebang case: the kernel hands us `./s.ito` (relative to
-    // the invocation cwd) while the shebang's own `-C sub` moves the fs root.
-    // Resolving the script after the chdir used to make this "no script found".
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("marker.txt"), "outer").unwrap();
     fs::create_dir(dir.path().join("sub")).unwrap();

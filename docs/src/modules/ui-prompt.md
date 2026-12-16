@@ -48,7 +48,7 @@ end
   keyboard read cannot be interrupted and keeps consuming keys until one
   arrives.
 - **Themes.** `:theme(name)`: `"auto"` (default; follows `fmt.colors()`),
-  `"colorful"`, `"simple"`. A custom theme, live validators and
+  `"colorful"`, `"simple"` (exact, lower-case; any other name raises). A custom theme, live validators and
   history/completion are not available (they need callbacks into Luau from
   the terminal thread); validate the answer and ask again in a loop:
   ```lua
@@ -68,7 +68,7 @@ A yes/no question.
 
 **Methods:** `:prompt(msg)` · `:default(bool)` · `:show_default(bool)`
 (default `true`) · `:wait_for_newline(bool)` (default `false`; when `true`, `y`/`n`
-alone does not answer — Enter is required) · `:or_default(bool)` · `:report(bool)` ·
+alone does not answer — Enter is required) · `:or_default(bool)` (default `false`) · `:report(bool)` ·
 `:theme(name)` · `:interact() -> boolean` · `:interact_opt() -> boolean?`
 
 **Returns:** the answer. Enter alone answers with the default, or keeps
@@ -97,7 +97,7 @@ builder's `:allow_empty(true)` to accept one.
 (pre-filled and editable, unlike `:default`, which is only offered on Enter) ·
 `:allow_empty(bool)` (default `false`) · `:show_default(bool)` (default `true`) ·
 `:post_completion_text(string)` (replaces the prompt text once answered) ·
-`:or_default(bool)` · `:report(bool)` · `:theme(name)` · `:interact() -> string`
+`:or_default(bool)` (default `false`) · `:report(bool)` · `:theme(name)` · `:interact() -> string`
 
 ```lua
 local name = ui.prompt.input("Service name", "web")
@@ -133,8 +133,9 @@ Choose one item.
 
 **Methods:** `:prompt(msg)` · `:items(list)` · `:item(v)` (append one) ·
 `:default(i)` (1-based; the first item if never called) · `:max_length(n)`
-(visible rows before scrolling) · `:clear(bool)` (default `true`; erase the
-list after answering) · `:or_default(bool)` · `:report(bool)` · `:theme(name)` ·
+(visible rows before scrolling, a non-negative integer; default: as many as the
+terminal fits) · `:clear(bool)` (default `true`; erase the
+list after answering) · `:or_default(bool)` (default `false`) · `:report(bool)` · `:theme(name)` ·
 `:interact() -> (integer, string)` · `:interact_opt() -> (integer?, string?)`
 
 **Returns:** the 1-based index **and** the chosen item. `:interact_opt()`
@@ -163,7 +164,7 @@ Choose any number of items.
 **Methods:** `:prompt(msg)` · `:items(list)` · `:item(v[, checked])`
 (append one, optionally pre-checked) · `:checked(i)` (pre-check the `i`'th) ·
 `:defaults(list)` (replace the pre-checked set) · `:all()` (pre-check everything) ·
-`:max_length(n)` · `:clear(bool)` (default `true`) · `:report(bool)` ·
+`:max_length(n)` (as for `select`) · `:clear(bool)` (default `true`) · `:report(bool)` ·
 `:theme(name)` · `:interact() -> {integer}` · `:interact_opt() -> {integer}?`
 
 **Returns:** the chosen indices, ascending. `:interact_opt()` returns `nil` on

@@ -1,0 +1,47 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/crlf_mixed.tf
+---
+Object(
+    [
+        (
+            "a",
+            Number(
+                Number(
+                    "1",
+                ),
+            ),
+        ),
+        (
+            "b",
+            Object(
+                [
+                    (
+                        "c",
+                        Array(
+                            [
+                                Number(
+                                    Number(
+                                        "1",
+                                    ),
+                                ),
+                                Number(
+                                    Number(
+                                        "2",
+                                    ),
+                                ),
+                            ],
+                        ),
+                    ),
+                ],
+            ),
+        ),
+        (
+            "d",
+            String(
+                "line\r\n",
+            ),
+        ),
+    ],
+)

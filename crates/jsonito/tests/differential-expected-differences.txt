@@ -1,0 +1,22 @@
+# Fixtures where jsonito and serde_json disagree, as `<fixture> <kind>`.
+# Generated: JSONITO_BLESS=1 cargo test --test differential
+# Kinds: accept-vs-reject (jsonito accepts), reject-vs-accept, value.
+JSONTestSuite/i_number_huge_exp.json accept-vs-reject
+JSONTestSuite/i_number_neg_int_huge_exp.json accept-vs-reject
+JSONTestSuite/i_number_pos_double_huge_exp.json accept-vs-reject
+JSONTestSuite/i_number_real_neg_overflow.json accept-vs-reject
+JSONTestSuite/i_number_real_pos_overflow.json accept-vs-reject
+JSONTestSuite/i_object_key_lone_2nd_surrogate.json accept-vs-reject
+JSONTestSuite/i_string_1st_surrogate_but_2nd_missing.json accept-vs-reject
+JSONTestSuite/i_string_1st_valid_surrogate_2nd_invalid.json accept-vs-reject
+JSONTestSuite/i_string_incomplete_surrogate_and_escape_valid.json accept-vs-reject
+JSONTestSuite/i_string_incomplete_surrogate_pair.json accept-vs-reject
+JSONTestSuite/i_string_incomplete_surrogates_escape_valid.json accept-vs-reject
+JSONTestSuite/i_string_invalid_lonely_surrogate.json accept-vs-reject
+JSONTestSuite/i_string_invalid_surrogate.json accept-vs-reject
+JSONTestSuite/i_string_inverted_surrogates_U+1D11E.json accept-vs-reject
+JSONTestSuite/i_string_lone_second_surrogate.json accept-vs-reject
+JSONTestSuite/i_structure_UTF-8_BOM_empty_object.json accept-vs-reject
+JSONTestSuite/n_object_trailing_comment.json accept-vs-reject
+JSONTestSuite/n_object_trailing_comment_slash_open.json accept-vs-reject
+JSONTestSuite/n_structure_object_with_comment.json accept-vs-reject

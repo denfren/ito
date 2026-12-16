@@ -198,7 +198,9 @@ Writes the stream to a file on the machine running the script, or (for
   connection to be written locally. To write on the far side instead,
   redirect inside the remote command itself. A relative path is relative to
   this process's working directory, **not** a command's `:current_dir()`.
-- `options.append` — open with `O_APPEND` instead of truncating.
+- `options.append` — boolean, default `false`: `true` opens with
+  `O_APPEND` instead of truncating. It is the only option: an unknown key,
+  or a value that is not a boolean, raises.
 
 **Returns:** a new handle. The underlying file is created (truncating any
 existing content, unless appending) on first use, not when `proc.file()` is

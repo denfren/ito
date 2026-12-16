@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"return toml.to_string(table.array({1}))\"#)"
+---
+ERR: runtime error: toml.to_string: expected a table, got array

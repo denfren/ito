@@ -1,1461 +1,1515 @@
-//! Format-preserving YAML editing for the Lua surface.
-//!
-//! `yaml.edit(text)` parses the source into a shared, mutable concrete
-//! syntax tree (`yamlito::SyntaxTree`) and hands back a [`YamlCursor`]
-//! over its root. Edits (`:write`, `:set_comment`, `:rename_key`,
-//! `:single_quote`, …) mutate the tree in place. `:to_string()`
-//! renders the (possibly mutated) source, layout and comments intact —
-//! unlike the lossy `yaml.parse`/`yaml.to_string` round-trip.
-//!
-//! ## A cursor is a path, not a node
-//!
-//! A [`YamlCursor`] holds the shared tree plus a `Vec<Segment>` — inert,
-//! owned coordinates. Traversal (`stream[i]`, `m[key]`, `s[i]`, `:doc()`)
-//! only *appends a segment*: it never touches the tree, so it never
-//! fails. Every read and every write calls [`YamlCursor::resolve`], which
-//! walks the path from the tree's **current** root.
-//!
-//! This is the same model as `hcl.edit`, and it exists for the same
-//! reason. yamlito's tree is persistent: an edit rebuilds the ancestor
-//! spine to a fresh root, so a cached `SyntaxNode` taken beforehand
-//! points into the discarded one. Caching nodes meant a cursor could
-//! *read* a phantom value from the old tree while *writing* to whatever
-//! now sat at its old index — and a path that no longer resolved aborted
-//! the process. Resolving on every call makes both impossible.
-//!
-//! The trade is that a path is a **coordinate, not an identity**: `s[3]`
-//! means "whatever is at index 3 *now*". Key-addressed cursors
-//! (`m["port"]`) survive sibling insertion and removal; index-addressed
-//! ones shift with it. That is why `:entries()` and `:values()` hand back
-//! key-addressed cursors.
-//!
-//! Because traversal cannot fail, a missing key surfaces at the next
-//! operation rather than at the line that named it; the error carries the
-//! path it got through (`key not found: c (at doc(1).b)`). `:exists()`
-//! answers the question directly, and the `try_*` methods swallow it.
-//!
-//! ## One unified cursor type
-//!
-//! One Luau userdata represents every kind of node. Lua's UserData method
-//! table is a flat namespace, so every method is registered once and
-//! checks the *resolved* node's kind, returning a clear runtime error
-//! when it is the wrong one (e.g. calling `:read()` on a mapping).
-//!
-//! `:kind()` names that kind (`"stream"`, `"mapping"`, `"sequence"`,
-//! `"scalar"`, `"alias"`), and one `:is_*()` predicate per kind reads the
-//! same value, so a script can pick whichever reads better at the call
-//! site without the two ever disagreeing. Both resolve, so both raise on
-//! a path that isn't there — `:exists()` and `:try_kind()` are the
-//! non-raising forms.
-//!
-//! ## Iteration
-//!
-//! There is no implicit `for x in cursor`; iteration goes through
-//! explicit helper methods that return plain arrays, iterable with
-//! ordinary `ipairs`:
-//!
-//! - `mapping:entries()` -> array of `YamlEntry` (each has `:key()`,
-//!   `:value()` cursor, `:key_node()` cursor).
-//! - `mapping:values()` -> array of value cursors.
-//! - `sequence:values()` — the sequence has no `values()`; iterate with
-//!   `for i = 1, s:len() do local e = s[i] ... end`, or use the typed
-//!   selectors `:mappings()` / `:sequences()` / `:scalars()`.
-//! - `stream:docs()` -> array of document-root cursors.
-//!
-//! All cursors share one `Rc<RefCell<SyntaxTree>>`, so mutations made
-//! through one are visible through the others.
-//!
-//! ## Scalar quoting
-//!
-//! One verb-named method per style (`unquote`, `single_quote`,
-//! `double_quote`) plus `auto_quote` for the narrowest style that
-//! round-trips, and `quote_style()` to read the current one. Each
-//! converts by **decoding the scalar and re-encoding it**, not by
-//! shuffling raw text, which is what makes every pair of styles
-//! reachable (`'it''s'` → `"it's"`) rather than only the pairs whose
-//! text happens to transfer.
-//!
-//! Each returns a `bool` for whether the conversion happened, rather
-//! than raising on an unrepresentable value — there is no other natural
-//! return value for a restyle, and there is no `try_` twin because the
-//! non-raising bool return already *is* the "try" form. `double_quote`
-//! and `auto_quote` always return `true` for a representable value:
-//! double quotes have an escape for every character. Each still raises
-//! on a non-scalar receiver, since that is a usage error rather than a
-//! "can't represent".
-//!
-//! The policy comes from `yamlito::quoting`, **not** `yamlito::lexer`:
-//! the lexer's `as_plain_scalar`/`as_single_quoted` judge decoded
-//! content and accept styles that lose data when emitted (an interior
-//! tab as a plain scalar, edge whitespace inside `'...'`, both of which
-//! re-read as a different string).
-
-use std::cell::RefCell;
+use crate::scripting::args::Methods;
 use std::rc::Rc;
 
-use mlua::{Lua, LuaSerdeExt, MetaMethod, MultiValue, UserData, UserDataMethods, Value};
+use mlua::Value as LuaValue;
+use mlua::{AnyUserData, Lua, Table, UserData, UserDataMethods};
+use yamlito::ast::{self, Node, ScalarStyle};
+use yamlito::edit::{self, CollectionStyle, EditError, SortOrder, ValuePlacement};
+use yamlito::{KeyBuf, LayoutOptions, PlainDups, Seg, SegBuf, SyntaxTree};
 
-use yamlito::SyntaxTree;
-use yamlito::Yaml;
-use yamlito::ast::{AstNode, Node, Scalar, ScalarStyle, Value as YamlValue};
+use super::value::{self, ParseOpts};
+use super::{EDIT, LAYOUT, layout_opts, parse_opts, rt};
 use crate::scripting::codec;
-use yamlito::edit::{
-    GreenElement, TreeEdit, apply_edit, insert_map_entry, insert_seq_item, mk_node, mk_token,
-    push_seq_item, remove_map_entry, remove_seq_item,
-};
-// The restyling methods take their policy from `quoting`, not `lexer`:
-// the lexer's `as_plain_scalar`/`as_single_quoted` judge decoded content
-// and permit styles that lose data when *emitted* (an interior tab as a
-// plain scalar, edge whitespace inside `'...'`).
-use yamlito::quoting::{as_double_quoted, as_plain_scalar, as_single_quoted, quote_scalar_block};
-use yamlito::syntax::{SyntaxKind, SyntaxNode};
+use crate::scripting::cursor::{self, Comparator, Order, ReadCore};
+use crate::scripting::datum::{self, Cx};
+use crate::scripting::fmtpath::{self, AsPiece, Ctx, Piece};
+use crate::scripting::opts::Opts;
+use crate::scripting::select;
+use crate::scripting::trivia;
+use crate::scripting::views::{self, View, ViewCore};
+use yamlito::Children;
 
-use super::comment;
+const FMT: fmtpath::Format = fmtpath::Format::Yaml;
 
-type Result<T> = mlua::Result<T>;
+pub struct Core {
+    pub(super) tree: SyntaxTree,
 
-fn err(msg: impl std::fmt::Display) -> mlua::Error {
-    mlua::Error::runtime(msg.to_string())
+    pub(super) layout: LayoutOptions,
+    conv: ParseOpts,
 }
 
-/// Convert a script-facing 1-based index to the 0-based position the
-/// underlying `yamlito::edit` primitives expect (matching Lua's own
-/// `string.sub`/`table.insert` convention — index `1` is the first
-/// element). Rejects `0` and negative indices; there is no "from the
-/// end" meaning for these positional edits.
-fn zero_based(index: i64) -> Result<usize> {
-    if index < 1 {
-        return Err(err(format!("index must be >= 1, got {index}")));
-    }
-    Ok((index - 1) as usize)
-}
+pub type Cursor = View<Core>;
 
-/// Shared handle to the parsed tree. Cloning is cheap.
-type TreeHandle = Rc<RefCell<SyntaxTree>>;
-
-/// One step of a cursor's path.
-///
-/// `Index` is deliberately polymorphic: an integer means "document" on a
-/// stream and "element" on a sequence, which is what the Luau surface
-/// already meant by `stream[i]` and `seq[i]`. Resolving it against the
-/// *parent* node settles which, so traversal never has to look at the
-/// tree to decide what a step means.
-#[derive(Clone, Debug)]
-pub enum Segment {
-    /// Sequence element, or document of a stream (0-based internally).
-    Index(usize),
-    /// Value of the mapping entry with this key.
-    Key(String),
-    /// The *key* node of the mapping entry with this key. A second edge
-    /// out of a mapping, which is what lets `entry:key_node()` be a
-    /// path-carrying cursor rather than a cached node.
-    KeyNode(String),
-}
-
-impl std::fmt::Display for Segment {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            // 1-based on the way out: the path is a diagnostic, so it is
-            // spelled the way the script spelled it.
-            Segment::Index(i) => write!(f, "[{}]", i + 1),
-            Segment::Key(k) => write!(f, ".{k}"),
-            Segment::KeyNode(k) => write!(f, ".{k}<key>"),
+impl select::Fields for Core {
+    fn field(&self, element: &[SegBuf], name: &str) -> select::Field {
+        let mut p = element.to_vec();
+        p.push(select::key(name));
+        match read_at(&self.tree, &Path(p), self.conv.duplicate_keys) {
+            Ok(None) => select::Field::Absent,
+            Ok(Some(node)) => yamlito::Value::from_node_with(&node, &self.conv.decode())
+                .ok()
+                .and_then(|y| value::from_yaml(&y, &self.conv).ok())
+                .map_or(select::Field::Other, select::Field::Value),
+            Err(_) => select::Field::Other,
         }
     }
 }
 
-/// Render a traversed prefix for an error message, e.g. `db.replicas[2]`.
-///
-/// The leading document step is dropped for a single-document stream —
-/// the overwhelmingly common case, where `doc[1].db` would only add
-/// noise. A later document keeps its `doc[n]` prefix, since there the
-/// index is the useful part.
-fn render_path(path: &[Segment]) -> String {
-    let mut out = String::new();
-    let mut rest = path;
-    if let Some((Segment::Index(i), tail)) = path.split_first() {
-        if *i > 0 {
-            out.push_str(&format!("doc[{}]", i + 1));
+impl ViewCore for Core {
+    const WHO: &'static str = "yaml.edit";
+    const FMT: fmtpath::Format = FMT;
+
+    fn exists(&self, path: &[SegBuf]) -> mlua::Result<bool> {
+        if let [SegBuf::Document(k)] = path {
+            return Ok(*k < ast::documents(&self.tree).count());
         }
-        rest = tail;
+        Ok(ast::get(&self.tree, &yamlito::path::segs(path))
+            .map_err(path_err)?
+            .is_some())
     }
-    for seg in rest {
-        out.push_str(&seg.to_string());
-    }
-    match out.strip_prefix('.') {
-        Some(s) if !s.is_empty() => s.to_string(),
-        _ if out.is_empty() => "the document root".to_string(),
-        _ => out,
-    }
-}
 
-/// A cursor over a live YAML syntax tree: the shared tree plus the path
-/// to a node within it. Cloning yields an independent cursor over the
-/// same tree, so traversal is non-destructive and aliasable.
-#[derive(Clone)]
-pub struct YamlCursor {
-    tree: TreeHandle,
-    path: Vec<Segment>,
-}
-
-fn wrong_kind(method: &str, expected: &str, got: &str) -> mlua::Error {
-    err(format!("{method}: not a {expected} (got {got})"))
-}
-
-impl YamlCursor {
-    fn root(tree: TreeHandle) -> Self {
-        Self {
-            tree,
-            path: Vec::new(),
+    fn children(&self, path: &[SegBuf]) -> mlua::Result<Children> {
+        if self.empty_document(path).is_some() {
+            return Ok(Children::Paths(Vec::new()));
         }
-    }
 
-    /// Extend the path by one step. Never resolves, so never fails.
-    fn child(&self, seg: Segment) -> Self {
-        let mut next = self.clone();
-        next.path.push(seg);
-        next
-    }
-
-    /// Resolve this cursor's path against the tree's *current* root.
-    ///
-    /// The tree borrow is taken and released up front — the mutating
-    /// paths need `borrow_mut()` afterwards, and holding both would
-    /// panic.
-    fn resolve(&self) -> Result<SyntaxNode> {
-        let mut cur = self.tree.borrow().root().clone();
-        for (i, seg) in self.path.iter().enumerate() {
-            cur = match step(&cur, seg) {
-                Some(n) => n,
-                // An integer never names a mapping entry, even one whose key
-                // looks numeric: say so rather than "out of range".
-                None if matches!(seg, Segment::Index(_)) && kind_of(&cur) == "mapping" => {
-                    let Segment::Index(n) = seg else { unreachable!() };
-                    return Err(err(format!(
-                        "{} is a mapping: address an entry by key (m[\"{}\"]), an integer is a position (at {})",
-                        render_path(&self.path[..i]),
-                        n + 1,
-                        render_path(&self.path[..i])
-                    )));
-                }
-                None => return Err(self.missing(&self.path[..i], seg)),
-            };
+        if path.is_empty() {
+            if ast::documents(&self.tree).next().is_none() {
+                return Ok(Children::Paths(Vec::new()));
+            }
+            return ast::children(&self.tree, &yamlito::path::segs(&[SegBuf::Document(0)]))
+                .map_err(path_err);
         }
-        Ok(cur)
+        ast::children(&self.tree, &yamlito::path::segs(path)).map_err(path_err)
     }
 
-    /// Split the path into `(parent cursor, last segment)`, for the
-    /// self-addressing forms (`remove()`, `update(fn)`) that need to know
-    /// how *this* cursor is addressed within its parent collection.
-    fn parent_and_last(&self, method: &str) -> Result<(YamlCursor, Segment)> {
-        let Some((last, rest)) = self.path.split_last() else {
-            return Err(err(format!("{method}: cursor is the document root")));
+    fn path_value(&self, lua: &Lua, path: &[SegBuf]) -> mlua::Result<mlua::Table> {
+        let inner = match path.first() {
+            Some(SegBuf::Document(_)) => &path[1..],
+            _ => path,
         };
-        Ok((
-            YamlCursor {
-                tree: self.tree.clone(),
-                path: rest.to_vec(),
-            },
-            last.clone(),
-        ))
+        fmtpath::path_value(lua, inner)
     }
 
-    /// Resolve, and require the result be of kind `expected`.
-    fn resolve_kind(&self, method: &str, expected: &str) -> Result<SyntaxNode> {
-        let node = self.resolve()?;
-        let got = kind_of(&node);
-        if got == expected {
-            Ok(node)
-        } else {
-            Err(wrong_kind(method, expected, got))
-        }
+    fn missing_hint(&self, path: &[SegBuf]) -> Option<String> {
+        self.mistake(path).or_else(|| self.merged_in(path))
     }
 
-    /// Resolve to a collection of either kind, for the methods that take
-    /// both (`add`, `add_at`, `remove_at`).
-    fn resolve_collection(&self, method: &str) -> Result<(SyntaxNode, &'static str)> {
-        let node = self.resolve()?;
-        match kind_of(&node) {
-            k @ ("mapping" | "sequence") => Ok((node, k)),
-            other => Err(wrong_kind(method, "mapping or sequence", other)),
-        }
-    }
-
-    /// The error for a step that didn't resolve, naming what was missing
-    /// and how far the walk got.
-    fn missing(&self, traversed: &[Segment], seg: &Segment) -> mlua::Error {
-        let at = render_path(traversed);
-        match seg {
-            Segment::Key(k) | Segment::KeyNode(k) => err(format!("key not found: {k} (at {at})")),
-            Segment::Index(i) => err(format!("index out of range: {} (at {at})", i + 1)),
-        }
+    fn blocked(&self, path: &[SegBuf]) -> Option<String> {
+        self.alias_on_the_way(path)
     }
 }
 
-/// Resolve one path step against a live node, via the typed AST layer.
-fn step(node: &SyntaxNode, seg: &Segment) -> Option<SyntaxNode> {
-    match seg {
-        Segment::Index(i) => {
-            // A stream indexes documents; a sequence indexes elements.
-            if node.kind() == SyntaxKind::STREAM {
-                rooted_docs(node).into_iter().nth(*i)
+impl Core {
+    fn mistake(&self, path: &[SegBuf]) -> Option<String> {
+        self.alias_on_the_way(path)
+            .or_else(|| self.in_another_document(path))
+    }
+
+    fn merged_in(&self, path: &[SegBuf]) -> Option<String> {
+        let (last, parent) = path.split_last()?;
+        if !matches!(last, SegBuf::Key(_)) {
+            return None;
+        }
+        let parent_segs: Vec<SegBuf> = if parent.is_empty() {
+            vec![SegBuf::Document(0)]
+        } else {
+            parent.to_vec()
+        };
+        let Ok(itocore::Children::Paths(kids)) =
+            ast::children(&self.tree, &yamlito::path::segs(&parent_segs))
+        else {
+            return None;
+        };
+        let merge = kids.iter().any(
+            |k| matches!(k.last(), Some(SegBuf::Key(itocore::KeyBuf::String(s))) if s == "<<"),
+        );
+        merge.then(|| {
+            let shown = if parent.is_empty() {
+                "the document".to_string()
             } else {
-                resolve_seq_index(node, *i)
+                fmtpath::render(parent)
+            };
+            format!(
+                "; {shown} has a merge key <<, and a path does not go into what a merge key \
+                 brings in: `c:parse` of {shown} with yaml.edit(text, {{merge_keys = \"on\"}}) \
+                 reads the merged value"
+            )
+        })
+    }
+
+    fn empty_document(&self, path: &[SegBuf]) -> Option<usize> {
+        let k = match path {
+            [] => 0,
+            [SegBuf::Document(k)] => *k,
+            _ => return None,
+        };
+        let docs = ast::documents(&self.tree).count();
+        (k < docs
+            && matches!(
+                ast::get(&self.tree, &yamlito::path::segs(&[SegBuf::Document(k)])),
+                Ok(None)
+            ))
+        .then_some(k + 1)
+    }
+
+    pub(super) fn edit_fail(&self, e: EditError, path: &Path) -> mlua::Error {
+        self.edit_fail_with(e, path, Ctx::default())
+    }
+
+    pub(super) fn edit_fail_with(&self, e: EditError, path: &Path, extra: Ctx<'_>) -> mlua::Error {
+        if let EditError::NotFound(_) = e
+            && let Some(hint) = self.alias_on_the_way(&path.0)
+        {
+            return rt(format!("yaml.edit: nothing at {}{hint}", path.render()));
+        }
+        edit_err_with(e, path, extra)
+    }
+
+    fn alias_on_the_way(&self, path: &[SegBuf]) -> Option<String> {
+        for n in (1..=path.len()).rev() {
+            let prefix = &path[..n];
+            if let Ok(Some(node)) = ast::get(&self.tree, &yamlito::path::segs(prefix)) {
+                let Node::Alias(a) = node else {
+                    return None;
+                };
+                let name = a.name().unwrap_or_default();
+                return Some(format!(
+                    "; {} is an alias (*{name}): a path does not go through an alias; read or \
+                     edit the node anchored &{name} (`c:parse` of the alias place reads its value \
+                     whole)",
+                    fmtpath::render(prefix)
+                ));
             }
         }
-        Segment::Key(k) => resolve_map_value(node, k),
-        Segment::KeyNode(k) => mapping_key_node(node, k),
-    }
-}
-
-/// Name the kind of a resolved node, as the Luau surface spells it.
-fn kind_of(node: &SyntaxNode) -> &'static str {
-    match node.kind() {
-        SyntaxKind::BLOCK_MAPPING | SyntaxKind::FLOW_MAPPING => "mapping",
-        SyntaxKind::BLOCK_SEQUENCE | SyntaxKind::FLOW_SEQUENCE => "sequence",
-        // NULL_SCALAR is an implicit null (`a:`) — a scalar that reads as
-        // `ito.null`, not a kind of its own.
-        SyntaxKind::SCALAR | SyntaxKind::NULL_SCALAR => "scalar",
-        // The *node* kind is ALIAS_NODE; SyntaxKind::ALIAS is the token.
-        SyntaxKind::ALIAS_NODE => "alias",
-        SyntaxKind::STREAM => "stream",
-        _ => "unknown",
-    }
-}
-
-/// Yielded by mapping iteration (`mapping:entries()`). Exposed to
-/// scripts as `YamlEntry` with `:key()`, `:value()`, and `:key_node()`.
-///
-/// Holds the *owning mapping's* cursor plus the decoded key — the key is
-/// the entry's address, not a snapshot of it, so both derived cursors are
-/// key-addressed and survive edits to sibling entries. If the entry is
-/// later removed, `:key()` still answers (harmlessly) while
-/// `:value():read()` raises, which is the honest outcome.
-#[derive(Clone)]
-pub struct MapEntry {
-    mapping: YamlCursor,
-    key: String,
-}
-
-impl MapEntry {
-    fn value(&self) -> YamlCursor {
-        self.mapping.child(Segment::Key(self.key.clone()))
+        None
     }
 
-    /// Cursor (scalar) at the entry's key node.
-    fn key_cursor(&self) -> YamlCursor {
-        self.mapping.child(Segment::KeyNode(self.key.clone()))
-    }
-}
-
-impl UserData for MapEntry {
-    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method("key", |_, e, ()| Ok(e.key.clone()));
-        methods.add_method("value", |_, e, ()| Ok(e.value()));
-        methods.add_method("key_node", |_, e, ()| Ok(e.key_cursor()));
-    }
-}
-
-fn mapping_key_node(map_node: &SyntaxNode, key: &str) -> Option<SyntaxNode> {
-    let node = Node::cast(map_node.clone())?;
-    for (k, _) in node.as_mapping()?.pairs() {
-        if let Node::Scalar(s) = &k
-            && s.decoded().ok().as_deref() == Some(key)
-        {
-            return Some(s.syntax().clone());
+    fn in_another_document(&self, path: &[SegBuf]) -> Option<String> {
+        if matches!(path.first(), Some(SegBuf::Document(_))) || path.is_empty() {
+            return None;
         }
-    }
-    None
-}
-
-/// Entry position of `key` in the mapping (counting all entries in
-/// source order), or `None` if absent.
-fn mapping_key_index(map_node: &SyntaxNode, key: &str) -> Option<usize> {
-    let node = Node::cast(map_node.clone())?;
-    node.as_mapping()?.pairs().position(
-        |(k, _)| matches!(&k, Node::Scalar(s) if s.decoded().ok().as_deref() == Some(key)),
-    )
-}
-
-fn resolve_map_value(map_node: &SyntaxNode, key: &str) -> Option<SyntaxNode> {
-    let node = Node::cast(map_node.clone())?;
-    let looked_up = node.as_mapping()?.get(key)?;
-    Some(node_syntax(&looked_up))
-}
-
-fn resolve_seq_index(seq_node: &SyntaxNode, i: usize) -> Option<SyntaxNode> {
-    let node = Node::cast(seq_node.clone())?;
-    let looked_up = node.as_sequence()?.iter().nth(i)?;
-    Some(node_syntax(&looked_up))
-}
-
-fn node_syntax(n: &Node) -> SyntaxNode {
-    n.syntax().clone()
-}
-
-/// Convert a decoded scalar `Value` into a Lua value.
-fn value_to_lua(lua: &Lua, v: &YamlValue) -> Result<Value> {
-    Ok(match v {
-        YamlValue::Null => lua.null(),
-        YamlValue::Bool(b) => Value::Boolean(*b),
-        YamlValue::Int(i) => Value::Integer(*i),
-        YamlValue::Float(f) => Value::Number(*f),
-        YamlValue::String(s) => Value::String(lua.create_string(s)?),
-    })
-}
-
-/// Scalar text for a scalar `Yaml` value, or `None` for a collection. A
-/// string keeps the quote style of the token it replaces (`current`) when that
-/// style can represent it; everything else uses the builder's own formatting
-/// (so floats match `yaml.to_string`).
-fn scalar_text(data: &Yaml, current: Option<SyntaxKind>) -> Option<String> {
-    match data {
-        Yaml::Seq(_) | Yaml::Map(_) => None,
-        Yaml::Str(s) => {
-            let style = match current {
-                Some(SyntaxKind::SINGLE_QUOTED_SCALAR) => QuoteStyle::Single,
-                Some(SyntaxKind::DOUBLE_QUOTED_SCALAR) => QuoteStyle::Double,
-                _ => QuoteStyle::Auto,
-            };
-            let (_, text) = style.encode(s).or_else(|| QuoteStyle::Auto.encode(s))?;
-            Some(text)
-        }
-        other => Some(other.to_yaml_string().trim_end().to_string()),
-    }
-}
-
-/// Convert a Lua value into a `yamlito::Yaml` value model, ready to
-/// splice into a collection (the same conversion `yaml.to_string` uses).
-fn lua_to_yaml(lua: &Lua, value: &Value) -> Result<Yaml> {
-    codec::to_data(lua, value, "yaml write error")
-}
-
-/// Classify already-quoted scalar text by the style it was emitted in,
-/// so the token carries the kind matching its own delimiters. The
-/// quoting policy chooses the style; this only reads the choice back,
-/// which is why every emitter routes through it instead of testing for
-/// a leading `'` itself (a test that silently mislabels a double-quoted
-/// value as `PLAIN_SCALAR`).
-fn classify_scalar_text(text: &str) -> SyntaxKind {
-    match text.as_bytes().first() {
-        Some(b'\'') => SyntaxKind::SINGLE_QUOTED_SCALAR,
-        Some(b'"') => SyntaxKind::DOUBLE_QUOTED_SCALAR,
-        _ => SyntaxKind::PLAIN_SCALAR,
-    }
-}
-
-/// Quote `s` for emission as a scalar, deferring to the crate-wide
-/// policy (`plain` → `'single'` → `"double"`) that the builder and the
-/// collection-edit paths already share.
-///
-/// This must not be reimplemented locally: an ad-hoc "needs quotes?"
-/// predicate that stops at single-quoted style cannot represent a value
-/// containing a newline or edge whitespace, and silently writes one that
-/// re-reads as something else (`" pad "` → `pad`).
-fn yaml_quote_if_needed(s: &str) -> String {
-    quote_scalar_block(s)
-}
-
-// ---------------------------------------------------------------------------
-// Per-variant operation helpers
-// ---------------------------------------------------------------------------
-
-fn mapping_len(node: &SyntaxNode) -> i64 {
-    Node::cast(node.clone())
-        .as_ref()
-        .and_then(Node::as_mapping)
-        .map_or(0, |m| m.len() as i64)
-}
-
-fn mapping_keys(node: &SyntaxNode) -> Vec<String> {
-    Node::cast(node.clone())
-        .as_ref()
-        .and_then(Node::as_mapping)
-        .map(|m| m.keys().collect())
-        .unwrap_or_default()
-}
-
-/// Value cursors for every entry, **key-addressed** so each survives an
-/// edit to a sibling entry.
-fn mapping_values(cursor: &YamlCursor, node: &SyntaxNode) -> Vec<YamlCursor> {
-    mapping_keys(node)
-        .into_iter()
-        .map(|k| cursor.child(Segment::Key(k)))
-        .collect()
-}
-
-fn mapping_entries(cursor: &YamlCursor, node: &SyntaxNode) -> Vec<MapEntry> {
-    mapping_keys(node)
-        .into_iter()
-        .map(|key| MapEntry {
-            mapping: cursor.clone(),
-            key,
+        let count = ast::documents(&self.tree).count();
+        (1..count).find_map(|k| {
+            let mut p = vec![SegBuf::Document(k)];
+            p.extend_from_slice(path);
+            matches!(ast::get(&self.tree, &yamlito::path::segs(&p)), Ok(Some(_))).then(|| {
+                format!(
+                    "; a path stays in its document, and this one is in document {}: use \
+                     c:document({}) for that document",
+                    k + 1,
+                    k + 1
+                )
+            })
         })
-        .collect()
-}
-
-fn mapping_contains(node: &SyntaxNode, key: &str) -> bool {
-    Node::cast(node.clone())
-        .as_ref()
-        .and_then(Node::as_mapping)
-        .is_some_and(|m| m.get(key).is_some())
-}
-
-/// Shared add path for `append`/`insert_at`: reject a duplicate key,
-/// then splice a fresh entry at `index` (clamped). Returns the fresh
-/// mapping node.
-fn map_add(
-    lua: &Lua,
-    tree: &TreeHandle,
-    node: &SyntaxNode,
-    index: usize,
-    key: &str,
-    value: &Value,
-) -> Result<SyntaxNode> {
-    if mapping_key_index(node, key).is_some() {
-        return Err(err(format!("duplicate key: {key}")));
-    }
-    let item = lua_to_yaml(lua, value)?;
-    let mut tree = tree.borrow_mut();
-    Ok(insert_map_entry(&mut tree, node, index, key, item))
-}
-
-fn mapping_rename_key(
-    tree: &TreeHandle,
-    node: &SyntaxNode,
-    old_key: &str,
-    new_key: &str,
-) -> Result<bool> {
-    let Some(key_syntax) = mapping_key_node(node, old_key) else {
-        return Ok(false);
-    };
-    if old_key != new_key && mapping_key_index(node, new_key).is_some() {
-        return Err(err(format!("duplicate key: {new_key}")));
-    }
-
-    let scalar = yamlito::ast::Scalar::cast(key_syntax.clone())
-        .ok_or_else(|| err("key is not a scalar node"))?;
-    let tok = scalar
-        .value_token()
-        .ok_or_else(|| err("key scalar has no value token"))?;
-
-    let token_text = yaml_quote_if_needed(new_key);
-    let token_kind = classify_scalar_text(&token_text);
-
-    let mut tree = tree.borrow_mut();
-    if tok.kind() == token_kind {
-        apply_edit(
-            &mut tree,
-            TreeEdit::ReplaceToken {
-                target: tok,
-                new: mk_token(token_kind, &token_text),
-            },
-        );
-    } else {
-        let new_node = mk_node(
-            SyntaxKind::SCALAR,
-            [GreenElement::Token(mk_token(token_kind, &token_text))],
-        );
-        apply_edit(
-            &mut tree,
-            TreeEdit::ReplaceNode {
-                target: key_syntax,
-                new: new_node,
-            },
-        );
-    }
-    Ok(true)
-}
-
-fn seq_len(node: &SyntaxNode) -> i64 {
-    Node::cast(node.clone())
-        .as_ref()
-        .and_then(Node::as_sequence)
-        .map_or(0, |s| s.len() as i64)
-}
-
-/// Cursors for the elements of `node` whose kind passes `predicate`.
-///
-/// Unavoidably **index-addressed**: a sequence element has no name to
-/// key on, so each cursor carries the position the element holds now and
-/// shifts if an earlier sibling is removed.
-fn seq_elements_of_kind(
-    cursor: &YamlCursor,
-    node: &SyntaxNode,
-    predicate: impl Fn(SyntaxKind) -> bool,
-) -> Vec<YamlCursor> {
-    let children: Vec<SyntaxNode> = Node::cast(node.clone())
-        .as_ref()
-        .and_then(Node::as_sequence)
-        .map(|s| s.iter().map(|n| node_syntax(&n)).collect())
-        .unwrap_or_default();
-    children
-        .into_iter()
-        .enumerate()
-        .filter(|(_, n)| predicate(n.kind()))
-        .map(|(i, _)| cursor.child(Segment::Index(i)))
-        .collect()
-}
-
-fn scalar_read(lua: &Lua, node: &SyntaxNode) -> Result<Value> {
-    let scalar = Scalar::cast(node.clone()).ok_or_else(|| err("not a scalar"))?;
-    let v = scalar
-        .to_value()
-        .map_err(|e| err(format!("decode error: {e:?}")))?;
-    value_to_lua(lua, &v)
-}
-
-/// Put `token_text` (of kind `token_kind`) in place of the scalar at
-/// `node`.
-///
-/// Swapping the *token* when the kind is unchanged — rather than always
-/// replacing the node — is what preserves the scalar's trivia and any
-/// preceding node properties (anchor/tag).
-fn scalar_splice(
-    tree: &TreeHandle,
-    node: &SyntaxNode,
-    current_tok: yamlito::SyntaxToken,
-    token_kind: SyntaxKind,
-    token_text: &str,
-) {
-    let mut tree = tree.borrow_mut();
-    if current_tok.kind() == token_kind {
-        apply_edit(
-            &mut tree,
-            TreeEdit::ReplaceToken {
-                target: current_tok,
-                new: mk_token(token_kind, token_text),
-            },
-        );
-    } else {
-        apply_edit(
-            &mut tree,
-            TreeEdit::ReplaceNode {
-                target: node.clone(),
-                new: mk_node(
-                    SyntaxKind::SCALAR,
-                    [GreenElement::Token(mk_token(token_kind, token_text))],
-                ),
-            },
-        );
     }
 }
 
-/// Write `data` over the node a cursor resolves to. A scalar over a scalar is
-/// a token swap (keeps trivia, anchor/tag and quote style); anything else —
-/// a collection on either side, or an implicit null (`key:`) with no token —
-/// is re-inserted through the parent collection.
-fn write_data(cursor: &YamlCursor, node: &SyntaxNode, data: Yaml) -> Result<()> {
-    if let Some(scalar) = Scalar::cast(node.clone())
-        && let Some(tok) = scalar.value_token()
-        && let Some(text) = scalar_text(&data, Some(tok.kind()))
-    {
-        let kind = classify_scalar_text(&text);
-        scalar_splice(&cursor.tree, node, tok, kind, &text);
-        return Ok(());
+pub fn new_cursor(text: &str, opts: Option<LuaValue>) -> mlua::Result<Cursor> {
+    let o = Opts::read("yaml.edit", opts, EDIT)?;
+    let (popts, conv) = parse_opts(&o);
+    let tree = yamlito::parse_with(text, &popts).map_err(|e| {
+        rt(format!(
+            "yaml.edit: {}",
+            value::parse_refusal(&e).render(text)
+        ))
+    })?;
+    Ok(View::root(Core {
+        tree,
+        layout: LayoutOptions::default(),
+        conv,
+    }))
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Path(pub(crate) Vec<SegBuf>);
+
+impl Path {
+    pub(super) fn segs(&self) -> Vec<Seg<'_>> {
+        yamlito::path::segs(&self.0)
     }
-    let (parent, seg) = cursor.parent_and_last("write")?;
-    let (pnode, kind) = parent.resolve_collection("write")?;
-    let mut tree = cursor.tree.borrow_mut();
-    match (seg, kind) {
-        (Segment::Key(k), "mapping") => {
-            let i = mapping_key_index(&pnode, &k).ok_or_else(|| err("key not found"))?;
-            // insert before, then drop the old entry: removing first could
-            // collapse a one-entry block mapping into `{}`.
-            let live = insert_map_entry(&mut tree, &pnode, i, &k, data);
-            remove_map_entry(&mut tree, &live, i + 1);
+
+    pub(super) fn render(&self) -> String {
+        fmtpath::render(&self.0)
+    }
+
+    fn parent(&self) -> Option<Path> {
+        let mut p = self.0.clone();
+        p.pop()?;
+        Some(Path(p))
+    }
+}
+
+enum MoveTarget {
+    Path(Path),
+    InDocument {
+        doc: usize,
+        steps: Vec<select::Step>,
+    },
+}
+
+impl MoveTarget {
+    fn resolve(&self, c: &Core) -> mlua::Result<Path> {
+        match self {
+            MoveTarget::Path(p) => Ok(p.clone()),
+            MoveTarget::InDocument { doc, steps } => {
+                let base = vec![SegBuf::Document(*doc)];
+                if steps.is_empty() {
+                    return Ok(Path(base));
+                }
+                match select::resolve_read(c, &base, steps)? {
+                    select::Located::At(p) => Ok(Path(p)),
+                    select::Located::Missing(shown) => {
+                        Err(rt(format!("yaml.edit: nothing at {shown}")))
+                    }
+                    select::Located::Ambiguous(m) | select::Located::Blocked(m) => Err(rt(m)),
+                }
+            }
         }
-        (Segment::Index(i), "sequence") => {
-            let live = insert_seq_item(&mut tree, &pnode, i, data);
-            remove_seq_item(&mut tree, &live, i + 1);
+    }
+}
+
+fn move_target(lua: &Lua, ud: &AnyUserData, v: &LuaValue) -> mlua::Result<MoveTarget> {
+    if let LuaValue::Table(t) = v {
+        let len = t.raw_len();
+        if len >= 1 {
+            let first: LuaValue = t.raw_get(1)?;
+            let is_document = match &first {
+                LuaValue::Table(m) => {
+                    let mut pairs = m.pairs::<LuaValue, LuaValue>();
+                    match (pairs.next(), pairs.next()) {
+                        (Some(Ok((LuaValue::String(k), _))), None) => {
+                            k.to_str().map(|s| &*s == "document").unwrap_or(false)
+                        }
+                        _ => false,
+                    }
+                }
+                _ => false,
+            };
+            if is_document {
+                let seg = fmtpath::element(lua, &first, 1, true, FMT).map_err(|why| {
+                    rt(format!(
+                        "yaml.edit: move_to: bad path ({why}); a path is an array of strings, \
+                         integers >= 1, typed keys (yaml.int(200)), match steps \
+                         {{where = {{...}}, nth = k, ...}}, `any` and, first, {{document = n}}"
+                    ))
+                })?;
+                let SegBuf::Document(doc) = seg else {
+                    unreachable!("a document step parses to Document")
+                };
+                let rest = lua.create_table_with_capacity(len - 1, 0)?;
+                for i in 2..=len {
+                    let item: LuaValue = t.raw_get(i)?;
+                    rest.raw_set(i - 1, item)?;
+                }
+                let steps = select::parse(lua, &LuaValue::Table(rest), FMT).map_err(|why| {
+                    rt(format!(
+                        "yaml.edit: move_to: bad path ({why}); a path is an array of strings, \
+                         integers >= 1, typed keys (yaml.int(200)), match steps \
+                         {{where = {{...}}, nth = k, ...}} and `any`"
+                    ))
+                })?;
+                return Ok(MoveTarget::InDocument { doc, steps });
+            }
         }
-        _ => return Err(err("write: cannot replace the document root")),
+    }
+    Ok(MoveTarget::Path(path_arg(lua, ud, "move_to", v)?))
+}
+
+pub(super) fn path_arg(lua: &Lua, ud: &AnyUserData, who: &str, v: &LuaValue) -> mlua::Result<Path> {
+    Ok(Path(select::path::<Core>(lua, ud, who, v)?))
+}
+
+fn read_arg(lua: &Lua, ud: &AnyUserData, who: &str, v: &LuaValue) -> mlua::Result<Option<Path>> {
+    Ok(cursor::read_path::<Core>(lua, ud, who, v)?.map(Path))
+}
+
+fn no_anchor_on_alias(c: &Core, method: &str, path: &Path) -> mlua::Result<()> {
+    if let Ok(Some(Node::Alias(a))) = ast::get(&c.tree, &path.segs()) {
+        let target = a.name().unwrap_or_default();
+        return Err(rt(format!(
+            "yaml.edit: {method}: {} is an alias (*{target}) and has no anchor of its own; \
+             anchor the node it stands for (&{target}), or replace the alias with `c:set`",
+            path.render()
+        )));
     }
     Ok(())
 }
 
-/// The quoting styles a script may ask for. `Auto` is not a style but a
-/// choice *between* them: the narrowest one that round-trips, which is
-/// the policy `yamlito::quoting` (and so `:write`) already applies.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum QuoteStyle {
-    Plain,
-    Single,
-    Double,
-    Auto,
+fn set_call(path: &[SegBuf], rest: &str) -> String {
+    match path.split_first() {
+        Some((SegBuf::Document(0), inner)) => format!("c:set({}{rest})", fmtpath::lua_path(inner)),
+        Some((SegBuf::Document(k), inner)) => {
+            format!(
+                "c:document({}):set({}{rest})",
+                k + 1,
+                fmtpath::lua_path(inner)
+            )
+        }
+        _ => format!("c:set({}{rest})", fmtpath::lua_path(path)),
+    }
 }
 
-impl QuoteStyle {
-    /// Render the decoded value `s` in this style as raw token text,
-    /// paired with the token kind to emit. `None` when the style cannot
-    /// represent the value at all — the only honest failure, since
-    /// `Double`/`Auto` always can.
-    fn encode(self, s: &str) -> Option<(SyntaxKind, String)> {
-        match self {
-            QuoteStyle::Plain => Some((SyntaxKind::PLAIN_SCALAR, as_plain_scalar(s)?.to_string())),
-            QuoteStyle::Single => Some((SyntaxKind::SINGLE_QUOTED_SCALAR, as_single_quoted(s)?)),
-            QuoteStyle::Double => Some((SyntaxKind::DOUBLE_QUOTED_SCALAR, as_double_quoted(s))),
-            // `quote_scalar_block` picks plain/single/double by the same
-            // rules, so auto's result is classified by what it produced
-            // rather than re-deciding here.
-            QuoteStyle::Auto => {
-                let text = quote_scalar_block(s);
-                Some((classify_scalar_text(&text), text))
+impl AsPiece for EditError {
+    fn piece(&self) -> Option<Piece<'_>> {
+        Some(match self {
+            EditError::NotFound(x) => Piece::NotFound(x),
+            EditError::IndexOutOfRange(x) => Piece::IndexOutOfRange(x),
+            EditError::WrongKind(x) => Piece::WrongKind(x),
+            EditError::KeyTypeMismatch(x) => Piece::KeyTypeMismatch(x),
+            EditError::AmbiguousKey(x) => ambiguous_piece(x),
+            EditError::KeyExists(x) => Piece::KeyExists(x),
+            EditError::InvalidInput(x) => Piece::InvalidInput(x),
+            EditError::Unrepresentable(x) => Piece::Unrepresentable(x),
+            EditError::Comment(x) => Piece::Comment(x),
+            EditError::Trivia(x) => Piece::Trivia(x),
+            EditError::Internal(_) => Piece::Internal,
+            _ => return None,
+        })
+    }
+}
+
+impl AsPiece for ast::PathError {
+    fn piece(&self) -> Option<Piece<'_>> {
+        Some(match self {
+            ast::PathError::KeyTypeMismatch(x) => Piece::KeyTypeMismatch(x),
+            ast::PathError::AmbiguousKey(x) => fmtpath::ambiguous_piece(x),
+            ast::PathError::InvalidInput(x) => Piece::InvalidInput(x),
+            _ => return None,
+        })
+    }
+}
+
+fn ambiguous_piece(x: &yamlito::AmbiguousKey) -> Piece<'_> {
+    fmtpath::ambiguous_with_key(x, key_text(&x.key))
+}
+
+pub(super) fn layout_message(e: &yamlito::LayoutError) -> String {
+    match e {
+        yamlito::LayoutError::IndentZero => format!(
+            "indent 0 cannot be written: a block mapping has to be indented below its key (give \
+             1 to {}, or no indent to follow the document; `seq_indent = 0` puts the `- ` items \
+             at the column of their key)",
+            yamlito::LayoutOptions::MAX_WIDTH
+        ),
+        yamlito::LayoutError::TooWide(x) => {
+            fmtpath::message(FMT, Piece::TooWide(x), fmtpath::Ctx::default())
+        }
+        _ => fmtpath::UNHANDLED.to_string(),
+    }
+}
+
+pub(super) fn edit_err(e: EditError, path: &Path) -> mlua::Error {
+    edit_err_with(e, path, Ctx::default())
+}
+
+pub(super) fn edit_err_with(e: EditError, path: &Path, extra: Ctx<'_>) -> mlua::Error {
+    let e = match e {
+        EditError::WrongKind(mut x) if x.path.len() <= path.0.len() => {
+            x.path = path.0[..x.path.len()].to_vec();
+            EditError::WrongKind(x)
+        }
+        other => other,
+    };
+    let cx = Ctx {
+        at: Some(&path.0),
+        ..extra
+    };
+    let msg = match &e {
+        EditError::WrongKind(x)
+            if x.found == itocore::NodeKind::Alias
+                && matches!(x.path.last(), Some(SegBuf::Key(k)) if k.as_key().as_str() == Some("<<"))
+                && path.0.len() > x.path.len() =>
+        {
+            let mut over = path.0.clone();
+            over.remove(x.path.len() - 1);
+            format!(
+                "{}; an edit does not go through a merge key: to override the merged value, set \
+                 it in the mapping itself (`{}`), or edit the node the alias's anchor marks",
+                fmtpath::message(FMT, Piece::WrongKind(x), cx),
+                set_call(&over, ", ...")
+            )
+        }
+        EditError::WrongKind(x) if x.found == itocore::NodeKind::Alias => format!(
+            "{}; an edit does not go through an alias (what `get` reads there is the anchored \
+             node): edit the node its anchor marks, or replace the alias itself with `{}`",
+            fmtpath::message(FMT, Piece::WrongKind(x), cx),
+            set_call(&x.path, "")
+        ),
+        EditError::ComplexKeyExists { path: at, key } => format!(
+            "key {} already exists at {}",
+            key_text(key),
+            fmtpath::render(at)
+        ),
+        EditError::Layout(l) => layout_message(l),
+        EditError::StaleTarget => fmtpath::at(
+            "the node is no longer part of the document (an earlier edit replaced it)",
+            &path.0,
+        ),
+        EditError::RemoveRoot => fmtpath::at(
+            "the root of a document cannot be removed; remove the document",
+            &path.0,
+        ),
+
+        EditError::Comment(c) if c.hint == Some(itocore::CommentHint::ValueOnNextLine) => {
+            format!(
+                "{}; or move the value to the next line first (`c:set_placement(path, \"next\")`), \
+                 which gives the entry a key comment",
+                fmtpath::message(FMT, Piece::Comment(c), cx)
+            )
+        }
+        e => fmtpath::render_error(FMT, e, cx),
+    };
+    rt(format!("yaml.edit: {msg}"))
+}
+
+pub(super) fn path_err(e: ast::PathError) -> mlua::Error {
+    rt(format!(
+        "yaml.edit: {}",
+        fmtpath::render_error(FMT, &e, Ctx::default())
+    ))
+}
+
+fn key_text(key: &yamlito::Value) -> String {
+    use yamlito::Value as Y;
+    let typed = match key {
+        Y::String(s) => KeyBuf::String(s.clone()),
+        Y::Integer(n) => KeyBuf::Integer(*n),
+        Y::Float(x) => KeyBuf::Float(*x),
+        Y::Bool(b) => KeyBuf::Bool(*b),
+        Y::Null => KeyBuf::Null,
+        other => return other.to_string(),
+    };
+    fmtpath::lua_key(&typed)
+}
+
+fn plain_err(e: impl std::fmt::Display) -> mlua::Error {
+    rt(format!("yaml.edit: {e}"))
+}
+
+#[derive(Default)]
+struct Extras {
+    holes: Vec<value::Hole>,
+    styles: Vec<(Vec<SegBuf>, crate::scripting::value::Style)>,
+}
+
+fn data_holes(lua: &Lua, v: &LuaValue, base: &[SegBuf]) -> mlua::Result<(yamlito::Value, Extras)> {
+    let built = value::to_yaml_holes_at(&codec::to_data_for(lua, v, "yaml")?, base).map_err(rt)?;
+    Ok((
+        built.value,
+        Extras {
+            holes: built.holes,
+            styles: built.styles,
+        },
+    ))
+}
+
+fn block_scalar_text(s: &str, folded: bool) -> Result<String, String> {
+    let name = if folded { "folded" } else { "literal" };
+    if let Some(c) = s.chars().find(|c| {
+        (*c < ' ' && *c != '\t' && *c != '\n')
+            || "\u{7f}\u{85}\u{2028}\u{2029}\u{feff}".contains(*c)
+    }) {
+        return Err(format!(
+            "the string has the character U+{:04X}, which a {name} block cannot hold (use double)",
+            c as u32
+        ));
+    }
+    let body = s.trim_end_matches('\n');
+    let trailing = s.len() - body.len();
+    if body.is_empty() {
+        return Err(format!(
+            "an empty or newline-only string cannot be a {name} block (use double)"
+        ));
+    }
+    if body.starts_with([' ', '\n']) {
+        return Err(format!(
+            "the string starts with a space or an empty line, which a {name} block cannot show (use double)"
+        ));
+    }
+    let chomp = match trailing {
+        0 => "-",
+        1 => "",
+        _ => "+",
+    };
+    let mut out = format!("{}{chomp}\n", if folded { ">" } else { "|" });
+    let normal = |l: &str| !l.is_empty() && !l.starts_with([' ', '\t']);
+    let lines: Vec<&str> = body.split('\n').collect();
+    for (i, l) in lines.iter().enumerate() {
+        if folded && i > 0 {
+            let prev = lines[i - 1];
+
+            if (normal(prev) && normal(l)) || (normal(prev) && l.is_empty()) {
+                out.push('\n');
             }
         }
+        if l.is_empty() {
+            out.push('\n');
+        } else {
+            out.push_str("  ");
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    for _ in 1..trailing {
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+pub(super) fn refusal(e: EditError) -> String {
+    match &e {
+        EditError::Unrepresentable(x) => x.reason.clone(),
+        EditError::InvalidInput(x) => x.reason.clone(),
+        e => fmtpath::render_error(FMT, e, Ctx::default()),
     }
 }
 
-/// Name a scalar's current style, so a script can ask before it
-/// converts (and can see the block styles the `make_*` methods decline
-/// to touch). `"none"` covers the receivers that reach a Scalar cursor
-/// without carrying a scalar token — an alias (`*anchor`), which has no
-/// style of its own to report.
-fn scalar_quote_style(node: &SyntaxNode) -> &'static str {
-    match Scalar::cast(node.clone()).and_then(|sc| sc.style()) {
-        Some(ScalarStyle::Plain) => "plain",
-        Some(ScalarStyle::SingleQuoted) => "single",
-        Some(ScalarStyle::DoubleQuoted) => "double",
-        Some(ScalarStyle::Literal) => "literal",
-        Some(ScalarStyle::Folded) => "folded",
-        None => "none",
+fn set_block_scalar(
+    tree: &mut SyntaxTree,
+    segs: &[Seg<'_>],
+    layout: &LayoutOptions,
+    folded: bool,
+) -> Result<(), String> {
+    let name = if folded { "folded" } else { "literal" };
+    let node = ast::get(tree, segs)
+        .map_err(|e| fmtpath::render_error(FMT, &e, Ctx::default()))?
+        .ok_or("nothing there")?;
+    let text = match yamlito::Value::from_node(&node) {
+        Ok(yamlito::Value::String(t)) => t,
+        _ => return Err(format!("only a string can be written {name}")),
+    };
+    let src = block_scalar_text(&text, folded)?;
+    edit::set(tree, segs, src.as_str(), layout).map_err(refusal)?;
+    let back = ast::get(tree, segs)
+        .ok()
+        .flatten()
+        .and_then(|n| yamlito::Value::from_node(&n).ok());
+    if back != Some(yamlito::Value::String(text)) {
+        return Err(format!(
+            "the string would not read back as {name} (use double)"
+        ));
     }
+    Ok(())
 }
 
-/// Restyle a scalar in place: decode it to its logical string, then
-/// re-encode in `style`. Going through the decoded value is what makes
-/// every pair of styles reachable — `'it''s'` becomes `"it's"` and back
-/// — instead of only the pairs whose raw text happens to transfer.
-///
-/// Returns `false` (leaving the node untouched) when the conversion
-/// isn't available:
-///
-/// - the node is not a scalar, or has no value token (implicit null);
-/// - it is a block scalar (`|`/`>`): its decoded value is multi-line
-///   text whose indentation is part of the layout, so rewriting it as a
-///   single quoted token would reflow the document rather than restyle a
-///   value;
-/// - its raw text doesn't decode (a malformed escape);
-/// - `style` cannot represent the value (`Plain` for anything but a
-///   plain-safe string, `Single` for control characters or edge
-///   whitespace).
-///
-/// Already being in the requested style is *not* a failure: the call is
-/// a no-op that reports `true`, since the scalar is in the style the
-/// caller asked for.
-fn scalar_try_restyle(tree: &TreeHandle, node: &SyntaxNode, style: QuoteStyle) -> bool {
-    let Some(scalar) = Scalar::cast(node.clone()) else {
-        return false;
-    };
-    let Some(tok) = scalar.value_token() else {
-        return false;
-    };
-    if matches!(
-        tok.kind(),
-        SyntaxKind::LITERAL_SCALAR | SyntaxKind::FOLDED_SCALAR
+pub(super) fn apply_styles(
+    tree: &mut SyntaxTree,
+    layout: &LayoutOptions,
+    base: &[SegBuf],
+    styles: &[(Vec<SegBuf>, crate::scripting::value::Style)],
+) -> Result<(), String> {
+    use crate::scripting::value::Style;
+    for (rel, style) in styles {
+        let mut at = base.to_vec();
+        at.extend(rel.iter().cloned());
+        let segs = yamlito::path::segs(&at);
+        let r = match style {
+            Style::Plain => edit::set_scalar_style(tree, &segs, ScalarStyle::Plain),
+            Style::Single => edit::set_scalar_style(tree, &segs, ScalarStyle::SingleQuoted),
+            Style::Double => edit::set_scalar_style(tree, &segs, ScalarStyle::DoubleQuoted),
+            Style::Literal | Style::Folded => {
+                if let Err(m) = set_block_scalar(tree, &segs, layout, *style == Style::Folded) {
+                    return Err(format!(
+                        "{} cannot be written {} ({m})",
+                        fmtpath::render(&at),
+                        style.name()
+                    ));
+                }
+                continue;
+            }
+            Style::Block => edit::set_collection_style(tree, &segs, CollectionStyle::Block, layout),
+            Style::Flow => edit::set_collection_style(tree, &segs, CollectionStyle::Flow, layout),
+        };
+        if let Err(e) = r {
+            let e = refusal(e);
+            return Err(format!(
+                "{} cannot be written {} ({e})",
+                fmtpath::render(&at),
+                style.name()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn fill_holes(
+    c: &mut Core,
+    before: SyntaxTree,
+    base: &[SegBuf],
+    extras: &Extras,
+    place: &Path,
+) -> mlua::Result<()> {
+    for h in &extras.holes {
+        let mut at = base.to_vec();
+        at.extend(h.path.iter().cloned());
+        let segs = yamlito::path::segs(&at);
+        if let Err(e) = edit::set(&mut c.tree, &segs, h.spelling.as_str(), &c.layout) {
+            c.tree = before;
+            return Err(c.edit_fail(e, place));
+        }
+    }
+    if let Err(m) = apply_styles(&mut c.tree, &c.layout, base, &extras.styles) {
+        c.tree = before;
+        return Err(rt(format!("yaml.edit: {m}")));
+    }
+    Ok(())
+}
+
+fn document_data(lua: &Lua, v: &LuaValue) -> mlua::Result<(yamlito::Value, Extras)> {
+    let (y, extras) = data_holes(lua, v, &[])?;
+    if let Some(h) = extras.holes.first() {
+        return Err(rt(format!(
+            "yaml serialize error: the number {} cannot be written as a document (set it \
+             with c:set inside a document)",
+            h.spelling
+        )));
+    }
+    Ok((y, extras))
+}
+
+fn document_styles(
+    c: &mut Core,
+    before: SyntaxTree,
+    index: usize,
+    extras: &Extras,
+) -> mlua::Result<()> {
+    if let Err(m) = apply_styles(
+        &mut c.tree,
+        &c.layout,
+        &[SegBuf::Document(index)],
+        &extras.styles,
     ) {
-        return false;
+        c.tree = before;
+        return Err(rt(format!("yaml.edit: {m}")));
     }
-    let Ok(decoded) = scalar.decoded() else {
-        return false;
-    };
-    let Some((token_kind, token_text)) = style.encode(&decoded) else {
-        return false;
-    };
-
-    if tok.kind() == token_kind && tok.text() == token_text {
-        return true;
-    }
-
-    scalar_splice(tree, node, tok, token_kind, &token_text);
-    true
+    Ok(())
 }
 
-/// Cursors for each document root in the stream, addressed by document
-/// position. A document with no root node is skipped, so the cursor
-/// carries the document's own index rather than its position in the
-/// result.
-fn stream_docs(cursor: &YamlCursor, node: &SyntaxNode) -> Vec<YamlCursor> {
-    (0..rooted_docs(node).len())
-        .map(|i| cursor.child(Segment::Index(i)))
-        .collect()
+fn position(who: &str, what: &str, n: i64) -> mlua::Result<usize> {
+    cursor::position(Core::WHO, who, what, n)
 }
 
-/// Root nodes of the stream's documents that have one. A document without a
-/// root (comments only) does not count: `len`, `docs`, `doc` and `stream[i]`
-/// all number the documents through this list, so they agree.
-fn rooted_docs(node: &SyntaxNode) -> Vec<SyntaxNode> {
-    match yamlito::ast::Stream::cast(node.clone()) {
-        Some(st) => st
-            .documents()
-            .filter_map(|d| d.root_node())
-            .map(|n| node_syntax(&n))
-            .collect(),
-        None => Vec::new(),
-    }
+pub(super) fn with<R>(
+    ud: &AnyUserData,
+    f: impl FnOnce(&mut Core) -> mlua::Result<R>,
+) -> mlua::Result<R> {
+    views::write::<Core, _>(ud, f)
 }
 
-// ---------------------------------------------------------------------------
-// UserData: the unified cursor
-// ---------------------------------------------------------------------------
-
-impl UserData for YamlCursor {
-    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        // --- kind: the resolved node's kind as a string, and one is_*()
-        //     predicate per kind -- both read the same `kind_of` helper, so
-        //     `c:kind() == "mapping"` and `c:is_mapping()` cannot disagree.
-        //     Both resolve, so both raise on a path that isn't there;
-        //     `:exists()` / `:try_kind()` are the non-raising forms. ---
-        methods.add_method("kind", |_, this, ()| Ok(kind_of(&this.resolve()?)));
-        methods.add_method("try_kind", |_, this, ()| {
-            Ok(this.resolve().ok().map(|n| kind_of(&n)))
-        });
-        methods.add_method("exists", |_, this, ()| Ok(this.resolve().is_ok()));
-        for (name, want) in [
-            ("is_mapping", "mapping"),
-            ("is_sequence", "sequence"),
-            ("is_scalar", "scalar"),
-            ("is_stream", "stream"),
-            ("is_alias", "alias"),
-        ] {
-            methods.add_method(name, move |_, this, ()| {
-                Ok(kind_of(&this.resolve()?) == want)
-            });
-        }
-
-        // --- len: mapping (entry count), sequence (item count), stream
-        //     (document count). ---
-        methods.add_method("len", |_, this, ()| this.len());
-        methods.add_method("try_len", |_, this, ()| Ok(this.len().ok()));
-
-        // --- to_string: raw source text of the node. The stream cursor
-        //     renders the whole (possibly mutated) tree; a sub-cursor
-        //     renders its own node, resolved fresh. ---
-        methods.add_method("to_string", |_, this, ()| this.render());
-        methods.add_method("try_to_string", |_, this, ()| Ok(this.render().ok()));
-
-        // --- keys: mapping only. ---
-        methods.add_method("keys", |_, this, ()| {
-            Ok(mapping_keys(&this.resolve_kind("keys", "mapping")?))
-        });
-
-        // --- values: mapping value cursors in source order. ---
-        methods.add_method("values", |_, this, ()| {
-            let (node, kind) = this.resolve_collection("values")?;
-            Ok(if kind == "mapping" {
-                mapping_values(this, &node)
-            } else {
-                seq_elements_of_kind(this, &node, |_| true)
-            })
-        });
-
-        // --- entries: mapping iteration helper -> array of YamlEntry. ---
-        methods.add_method("entries", |_, this, ()| {
-            let node = this.resolve_kind("entries", "mapping")?;
-            Ok(mapping_entries(this, &node))
-        });
-
-        // --- contains: mapping only. ---
-        methods.add_method("contains", |_, this, key: String| {
-            Ok(mapping_contains(
-                &this.resolve_kind("contains", "mapping")?,
-                &key,
-            ))
-        });
-
-        // --- get: explicit alternative to bracket indexing.
-        //     mapping[key] / sequence[i] / stream[i]. Like indexing, it
-        //     only extends the path -- it does not resolve. ---
-        methods.add_method("get", |_, this, key: Value| index_step(this, key));
-
-        // --- mappings / sequences / scalars: sequence element selectors. ---
-        for (name, pred) in [("mappings", 0u8), ("sequences", 1u8), ("scalars", 2u8)] {
-            methods.add_method(name, move |_, this, ()| {
-                let node = this.resolve_kind(name, "sequence")?;
-                Ok(seq_elements_of_kind(this, &node, |k| match pred {
-                    0 => matches!(k, SyntaxKind::BLOCK_MAPPING | SyntaxKind::FLOW_MAPPING),
-                    1 => matches!(k, SyntaxKind::BLOCK_SEQUENCE | SyntaxKind::FLOW_SEQUENCE),
-                    _ => matches!(
-                        k,
-                        SyntaxKind::SCALAR | SyntaxKind::NULL_SCALAR | SyntaxKind::ALIAS_NODE
-                    ),
-                }))
-            });
-        }
-
-        // --- doc / docs: stream navigation. `:doc()` is the first
-        //     document, i.e. `stream[1]`. ---
-        methods.add_method("doc", |_, this, ()| {
-            let node = this.resolve_kind("doc", "stream")?;
-            // Resolve eagerly here, unlike bracket indexing: `:doc()`
-            // names no index of its own, so "the stream has no document"
-            // is a better error than a later `index out of range: 1`.
-            if stream_docs(this, &node).is_empty() {
-                return Err(err("stream has no document"));
-            }
-            Ok(this.child(Segment::Index(0)))
-        });
-        methods.add_method("docs", |_, this, ()| {
-            let node = this.resolve_kind("docs", "stream")?;
-            Ok(stream_docs(this, &node))
-        });
-
-        // --- read / write: scalar only. ---
-        methods.add_method("read", |lua, this, ()| {
-            scalar_read(lua, &this.resolve_kind("read", "scalar")?)
-        });
-        methods.add_method("try_read", |lua, this, ()| {
-            match this.resolve_kind("try_read", "scalar") {
-                Ok(node) => Ok(scalar_read(lua, &node).ok()),
-                Err(_) => Ok(None),
-            }
-        });
-        methods.add_method("write", |lua, this, value: Value| this.write(lua, &value));
-        methods.add_method("try_write", |lua, this, value: Value| {
-            Ok(this.write(lua, &value).is_ok())
-        });
-
-        // --- scalar style: one method per style, plus the auto choice
-        //     between them. Each returns a bool (whether the conversion
-        //     happened) rather than raising on an unrepresentable value --
-        //     there is no other natural return value for a restyle, and a
-        //     `double`/`auto` call always succeeds for a representable
-        //     scalar anyway. Still raises on a non-scalar receiver, since
-        //     that is a usage error rather than a "can't represent". ---
-        methods.add_method("quote_style", |_, this, ()| {
-            Ok(scalar_quote_style(
-                &this.resolve_kind("quote_style", "scalar")?,
-            ))
-        });
-        for (name, style) in [
-            ("unquote", QuoteStyle::Plain),
-            ("single_quote", QuoteStyle::Single),
-            ("double_quote", QuoteStyle::Double),
-            ("auto_quote", QuoteStyle::Auto),
-        ] {
-            methods.add_method(name, move |_, this, ()| {
-                let node = this.resolve_kind(name, "scalar")?;
-                Ok(scalar_try_restyle(&this.tree, &node, style))
-            });
-        }
-
-        // --- comment accessors: leading comment. Every kind answers;
-        //     the stream reads its own, the rest walk up to the nearest
-        //     comment-bearing entry. ---
-        methods.add_method("comment", |_, this, ()| {
-            let node = this.resolve()?;
-            Ok(if node.kind() == SyntaxKind::STREAM {
-                yamlito::ast::Stream::cast(node)
-                    .map(|st| st.leading_comment())
-                    .unwrap_or_default()
-            } else {
-                comment::read_leading(&node)
-            })
-        });
-        methods.add_method("set_comment", |_, this, text: String| {
-            let node = this.resolve()?;
-            if node.kind() == SyntaxKind::STREAM {
-                let stream = yamlito::ast::Stream::cast(node).ok_or_else(|| err("not a stream"))?;
-                let mut tree = this.tree.borrow_mut();
-                stream
-                    .set_leading_comment(&mut tree, Some(&text))
-                    .map_err(err)
-            } else {
-                let mut tree = this.tree.borrow_mut();
-                comment::write_leading(&mut tree, &node, &text).map_err(err)
-            }
-        });
-        methods.add_method("clear_comment", |_, this, ()| {
-            let node = this.resolve()?;
-            if node.kind() == SyntaxKind::STREAM {
-                let stream = yamlito::ast::Stream::cast(node).ok_or_else(|| err("not a stream"))?;
-                let mut tree = this.tree.borrow_mut();
-                stream.set_leading_comment(&mut tree, None).map_err(err)
-            } else {
-                let mut tree = this.tree.borrow_mut();
-                comment::clear_leading(&mut tree, &node);
-                Ok(())
-            }
-        });
-
-        // --- trailing comment accessors: everything but the stream,
-        //     which has no same-line trailing-comment concept. ---
-        methods.add_method("trailing_comment", |_, this, ()| {
-            let node = this.resolve()?;
-            if node.kind() == SyntaxKind::STREAM {
-                return Err(wrong_kind(
-                    "trailing_comment",
-                    "entry-bearing node",
-                    "stream",
-                ));
-            }
-            Ok(comment::read_trailing(&node))
-        });
-        methods.add_method("set_trailing_comment", |_, this, text: String| {
-            let node = this.resolve()?;
-            if node.kind() == SyntaxKind::STREAM {
-                return Err(wrong_kind(
-                    "set_trailing_comment",
-                    "entry-bearing node",
-                    "stream",
-                ));
-            }
-            let mut tree = this.tree.borrow_mut();
-            comment::write_trailing(&mut tree, &node, &text).map_err(err)
-        });
-        methods.add_method("clear_trailing_comment", |_, this, ()| {
-            let node = this.resolve()?;
-            if node.kind() == SyntaxKind::STREAM {
-                return Err(wrong_kind(
-                    "clear_trailing_comment",
-                    "entry-bearing node",
-                    "stream",
-                ));
-            }
-            let mut tree = this.tree.borrow_mut();
-            comment::clear_trailing(&mut tree, &node);
-            Ok(())
-        });
-
-        // --- rename_key: mapping only. ---
-        methods.add_method(
-            "rename_key",
-            |_, this, (old_key, new_key): (String, String)| {
-                let node = this.resolve_kind("rename_key", "mapping")?;
-                mapping_rename_key(&this.tree, &node, &old_key, &new_key)
-            },
-        );
-
-        // --- raw: the node's own source text, as an opaque handle. Same
-        //     concept as HCL's `raw()` -- reserves the name for a future
-        //     `set_raw`/verbatim-write escape hatch, unlike `to_string()`
-        //     which stays a plain display string. ---
-        methods.add_method("raw", |_, this, ()| Ok(RawNode(this.render()?)));
-        methods.add_method("try_raw", |_, this, ()| Ok(this.render().ok().map(RawNode)));
-
-        // --- add: mapping (key, value) / sequence (value). Errors on a
-        //     duplicate key. The path is unchanged: it still names this
-        //     collection, which the next resolve finds in its rebuilt
-        //     form. ---
-        methods.add_method("add", |lua, this, mut args: MultiValue| {
-            if this.resolve()?.kind() == SyntaxKind::STREAM {
-                return this.add_document(lua, args);
-            }
-            let (node, kind) = this.resolve_collection("add")?;
-            if kind == "mapping" {
-                let key: String = pop_arg(lua, &mut args, "add: key")?;
-                let value = pop_value(&mut args, "add", "(key, value) for a mapping")?;
-                map_add(lua, &this.tree, &node, usize::MAX, &key, &value)?;
-            } else {
-                let value = pop_value(&mut args, "add", "(value) for a sequence")?;
-                let item = lua_to_yaml(lua, &value)?;
-                let mut tree = this.tree.borrow_mut();
-                push_seq_item(&mut tree, &node, item);
-            }
-            Ok(())
-        });
-
-        // --- add_at: mapping (index, key, value) / sequence (index,
-        //     value). `index` is 1-based, matching Lua's own indexing
-        //     convention; out-of-range (past the end) clamps to append.
-        //     Errors on a duplicate key. ---
-        methods.add_method("add_at", |lua, this, mut args: MultiValue| {
-            let (node, kind) = this.resolve_collection("add_at")?;
-            let index: i64 = pop_arg(lua, &mut args, "add_at: index")?;
-            let pos = zero_based(index)?;
-            if kind == "mapping" {
-                let key: String = pop_arg(lua, &mut args, "add_at: key")?;
-                let value = pop_value(&mut args, "add_at", "(index, key, value) for a mapping")?;
-                map_add(lua, &this.tree, &node, pos, &key, &value)?;
-            } else {
-                let value = pop_value(&mut args, "add_at", "(index, value) for a sequence")?;
-                let item = lua_to_yaml(lua, &value)?;
-                let mut tree = this.tree.borrow_mut();
-                insert_seq_item(&mut tree, &node, pos, item);
-            }
-            Ok(())
-        });
-
-        // --- update: self (update_fn), mapping (key, update_fn), sequence/
-        //     mapping-by-position (index, update_fn) -- both `index` forms
-        //     accepted, matching `remove`'s `remove(index)`/`remove_at`
-        //     duplication, since the index *is* the identifier for a
-        //     sequence element. Scalar targets only; a table/collection
-        //     target raises. `nil` returned by `update_fn` removes the
-        //     entry/element instead of writing it. ---
-        methods.add_method("update", |lua, this, mut args: MultiValue| {
-            let first = args
-                .pop_front()
-                .ok_or_else(|| err("update: expected 1 or 2 arguments, got 0"))?;
-            match args.pop_front() {
-                None => {
-                    let update_fn: mlua::Function = mlua::FromLua::from_lua(first, lua)?;
-                    this.update_self(lua, update_fn)
-                }
-                Some(second) => {
-                    let update_fn: mlua::Function = mlua::FromLua::from_lua(second, lua)?;
-                    match first {
-                        Value::Integer(i) => this.update_at(lua, i, update_fn),
-                        Value::String(s) => this.update_key(lua, &s.to_string_lossy(), update_fn),
-                        other => Err(err(format!(
-                            "update: first argument must be an index or key, got {}",
-                            other.type_name()
-                        ))),
-                    }
-                }
-            }
-        });
-
-        // --- update_at: sequence or mapping element by 1-based position. ---
-        methods.add_method(
-            "update_at",
-            |lua, this, (index, update_fn): (i64, mlua::Function)| {
-                this.update_at(lua, index, update_fn)
-            },
-        );
-
-        // --- update_all: mapping (every value) / sequence (every
-        //     element), in place. Scalar entries only -- a non-scalar
-        //     entry raises, same as `update`. ---
-        methods.add_method("update_all", |lua, this, update_fn: mlua::Function| {
-            this.update_all(lua, update_fn)
-        });
-
-        // --- upsert: like `update(key, fn)`, but a missing key calls
-        //     `upsert_fn(nil)` and adds the result instead of raising. ---
-        methods.add_method(
-            "upsert",
-            |lua, this, (key, upsert_fn): (String, mlua::Function)| {
-                this.upsert(lua, &key, usize::MAX, upsert_fn)
-            },
-        );
-
-        // --- upsert_at: as `upsert`, but a newly-added entry lands at the
-        //     given position rather than the end. ---
-        methods.add_method(
-            "upsert_at",
-            |lua, this, (index, key, upsert_fn): (i64, String, mlua::Function)| {
-                let pos = zero_based(index)?;
-                this.upsert(lua, &key, pos, upsert_fn)
-            },
-        );
-
-        // --- remove: self (), mapping (by key) -> bool. ---
-        methods.add_method("remove", |_, this, key: Option<String>| this.remove(key));
-        methods.add_method("try_remove", |_, this, key: Option<String>| {
-            Ok(this.remove(key).unwrap_or(false))
-        });
-
-        // --- remove_at: mapping / sequence (by 1-based index, matching
-        //     Lua's own indexing convention; out-of-range is a no-op). ---
-        methods.add_method("remove_at", |_, this, index: i64| {
-            let pos = zero_based(index)?;
-            let (node, kind) = this.resolve_collection("remove_at")?;
-            let len = if kind == "mapping" { mapping_len(&node) } else { seq_len(&node) };
-            if pos as i64 >= len {
-                return Err(err(format!("index out of range: {index}")));
-            }
-            let mut tree = this.tree.borrow_mut();
-            if kind == "mapping" {
-                remove_map_entry(&mut tree, &node, pos);
-            } else {
-                remove_seq_item(&mut tree, &node, pos);
-            }
-            Ok(())
-        });
-
-        // --- __index metamethod: bracket indexing `m[key]`, `s[i]`,
-        //     `stream[i]`. Registered methods take precedence (mlua uses
-        //     this meta-method only as a fall-back), so `m["append"]`
-        //     still resolves the method. Only bracket access with a key
-        //     that is not a method name lands here. ---
-        methods.add_meta_method(MetaMethod::Index, |_, this, key: Value| {
-            index_step(this, key)
-        });
-    }
+pub(super) fn peek<R>(
+    ud: &AnyUserData,
+    f: impl FnOnce(&Core) -> mlua::Result<R>,
+) -> mlua::Result<R> {
+    views::read::<Core, _>(ud, f)
 }
 
-impl YamlCursor {
-    /// `write(value)`: any value over any node but the stream. A key node
-    /// takes a string and renames the key.
-    fn write(&self, lua: &Lua, value: &Value) -> Result<()> {
-        if let Some(Segment::KeyNode(old)) = self.path.last() {
-            let Value::String(new) = value else {
-                return Err(err("write: a key must be a string"));
-            };
-            let (parent, _) = self.parent_and_last("write")?;
-            let node = parent.resolve_kind("write", "mapping")?;
-            return mapping_rename_key(&self.tree, &node, old, &new.to_str()?).map(|_| ());
-        }
-        let node = self.resolve()?;
-        if node.kind() == SyntaxKind::STREAM {
-            return Err(wrong_kind("write", "node below a document", "stream"));
-        }
-        write_data(self, &node, lua_to_yaml(lua, value)?)
-    }
+fn is_mapping(node: &Node) -> bool {
+    matches!(node, Node::BlockMapping(_) | Node::FlowMapping(_))
+}
 
-    /// `stream:add(value)`: append `value` as a new document (the first one
-    /// in an empty stream). Re-parses, so comments survive but the tree is
-    /// rebuilt; existing cursors stay valid (they are paths).
-    fn add_document(&self, lua: &Lua, mut args: MultiValue) -> Result<()> {
-        let value = pop_value(&mut args, "add", "(value) for a stream")?;
-        let doc = lua_to_yaml(lua, &value)?.to_yaml_string();
-        let mut text = self.tree.borrow().emit();
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        if !rooted_docs(&self.resolve()?).is_empty() {
-            text.push_str("---\n");
-        }
-        text.push_str(&doc);
-        let tree = yamlito::parse(&text).map_err(|e| err(format!("yaml parse error: {e}")))?;
-        *self.tree.borrow_mut() = tree;
-        Ok(())
-    }
+fn node_at(tree: &SyntaxTree, path: &Path) -> mlua::Result<Option<Node>> {
+    ast::get(tree, &path.segs()).map_err(path_err)
+}
 
-    /// Entry/item/document count of the resolved collection.
-    fn len(&self) -> Result<i64> {
-        let node = self.resolve()?;
-        Ok(match kind_of(&node) {
-            "mapping" => mapping_len(&node),
-            "sequence" => seq_len(&node),
-            "stream" => rooted_docs(&node).len() as i64,
-            other => return Err(wrong_kind("len", "collection", other)),
-        })
-    }
+fn read_at(tree: &SyntaxTree, path: &Path, dups: PlainDups) -> mlua::Result<Option<Node>> {
+    let mut segs = path.segs();
 
-    /// Source text: the whole tree for the stream cursor, this node's own
-    /// text otherwise. Both read the tree as it is *now*.
-    fn render(&self) -> Result<String> {
-        let node = self.resolve()?;
-        Ok(if node.kind() == SyntaxKind::STREAM {
-            self.tree.borrow().emit()
-        } else {
-            node.text().to_string()
-        })
-    }
-
-    /// Read-modify-write this scalar cursor via `update_fn`: decode,
-    /// call, write back the result (or remove the entry if `update_fn`
-    /// returns `nil`). Requires the cursor to resolve to a scalar; a
-    /// mapping/sequence/stream target raises.
-    /// Returns whether the entry was removed.
-    fn update_scalar(&self, lua: &Lua, update_fn: mlua::Function) -> Result<bool> {
-        let node = self.resolve_kind("update", "scalar")?;
-        let current = scalar_read(lua, &node)?;
-        let next = update_fn.call::<Value>(current)?;
-        if matches!(next, Value::Nil) {
-            self.remove(None)
-        } else {
-            self.write(lua, &next).map(|_| false)
-        }
-    }
-
-    /// `update(update_fn)`: self-update, addressed by this cursor's own
-    /// path segment within its parent.
-    fn update_self(&self, lua: &Lua, update_fn: mlua::Function) -> Result<()> {
-        self.update_scalar(lua, update_fn).map(|_| ())
-    }
-
-    /// `update(key, update_fn)` (mapping).
-    fn update_key(&self, lua: &Lua, key: &str, update_fn: mlua::Function) -> Result<()> {
-        self.resolve_kind("update", "mapping")?;
-        self.child(Segment::Key(key.to_string()))
-            .update_scalar(lua, update_fn)
-            .map(|_| ())
-    }
-
-    /// `update_at(index, update_fn)`: sequence element, or mapping entry,
-    /// by 1-based position.
-    fn update_at(&self, lua: &Lua, index: i64, update_fn: mlua::Function) -> Result<()> {
-        let (node, kind) = self.resolve_collection("update_at")?;
-        if kind == "sequence" {
-            let pos = zero_based(index)?;
-            self.child(Segment::Index(pos))
-                .update_scalar(lua, update_fn)
-                .map(|_| ())
-        } else {
-            let pos = zero_based(index)?;
-            let key = mapping_keys(&node)
-                .into_iter()
-                .nth(pos)
-                .ok_or_else(|| err(format!("index out of range: {index}")))?;
-            self.child(Segment::Key(key))
-                .update_scalar(lua, update_fn)
-                .map(|_| ())
-        }
-    }
-
-    /// `update_all(update_fn)`: applies `update_fn` to every mapping value
-    /// or sequence element, in place. Scalar entries only, like `update`.
-    fn update_all(&self, lua: &Lua, update_fn: mlua::Function) -> Result<()> {
-        let (node, kind) = self.resolve_collection("update_all")?;
-        if kind == "mapping" {
-            for key in mapping_keys(&node) {
-                self.child(Segment::Key(key))
-                    .update_scalar(lua, update_fn.clone())?;
-            }
-        } else {
-            // Front-to-back (callbacks see document order); a removed element
-            // shifts its successors down, so the position only advances when
-            // the element stayed.
-            let (mut pos, mut len) = (0usize, seq_len(&node) as usize);
-            while pos < len {
-                if !self
-                    .child(Segment::Index(pos))
-                    .update_scalar(lua, update_fn.clone())?
-                {
-                    pos += 1;
-                } else {
-                    len -= 1;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// `upsert(key, upsert_fn)` / `upsert_at(index, key, upsert_fn)`:
-    /// like `update`, but a missing key calls `upsert_fn(nil)` and adds
-    /// the result (at `at`, or appended if `at == usize::MAX`) instead of
-    /// raising.
-    fn upsert(&self, lua: &Lua, key: &str, at: usize, upsert_fn: mlua::Function) -> Result<()> {
-        let node = self.resolve_kind("upsert", "mapping")?;
-        if mapping_key_index(&node, key).is_some() {
-            self.child(Segment::Key(key.to_string()))
-                .update_scalar(lua, upsert_fn)
-                .map(|_| ())
-        } else {
-            let next = upsert_fn.call::<Value>(Value::Nil)?;
-            if matches!(next, Value::Nil) {
-                return Ok(());
-            }
-            map_add(lua, &self.tree, &node, at, key, &next)?;
-            Ok(())
-        }
-    }
-
-    /// `remove()` (self, addressed by this cursor's own path within its
-    /// parent) / `remove(key)` (mapping, by key) -> whether it was found.
-    fn remove(&self, key: Option<String>) -> Result<bool> {
-        match key {
-            Some(key) => {
-                let node = self.resolve_kind("remove", "mapping")?;
-                let Some(i) = mapping_key_index(&node, &key) else {
-                    return Ok(false);
+    for _ in 0..=segs.len() {
+        match ast::get(tree, &segs) {
+            Err(ast::PathError::AmbiguousKey(x))
+                if dups != PlainDups::Error && x.path.len() < segs.len() =>
+            {
+                let Some(i) = pick_duplicate(tree, &x, dups) else {
+                    return Err(path_err(ast::PathError::AmbiguousKey(x)));
                 };
-                let mut tree = self.tree.borrow_mut();
-                remove_map_entry(&mut tree, &node, i);
-                Ok(true)
+                let at = x.path.len();
+                segs[at] = Seg::Index(i);
             }
-            None => {
-                let (parent, seg) = self.parent_and_last("remove")?;
-                match seg {
-                    Segment::Key(k) | Segment::KeyNode(k) => parent.remove(Some(k)),
-                    Segment::Index(i) => {
-                        let (node, kind) = parent.resolve_collection("remove")?;
-                        let len = if kind == "mapping" { mapping_len(&node) } else { seq_len(&node) };
-                        if i as i64 >= len {
-                            return Ok(false);
-                        }
-                        let mut tree = self.tree.borrow_mut();
-                        if kind == "mapping" {
-                            remove_map_entry(&mut tree, &node, i);
-                        } else {
-                            remove_seq_item(&mut tree, &node, i);
-                        }
-                        Ok(true)
-                    }
-                }
-            }
+            other => return other.map_err(path_err),
         }
     }
+    node_at(tree, path)
 }
 
-/// An opaque handle over a node's exact source text, as returned by
-/// `:raw()`. Distinct from a plain Lua string returned by `:to_string()`
-/// so a future `:write(raw)`/`:set_raw(raw)` escape hatch can recognise
-/// "write this back verbatim" without ambiguity against an ordinary
-/// string value.
-#[derive(Clone)]
-pub struct RawNode(String);
-
-impl std::fmt::Display for RawNode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+fn pick_duplicate(tree: &SyntaxTree, x: &itocore::AmbiguousKey, dups: PlainDups) -> Option<usize> {
+    let first = x.first.index?;
+    let map = ast::get(tree, &yamlito::path::segs(&x.path)).ok()??;
+    let keys: Vec<Option<yamlito::Value>> = match &map {
+        Node::BlockMapping(m) => m.entries().map(|e| e.key()).map(node_key_value).collect(),
+        Node::FlowMapping(m) => m.entries().map(|e| e.key()).map(node_key_value).collect(),
+        _ => return None,
+    };
+    let want = keys.get(first)?.as_ref()?;
+    let mut hits = keys
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| k.as_ref().is_some_and(|k| k.key_eq(want)))
+        .map(|(i, _)| i);
+    match dups {
+        PlainDups::FirstWins => hits.next(),
+        _ => hits.next_back(),
     }
 }
 
-impl UserData for RawNode {
-    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method("to_string", |_, this, ()| Ok(this.0.clone()));
-        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| Ok(this.0.clone()));
+fn node_key_value(k: Option<Node>) -> Option<yamlito::Value> {
+    yamlito::Value::from_node(&k?).ok()
+}
+
+fn empty_document_root(tree: &SyntaxTree, doc: usize) -> mlua::Result<bool> {
+    let path = [SegBuf::Document(doc)];
+    let segs = yamlito::path::segs(&path);
+    Ok(match ast::get(tree, &segs).map_err(path_err)? {
+        Some(Node::BlockMapping(m)) => m.entries().next().is_none(),
+        Some(Node::FlowMapping(m)) => m.entries().next().is_none(),
+        Some(Node::BlockSequence(s)) => s.entries().next().is_none(),
+        Some(Node::FlowSequence(s)) => s.entries().next().is_none(),
+        _ => false,
+    })
+}
+
+fn entry_count(node: &Node) -> usize {
+    match node {
+        Node::BlockMapping(m) => m.entries().count(),
+        Node::FlowMapping(m) => m.entries().count(),
+        Node::BlockSequence(s) => s.entries().count(),
+        Node::FlowSequence(s) => s.entries().count(),
+        _ => 0,
     }
 }
 
-/// Pull the next positional argument from a `MultiValue`, converting it
-/// to `T` with a contextual error message.
-fn pop_arg<T: mlua::FromLua>(lua: &Lua, args: &mut MultiValue, ctx: &str) -> Result<T> {
-    let v = args
-        .pop_front()
-        .ok_or_else(|| err(format!("{ctx}: missing argument")))?;
-    T::from_lua(v, lua)
-}
-
-/// The last positional argument: required, and nothing may follow it.
-fn pop_value(args: &mut MultiValue, method: &str, expected: &str) -> Result<Value> {
-    let v = args
-        .pop_front()
-        .ok_or_else(|| err(format!("{method}: expected {expected}")))?;
-    if !args.is_empty() {
-        return Err(err(format!("{method}: too many arguments, expected {expected}")));
+fn scalar_style_name(s: ScalarStyle) -> &'static str {
+    match s {
+        ScalarStyle::Plain => "plain",
+        ScalarStyle::SingleQuoted => "single",
+        ScalarStyle::DoubleQuoted => "double",
+        ScalarStyle::Literal => "literal",
+        ScalarStyle::Folded => "folded",
     }
-    Ok(v)
 }
 
-/// Bracket-index / `:get()` step: `mapping[string]`, `sequence[int]`,
-/// `stream[int]`.
-///
-/// This only extends the path -- it never touches the tree, so a missing
-/// key or an out-of-range index is not an error *here*; it surfaces at
-/// the next read or write, naming the path it got through. That is what
-/// lets a cursor outlive edits made through its siblings.
-///
-/// A string names a mapping key and an integer names a position; which
-/// container the position indexes (a sequence's elements or a stream's
-/// documents) is settled when the path resolves, against the parent's
-/// own kind.
-fn index_step(this: &YamlCursor, key: Value) -> Result<YamlCursor> {
-    match key {
-        Value::String(s) => Ok(this.child(Segment::Key(s.to_string_lossy()))),
-        Value::Integer(i) => Ok(this.child(Segment::Index(zero_based(i)?))),
-        Value::Number(f) if f.fract() == 0.0 => {
-            Ok(this.child(Segment::Index(zero_based(f as i64)?)))
-        }
-        other => Err(err(format!(
-            "index must be a string key or an integer, got {}",
+fn less(
+    lua: &Lua,
+    f: &mlua::Function,
+    a: &edit::SortItem,
+    b: &edit::SortItem,
+) -> mlua::Result<bool> {
+    match f.call::<LuaValue>((sort_arg(lua, a)?, sort_arg(lua, b)?))? {
+        LuaValue::Boolean(b) => Ok(b),
+        LuaValue::Nil => Ok(false),
+        other => Err(rt(format!(
+            "yaml.edit: sort: the comparator must return a boolean, got {}",
             other.type_name()
         ))),
     }
 }
 
-/// Parse `text` into a shared mutable tree and return a cursor on its
-/// root (the stream), with an empty path. Parse failures surface as Lua
-/// runtime errors.
-pub fn edit(text: &str, name: Option<&str>) -> Result<YamlCursor> {
-    let tree = yamlito::parse(text).map_err(|e| match name {
-        Some(n) => err(format!("yaml parse error in {n}: {e}")),
-        None => err(format!("yaml parse error: {e}")),
-    })?;
-    Ok(YamlCursor::root(Rc::new(RefCell::new(tree))))
+fn sort_arg(lua: &Lua, item: &edit::SortItem) -> mlua::Result<LuaValue> {
+    let v = item.key.as_ref().unwrap_or(&item.value);
+    let plain = v
+        .to_plain(&yamlito::PlainOptions::lenient())
+        .ok()
+        .and_then(|(p, _)| value::from_yaml(&p, &ParseOpts::default()).ok());
+    match plain {
+        Some(p) => codec::to_lua(lua, &p),
+        None => Ok(LuaValue::String(lua.create_string(v.to_string())?)),
+    }
 }
 
-/// Register the `yaml.edit` entry point on the `yaml` module table.
-/// The unified [`YamlCursor`] / [`MapEntry`] userdata carry their own
-/// metatables, so no separate type registration is needed.
-pub fn register(lua: &Lua, module: &mlua::Table) -> Result<()> {
-    module.set(
-        "edit",
-        lua.create_function(|_, (text, name): (String, Option<String>)| edit(&text, name.as_deref()))?,
-    )?;
-    Ok(())
+fn read_datum(lua: &Lua, ud: &AnyUserData, path: &LuaValue) -> mlua::Result<Option<AnyUserData>> {
+    let Some(path) = read_arg(lua, ud, "get", path)? else {
+        return Ok(None);
+    };
+    peek(ud, |this| {
+        let Some(node) = read_at(&this.tree, &path, this.conv.duplicate_keys)? else {
+            if let Some(hint) = this.mistake(&path.0) {
+                return Err(rt(format!("yaml.edit: nothing at {}{hint}", path.render())));
+            }
+            if path.0.is_empty() && ast::documents(&this.tree).next().is_none() {
+                return Err(rt(
+                    "yaml.edit: get: the text holds no document (only comments or blank \
+                     lines); `has` is false and `items` is empty for it",
+                ));
+            }
+            if let Some(n) = this.empty_document(&path.0) {
+                return Err(rt(format!(
+                    "yaml.edit: get: document {n} is empty (it holds no node, only `---` \
+                     or comments); `has` is false and `items` is empty for it"
+                )));
+            }
+            return Ok(None);
+        };
+        let cx = Rc::new(Cx {
+            origin: datum::Fmt::Yaml,
+            who: "yaml.edit".to_string(),
+            conv: this.conv.conv(),
+        });
+        let at = if path.0.is_empty() {
+            String::new()
+        } else {
+            path.render()
+        };
+        let fail = |r: value::Refusal| {
+            rt(format!(
+                "yaml.edit: parse {}: {}",
+                path.render(),
+                r.render(&this.tree.emit())
+            ))
+        };
+        let read = yamlito::Value::from_node_with(&node, &this.conv.decode_typed())
+            .map_err(|e| fail(value::decode_refusal(&e)))
+            .and_then(|y| value::from_yaml_typed(&y, &this.conv).map_err(fail));
+        match read {
+            Ok(v) => datum::make(lua, v, cx, &at).map(Some),
+            Err(e) => datum::refused_err(lua, e, cx).map(Some),
+        }
+    })
+}
+
+impl ReadCore for Core {
+    fn emit(&self) -> String {
+        self.tree.emit()
+    }
+
+    fn read_datum(
+        lua: &Lua,
+        ud: &AnyUserData,
+        path: &LuaValue,
+    ) -> mlua::Result<Option<AnyUserData>> {
+        read_datum(lua, ud, path)
+    }
+}
+
+impl UserData for Cursor {
+    fn add_fields<F: mlua::UserDataFields<Self>>(fields: &mut F) {
+        fields.add_meta_field(mlua::MetaMethod::Type, "Cursor");
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "c");
+        cursor::register_reads::<Core, _>(methods);
+        views::register::<Core, _>(methods, select::place::<Core>);
+        select::register::<Core, _>(methods);
+
+        methods.add_function("get_raw", |lua, (ud, path): (AnyUserData, LuaValue)| {
+            let Some(path) = read_arg(lua, &ud, "get_raw", &path)? else {
+                return Ok(None);
+            };
+            peek(&ud, |this| {
+                match read_at(&this.tree, &path, this.conv.duplicate_keys)? {
+                    Some(n) => Ok(Some(n.syntax().text().to_string())),
+                    None => match this.mistake(&path.0) {
+                        Some(hint) => Err(rt(format!(
+                            "yaml.edit: get_raw: nothing at {}{hint}",
+                            path.render()
+                        ))),
+                        None => Ok(None),
+                    },
+                }
+            })
+        });
+
+        methods.add_function("has", |lua, (ud, path): (AnyUserData, LuaValue)| {
+            cursor::has_path::<Core>(lua, &ud, &path, |this, p| {
+                Ok(read_at(&this.tree, &Path(p.to_vec()), this.conv.duplicate_keys)?.is_some())
+            })
+        });
+
+        methods.add_function(
+            "set",
+            |lua, (ud, path, v): (AnyUserData, LuaValue, LuaValue)| {
+                let path = path_arg(lua, &ud, "set", &path)?;
+                codec::check_not_nil("yaml.edit", "set", &v, true)?;
+                let (y, holes) = data_holes(lua, &v, &path.0)?;
+                views::edit::<Core>(ud, |c| {
+                    let before = c.tree.clone();
+                    edit::set(&mut c.tree, &path.segs(), &y, &c.layout)
+                        .map_err(|e| c.edit_fail(e, &path))?;
+                    fill_holes(c, before, &path.0, &holes, &path)
+                })
+            },
+        );
+
+        methods.add_function(
+            "set_raw",
+            |lua, (ud, path, text): (AnyUserData, LuaValue, LuaValue)| {
+                let path = path_arg(lua, &ud, "set_raw", &path)?;
+                let text = codec::string_arg("yaml.edit", "set_raw", "the text", text)?;
+                views::edit::<Core>(ud, |c| {
+                    edit::set(&mut c.tree, &path.segs(), text.as_str(), &c.layout)
+                        .map_err(|e| c.edit_fail_with(e, &path, Ctx::default().and_input(&text)))
+                })
+            },
+        );
+
+        methods.add_function(
+            "insert",
+            |lua, (ud, path, key, v, at): (AnyUserData, LuaValue, LuaValue, LuaValue, Option<i64>)| {
+                let path = path_arg(lua, &ud, "insert", &path)?;
+                codec::check_not_nil("yaml.edit", "insert", &v, true)?;
+                let (y, holes) = data_holes(lua, &v, &path.0)?;
+                insert(lua, &ud, &path, key, at, Item::Value(y, holes))?;
+                Ok(ud)
+            },
+        );
+
+        methods.add_function(
+            "insert_raw",
+            |lua,
+             (ud, path, key, text, at): (
+                AnyUserData,
+                LuaValue,
+                LuaValue,
+                LuaValue,
+                Option<i64>,
+            )| {
+                let path = path_arg(lua, &ud, "insert_raw", &path)?;
+                let text = codec::string_arg("yaml.edit", "insert_raw", "the text", text)?;
+                insert(lua, &ud, &path, key, at, Item::Raw(text))?;
+                Ok(ud)
+            },
+        );
+
+        methods.add_function(
+            "remove",
+            |lua, (ud, path, opts): (AnyUserData, LuaValue, Option<LuaValue>)| {
+                let path = path_arg(lua, &ud, "remove", &path)?;
+                let o = crate::scripting::trivia::remove_options("yaml.edit: remove", opts)?;
+                views::edit::<Core>(ud, |c| {
+                    edit::remove_with(&mut c.tree, &path.segs(), &o)
+                        .map_err(|e| c.edit_fail(e, &path))
+                })
+            },
+        );
+
+        methods.add_function(
+            "rename_key",
+            |lua, (ud, path, new): (AnyUserData, LuaValue, LuaValue)| {
+                let path = path_arg(lua, &ud, "rename_key", &path)?;
+                let base = views::absolute::<Core>(&ud, "rename_key", Vec::new())?;
+
+                let new_key = match fmtpath::key_arg(lua, &new) {
+                    Some(k) => k.map_err(|why| plain_err(format!("rename_key: {why}")))?,
+                    None if new.is_nil() => {
+                        return Err(plain_err("rename_key: the new key is missing"));
+                    }
+                    None => {
+                        return Err(plain_err(format!(
+                            "rename_key: the new key must be a string or a typed scalar, got {}",
+                            new.type_name()
+                        )));
+                    }
+                };
+                let new = key_value(new_key.clone());
+                with(&ud, |c| {
+                    edit::rename_key(&mut c.tree, &path.segs(), new)
+                        .map_err(|e| c.edit_fail(e, &path))
+                })?;
+
+                cursor::rebase_renamed::<Core>(&ud, &base, &path.0, new_key)?;
+                Ok(ud)
+            },
+        );
+
+        methods.add_function(
+            "move",
+            |lua, (ud, path, to): (AnyUserData, LuaValue, LuaValue)| {
+                let path = path_arg(lua, &ud, "move", &path)?;
+                let to = cursor::move_target(Core::WHO, to)?;
+                views::edit::<Core>(ud, |c| {
+                    let parent = path
+                        .parent()
+                        .ok_or_else(|| plain_err("move: the root has no position to move"))?;
+                    let in_mapping = node_at(&c.tree, &parent)?.is_some_and(|n| is_mapping(&n));
+                    let r = if in_mapping {
+                        edit::move_member(&mut c.tree, &path.segs(), to)
+                    } else {
+                        edit::move_element(&mut c.tree, &path.segs(), to)
+                    };
+                    r.map_err(|e| c.edit_fail(e, &path))
+                })
+            },
+        );
+
+        methods.add_function(
+            "sort",
+            |lua, (ud, path, order): (AnyUserData, LuaValue, Option<LuaValue>)| {
+                let path = path_arg(lua, &ud, "sort", &path)?;
+                views::edit::<Core>(ud, |c| {
+                    let r = match cursor::order_arg(Core::WHO, order.as_ref())? {
+                        Order::Asc => {
+                            edit::sort_members(&mut c.tree, &path.segs(), SortOrder::Ascending)
+                        }
+                        Order::Desc => {
+                            edit::sort_members(&mut c.tree, &path.segs(), SortOrder::Descending)
+                        }
+                        Order::By(f) => {
+                            let before = c.tree.clone();
+                            let by = Comparator::new(|a: &edit::SortItem, b: &edit::SortItem| {
+                                less(lua, f, a, b)
+                            });
+                            let r = edit::sort_members_by(&mut c.tree, &path.segs(), |a, b| {
+                                by.cmp(a, b)
+                            });
+                            by.finish(|| c.tree = before)?;
+                            r
+                        }
+                    };
+                    r.map_err(|e| c.edit_fail(e, &path))
+                })
+            },
+        );
+
+        methods.add_function(
+            "layout",
+            |_, (ud, opts): (AnyUserData, Option<LuaValue>)| {
+                let o = Opts::read("yaml.edit: layout", opts, LAYOUT)?;
+                let layout = layout_opts("yaml.edit: layout", &o)?;
+                views::edit::<Core>(ud, |c| {
+                    c.layout = layout;
+                    Ok(())
+                })
+            },
+        );
+
+        trivia::register::<Core, _>(methods);
+        yaml_extras(methods);
+    }
+}
+
+enum Item {
+    Value(yamlito::Value, Extras),
+    Raw(String),
+}
+
+fn insert(
+    lua: &Lua,
+    ud: &AnyUserData,
+    path: &Path,
+    key: LuaValue,
+    at: Option<i64>,
+    item: Item,
+) -> mlua::Result<()> {
+    let who = if matches!(item, Item::Raw(_)) {
+        "insert_raw"
+    } else {
+        "insert"
+    };
+    let at = at.map(|n| position(who, "`at`", n)).transpose()?;
+    let given = match &item {
+        Item::Raw(t) => Some(t.clone()),
+        Item::Value(..) => None,
+    };
+    let extra = || match &given {
+        Some(t) => Ctx::default().and_input(t),
+        None => Ctx::default(),
+    };
+    if let Some(k) = fmtpath::key_arg(lua, &key) {
+        let typed = k.map_err(|why| plain_err(format!("{who}: {why}")))?;
+        let k = key_value(typed.clone());
+        return with(ud, |c| {
+            let segs = path.segs();
+            let before = c.tree.clone();
+            let mut holes = Extras::default();
+            match item {
+                Item::Value(v, h) => {
+                    holes = h;
+                    edit::insert_member(&mut c.tree, &segs, k, &v, at, &c.layout)
+                }
+                Item::Raw(t) => {
+                    edit::insert_member(&mut c.tree, &segs, k, t.as_str(), at, &c.layout)
+                }
+            }
+            .map_err(|e| match e {
+                EditError::KeyExists(mut x) => {
+                    x.path = path.0.clone();
+                    edit_err(EditError::KeyExists(x), path)
+                }
+                e => edit_err_with(e, path, extra()),
+            })?;
+            let mut base = path.0.clone();
+            base.push(SegBuf::Key(typed));
+            fill_holes(c, before, &base, &holes, path)
+        });
+    }
+    let index = match key {
+        LuaValue::Nil => None,
+        LuaValue::Integer(n) => Some(position(who, "the position", n)?),
+        LuaValue::Number(n) if n.fract() == 0.0 => Some(position(who, "the position", n as i64)?),
+        LuaValue::Number(_) => {
+            return Err(plain_err(format!("{who}: the position must be an integer")));
+        }
+        other => {
+            return Err(plain_err(format!(
+                "{who}: the key must be a string or a typed scalar (mapping) or an integer \
+                 position (sequence), got {}",
+                other.type_name()
+            )));
+        }
+    };
+    if at.is_some() {
+        return Err(plain_err(format!(
+            "{who}: `at` is for mapping keys; give the position as the second argument"
+        )));
+    }
+    with(ud, |c| {
+        let segs = path.segs();
+        let before = c.tree.clone();
+
+        let landed = match index {
+            Some(i) => i,
+            None => match c.children(&path.0)? {
+                Children::Paths(kids) => kids.len(),
+                _ => 0,
+            },
+        };
+        let mut holes = Extras::default();
+        match item {
+            Item::Value(v, h) => {
+                holes = h;
+                edit::insert_element(&mut c.tree, &segs, &v, index, &c.layout)
+            }
+            Item::Raw(t) => edit::insert_element(&mut c.tree, &segs, t.as_str(), index, &c.layout),
+        }
+        .map_err(|e| edit_err_with(e, path, extra()))?;
+        let mut base = path.0.clone();
+        base.push(SegBuf::Index(landed));
+        fill_holes(c, before, &base, &holes, path)
+    })
+}
+
+fn key_value(k: KeyBuf) -> yamlito::Value {
+    match k {
+        KeyBuf::String(s) => yamlito::Value::String(s),
+        KeyBuf::Integer(n) => yamlito::Value::Integer(n),
+        KeyBuf::Float(x) => yamlito::Value::Float(x),
+        KeyBuf::Bool(b) => yamlito::Value::Bool(b),
+        _ => yamlito::Value::Null,
+    }
+}
+
+fn yaml_extras<M: UserDataMethods<Cursor>>(methods: &mut Methods<'_, M>) {
+    methods.add_function("anchor", |lua, (ud, path): (AnyUserData, LuaValue)| {
+        let path = path_arg(lua, &ud, "anchor", &path)?;
+        peek(&ud, |c| {
+            Ok(node_at(&c.tree, &path)?
+                .and_then(|n| n.anchor())
+                .map(|a| a.name().to_string()))
+        })
+    });
+    methods.add_function(
+        "set_anchor",
+        |lua, (ud, path, name): (AnyUserData, LuaValue, LuaValue)| {
+            let path = path_arg(lua, &ud, "set_anchor", &path)?;
+            let name = match name {
+                LuaValue::String(s) => s.to_str()?.to_string(),
+                LuaValue::Nil => {
+                    return Err(plain_err(
+                        "set_anchor: expected (path, name): the name is missing (to remove the \
+                         anchor use remove_anchor)",
+                    ));
+                }
+                other => {
+                    return Err(plain_err(format!(
+                        "set_anchor: the name must be a string, got {}",
+                        other.type_name()
+                    )));
+                }
+            };
+            views::edit::<Core>(ud, |c| {
+                no_anchor_on_alias(c, "set_anchor", &path)?;
+                edit::set_anchor(&mut c.tree, &path.segs(), &name)
+                    .map_err(|e| c.edit_fail(e, &path))
+            })
+        },
+    );
+    methods.add_function(
+        "remove_anchor",
+        |lua, (ud, path): (AnyUserData, LuaValue)| {
+            let path = path_arg(lua, &ud, "remove_anchor", &path)?;
+            views::edit::<Core>(ud, |c| {
+                no_anchor_on_alias(c, "remove_anchor", &path)?;
+                edit::remove_anchor(&mut c.tree, &path.segs()).map_err(|e| c.edit_fail(e, &path))
+            })
+        },
+    );
+
+    methods.add_function("style", |lua, (ud, path): (AnyUserData, LuaValue)| {
+        let path = path_arg(lua, &ud, "style", &path)?;
+        peek(&ud, |c| {
+            Ok(node_at(&c.tree, &path)?.and_then(|n| match n {
+                Node::Scalar(s) => s.style().map(scalar_style_name),
+                Node::BlockMapping(_) | Node::BlockSequence(_) => Some("block"),
+                Node::FlowMapping(_) | Node::FlowSequence(_) => Some("flow"),
+                Node::Alias(_) => Some("alias"),
+            }))
+        })
+    });
+    methods.add_function(
+        "set_style",
+        |lua, (ud, path, style): (AnyUserData, LuaValue, LuaValue)| {
+            let path = path_arg(lua, &ud, "set_style", &path)?;
+            let LuaValue::String(style) = style else {
+                return Err(plain_err("set_style: the style must be a string"));
+            };
+            let style = style.to_str()?.to_string();
+            views::edit::<Core>(ud, |c| {
+                let segs = path.segs();
+                let r = match style.as_str() {
+                    "plain" => edit::set_scalar_style(&mut c.tree, &segs, ScalarStyle::Plain),
+                    "single" => {
+                        edit::set_scalar_style(&mut c.tree, &segs, ScalarStyle::SingleQuoted)
+                    }
+                    "double" => {
+                        edit::set_scalar_style(&mut c.tree, &segs, ScalarStyle::DoubleQuoted)
+                    }
+                    "literal" | "folded" => {
+                        set_block_scalar(&mut c.tree, &segs, &c.layout, style == "folded")
+                            .map_err(|m| {
+                                plain_err(format!("set_style: {m} (editing {})", path.render()))
+                            })?;
+                        return Ok(());
+                    }
+                    "block" => edit::set_collection_style(
+                        &mut c.tree,
+                        &segs,
+                        CollectionStyle::Block,
+                        &c.layout,
+                    ),
+                    "flow" => edit::set_collection_style(
+                        &mut c.tree,
+                        &segs,
+                        CollectionStyle::Flow,
+                        &c.layout,
+                    ),
+                    other => {
+                        return Err(plain_err(format!(
+                            "set_style: unknown style `{other}` (expected \"plain\", \"single\", \
+                             \"double\", \"literal\", \"folded\", \"block\" or \"flow\")"
+                        )));
+                    }
+                };
+                r.map_err(|e| c.edit_fail(e, &path))
+            })
+        },
+    );
+
+    methods.add_function("placement", |lua, (ud, path): (AnyUserData, LuaValue)| {
+        let path = path_arg(lua, &ud, "placement", &path)?;
+        peek(&ud, |c| {
+            let p =
+                edit::value_placement(&c.tree, &path.segs()).map_err(|e| c.edit_fail(e, &path))?;
+            Ok(p.map(|p| match p {
+                ValuePlacement::SameLine => "same",
+                _ => "next",
+            }))
+        })
+    });
+    methods.add_function(
+        "set_placement",
+        |lua, (ud, path, p): (AnyUserData, LuaValue, LuaValue)| {
+            let path = path_arg(lua, &ud, "set_placement", &path)?;
+            let p = match &p {
+                LuaValue::String(s) => match &*s.to_str()? {
+                    "same" => ValuePlacement::SameLine,
+                    "next" => ValuePlacement::NextLine,
+                    other => {
+                        return Err(plain_err(format!(
+                            "set_placement: unknown placement `{other}` (expected \"same\" or \
+                             \"next\")"
+                        )));
+                    }
+                },
+                _ => {
+                    return Err(plain_err(
+                        "set_placement: the placement must be \"same\" or \"next\"",
+                    ));
+                }
+            };
+            views::edit::<Core>(ud, |c| {
+                edit::set_value_placement(&mut c.tree, &path.segs(), p, &c.layout)
+                    .map_err(|e| c.edit_fail(e, &path))
+            })
+        },
+    );
+
+    methods.add_function(
+        "insert_document",
+        |lua, (ud, index, v): (AnyUserData, i64, LuaValue)| {
+            let index = position("insert_document", "the index", index)?;
+            let (y, extras) = document_data(lua, &v)?;
+            views::edit::<Core>(ud, |c| {
+                let before = c.tree.clone();
+                edit::insert_document(&mut c.tree, index, &y, &c.layout)
+                    .map(drop)
+                    .map_err(|e| edit_err(e, &Path::default()))?;
+                document_styles(c, before, index, &extras)
+            })
+        },
+    );
+
+    methods.add_function("document", |lua, (ud, n): (AnyUserData, i64)| {
+        let i = position("document", "the document number", n)?;
+        let count = peek(&ud, |c| Ok(ast::documents(&c.tree).count()))?;
+        if i >= count {
+            return Err(plain_err(format!(
+                "document: there is no document {n}; the stream has {count}"
+            )));
+        }
+        views::view_list::<Core>(lua, &ud, vec![vec![SegBuf::Document(i)]])?.raw_get::<LuaValue>(1)
+    });
+    methods.add_function("documents", |lua, ud: AnyUserData| {
+        let count = peek(&ud, |c| Ok(ast::documents(&c.tree).count()))?;
+        views::view_list::<Core>(
+            lua,
+            &ud,
+            (0..count).map(|i| vec![SegBuf::Document(i)]).collect(),
+        )
+    });
+
+    methods.add_function("document_number", |_, ud: AnyUserData| {
+        let base = views::absolute::<Core>(&ud, "document_number", Vec::new())?;
+        Ok(match base.first() {
+            Some(SegBuf::Document(i)) => *i as i64 + 1,
+            _ => 1,
+        })
+    });
+    methods.add_function("push_document", |lua, (ud, v): (AnyUserData, LuaValue)| {
+        let (y, extras) = document_data(lua, &v)?;
+        views::edit::<Core>(ud, |c| {
+            let before = c.tree.clone();
+            let index = ast::documents(&c.tree).count();
+            edit::push_document(&mut c.tree, &y, &c.layout)
+                .map(drop)
+                .map_err(|e| edit_err(e, &Path::default()))?;
+            document_styles(c, before, index, &extras)
+        })
+    });
+    methods.add_function("remove_document", |_, (ud, index): (AnyUserData, i64)| {
+        let index = position("remove_document", "the index", index)?;
+        views::edit::<Core>(ud, |c| {
+            edit::remove_document(&mut c.tree, index).map_err(|e| edit_err(e, &Path::default()))
+        })
+    });
+    methods.add_function(
+        "move_document",
+        |_, (ud, from, to): (AnyUserData, i64, i64)| {
+            let from = position("move_document", "the index", from)?;
+            let to = position("move_document", "the target position", to)?;
+            views::edit::<Core>(ud, |c| {
+                edit::move_document(&mut c.tree, from, to)
+                    .map(drop)
+                    .map_err(|e| edit_err(e, &Path::default()))
+            })
+        },
+    );
+    methods.add_function(
+        "reorder_documents",
+        |_, (ud, order): (AnyUserData, Vec<i64>)| {
+            let order = order
+                .into_iter()
+                .map(|n| position("reorder_documents", "an order entry", n))
+                .collect::<mlua::Result<Vec<_>>>()?;
+            views::edit::<Core>(ud, |c| {
+                edit::reorder_documents(&mut c.tree, &order)
+                    .map_err(|e| edit_err(e, &Path::default()))
+            })
+        },
+    );
+
+    methods.add_function(
+        "reorder",
+        |lua, (ud, path, order): (AnyUserData, LuaValue, Vec<i64>)| {
+            let path = path_arg(lua, &ud, "reorder", &path)?;
+            let order = order
+                .into_iter()
+                .map(|n| position("reorder", "an order entry", n))
+                .collect::<mlua::Result<Vec<_>>>()?;
+            views::edit::<Core>(ud, |c| {
+                edit::reorder_entries(&mut c.tree, &path.segs(), &order)
+                    .map_err(|e| c.edit_fail(e, &path))
+            })
+        },
+    );
+
+    methods.add_function(
+        "move_to",
+        |lua, (ud, path, target, at): (AnyUserData, LuaValue, LuaValue, Option<i64>)| {
+            let path = path_arg(lua, &ud, "move_to", &path)?;
+            let target = move_target(lua, &ud, &target)?;
+            let at = at.map(|n| position("move_to", "`at`", n)).transpose()?;
+            views::edit::<Core>(ud, |c| {
+                let target = target.resolve(c)?;
+                let to = match at {
+                    Some(at) => at,
+                    None => node_at(&c.tree, &target)?
+                        .map(|n| entry_count(&n))
+                        .unwrap_or(0),
+                };
+                edit::move_entry_to(&mut c.tree, &path.segs(), &target.segs(), to, &c.layout)
+                    .map_err(|e| c.edit_fail(e, &path))?;
+                let source_doc = match path.0.as_slice() {
+                    [SegBuf::Document(k), _] => Some(*k),
+                    [_] => Some(0),
+                    _ => None,
+                };
+                let target_doc = match target.0.first() {
+                    Some(SegBuf::Document(k)) => *k,
+                    _ => 0,
+                };
+                if let Some(source_doc) = source_doc
+                    && source_doc != target_doc
+                    && empty_document_root(&c.tree, source_doc)?
+                {
+                    edit::remove_document(&mut c.tree, source_doc)
+                        .map_err(|e| c.edit_fail(e, &path))?;
+                }
+                Ok(())
+            })
+        },
+    );
+
+    methods.add_function(
+        "reindent",
+        |_, (ud, opts): (AnyUserData, Option<LuaValue>)| {
+            let o = Opts::read("yaml.edit: reindent", opts, LAYOUT)?;
+            let given = layout_opts("yaml.edit: reindent", &o)?;
+            views::edit::<Core>(ud, |c| {
+                let layout = if o.is_empty() {
+                    c.layout.clone()
+                } else {
+                    given
+                };
+                yamlito::fixers::reindent_with(&mut c.tree, &layout)
+                    .map(drop)
+                    .map_err(|e| plain_err(format!("reindent: {}", layout_message(&e))))
+            })
+        },
+    );
+
+    methods.add_function("fix", |lua, (ud, name): (AnyUserData, String)| {
+        use yamlito::fixers as f;
+        let report = with(&ud, |this| {
+            Ok(match name.as_str() {
+                "yaml11_bool_to_yaml12" => f::yaml11_bool_to_yaml12(&mut this.tree),
+                "yaml11_octal_to_quoted" => f::yaml11_octal_to_quoted(&mut this.tree),
+                "yaml11_sexagesimal_to_quoted" => f::yaml11_sexagesimal_to_quoted(&mut this.tree),
+                "quote_yaml11_bool" => f::yaml11_bool_to_quoted(&mut this.tree),
+                "quote_yaml11_hazards" => f::yaml11_hazards_to_quoted(&mut this.tree),
+                "trim_trailing_whitespace" => f::trim_trailing_whitespace(&mut this.tree),
+                "unquote_scalars" => f::unquote_scalars(&mut this.tree),
+                "prefer_single_quotes" => f::prefer_single_quotes(&mut this.tree),
+                other => {
+                    return Err(plain_err(format!(
+                        "fix: unknown fixer `{other}` (the fixers are yaml11_bool_to_yaml12, \
+                     yaml11_octal_to_quoted, yaml11_sexagesimal_to_quoted, quote_yaml11_bool, \
+                     quote_yaml11_hazards, trim_trailing_whitespace, unquote_scalars, \
+                     prefer_single_quotes; `reindent` is a method)"
+                    )));
+                }
+            })
+        })?;
+        let out: Table = lua.create_table()?;
+        out.set("changed", report.changed)?;
+        let skipped = lua.create_table()?;
+        for (i, s) in report.skipped.iter().enumerate() {
+            let row = lua.create_table()?;
+            row.set("start", s.range.start + 1)?;
+            row.set("stop", s.range.end)?;
+            row.set("reason", s.reason.to_string())?;
+            skipped.raw_set(i + 1, row)?;
+        }
+        out.set("skipped", crate::scripting::codec::array(lua, skipped))?;
+        Ok(out)
+    });
 }

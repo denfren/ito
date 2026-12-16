@@ -1,0 +1,5 @@
+# The image build only needs these files; sources are mounted at run time.
+*
+!crates/hclito/tests/conformance/fetch-real-world.sh
+!crates/hclito/tests/conformance/reference/go.mod
+!crates/hclito/tests/conformance/reference/go.sum

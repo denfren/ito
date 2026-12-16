@@ -1,0 +1,11 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit(DOC, \"nil\", r#\"c:insert({}, \"debug\", true, 1):insert({\"ports\"}, 1, 22)\"#)"
+---
+{
+  "debug": true,
+  // the service
+  "name": "web",
+  "ports": [22, 80, 443],
+  "tls": {"on": true}
+}

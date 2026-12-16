@@ -148,7 +148,15 @@ Read one metric over a time range, aggregated into buckets of `period`.
   `"tm90"`). A separate field upstream that AWS refuses to combine with
   the five named statistics, so mixing the two raises (in either order).
 - `:unit(<unit>)` — only datapoints published in this unit (`"Percent"`,
-  `"Bytes"`, `"Count"`, …); an unknown unit raises. Disambiguates a metric published under more
+  `"Bytes"`, `"Count"`, …); an unknown unit raises. The accepted names
+  (exact, case-sensitive) are CloudWatch's standard units: `"Seconds"`,
+  `"Microseconds"`, `"Milliseconds"`, `"Bytes"`, `"Kilobytes"`,
+  `"Megabytes"`, `"Gigabytes"`, `"Terabytes"`, `"Bits"`, `"Kilobits"`,
+  `"Megabits"`, `"Gigabits"`, `"Terabits"`, `"Percent"`, `"Count"`,
+  `"None"`, and the rates `"Bytes/Second"`, `"Kilobytes/Second"`,
+  `"Megabytes/Second"`, `"Gigabytes/Second"`, `"Terabytes/Second"`,
+  `"Bits/Second"`, `"Kilobits/Second"`, `"Megabits/Second"`,
+  `"Gigabits/Second"`, `"Terabits/Second"`, `"Count/Second"`. Disambiguates a metric published under more
   than one; a unit that matches nothing returns no datapoints, the same
   silence a wrong dimension set produces.
 - `:send()` — finalize the builder and run the request (async).

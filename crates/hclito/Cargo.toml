@@ -1,0 +1,31 @@
+[package]
+name = "hclito"
+version = "0.1.0"
+edition = "2024"
+description = "HCL (native syntax) parser, value model and lossless concrete-syntax-tree editor"
+readme = "README.md"
+license = "MIT"
+keywords = ["hcl", "terraform", "parser", "cst", "editor"]
+categories = ["parser-implementations", "text-processing"]
+repository = "https://github.com/denfren/ito"
+
+[dependencies]
+itocore.workspace = true
+num_enum = "0.7"
+rowan = "0.17"
+thiserror = "2"
+unicode-id-start = "1"
+unicode-normalization = "0.1.26"
+
+[[bench]]
+name = "hclito"
+harness = false
+
+[dev-dependencies]
+ito-testkit = { path = "../ito-testkit" }
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+insta = { version = "1", features = ["glob"] }
+proptest = "1"
+pretty_assertions = "1"
+hcl-rs = "0.20"
+serde_json = "1"

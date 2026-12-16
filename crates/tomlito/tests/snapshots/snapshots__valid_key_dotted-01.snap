@@ -1,0 +1,45 @@
+---
+source: tests/snapshots.rs
+expression: "format!(\"{:#?}\", tree.root())"
+---
+DOCUMENT@0..73
+  ENTRY@0..21
+    KEY@0..10
+      BARE_KEY@0..4 "name"
+      DOT@4..5 "."
+      BARE_KEY@5..10 "first"
+    WHITESPACE@10..11 " "
+    EQ@11..12 "="
+    WHITESPACE@12..13 " "
+    SCALAR@13..21
+      BASIC_STRING@13..21 "\"Arthur\""
+  NEWLINE@21..22 "\n"
+  ENTRY@22..44
+    KEY@22..35
+      BASIC_STRING@22..28 "\"name\""
+      DOT@28..29 "."
+      LITERAL_STRING@29..35 "'last'"
+    WHITESPACE@35..36 " "
+    EQ@36..37 "="
+    WHITESPACE@37..38 " "
+    SCALAR@38..44
+      BASIC_STRING@38..44 "\"Dent\""
+  NEWLINE@44..45 "\n"
+  NEWLINE@45..46 "\n"
+  ENTRY@46..72
+    KEY@46..67
+      BARE_KEY@46..50 "many"
+      DOT@50..51 "."
+      BARE_KEY@51..55 "dots"
+      DOT@55..56 "."
+      BARE_KEY@56..59 "dot"
+      DOT@59..60 "."
+      BARE_KEY@60..63 "dot"
+      DOT@63..64 "."
+      BARE_KEY@64..67 "dot"
+    WHITESPACE@67..68 " "
+    EQ@68..69 "="
+    WHITESPACE@69..70 " "
+    SCALAR@70..72
+      INTEGER@70..72 "42"
+  NEWLINE@72..73 "\n"

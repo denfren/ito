@@ -20,7 +20,7 @@ addition — `table.array`, the array marker the codecs share — and the global
 | `table.sort(xs[, cmp])` | Sort the array part in place. |
 | `table.concat(xs[, sep])` | Join stringable elements into one string. |
 | `table.clone(t)` | Shallow copy. |
-| `table.array([t])` | Mark a table as an array, so an empty one serializes as `[]`; returns it. |
+| `table.array([t])` | Mark a table as an array, so an empty one serializes as `[]`; returns it. Lists the stdlib returns (`fs.glob`, `re.find_all`, `argv`, …) and parsed arrays already carry it. |
 
 ## Example
 
@@ -50,7 +50,7 @@ table.sort(scripts)
 - `pairs()` iteration order over non-array (map) keys is **unspecified**
   — do not rely on it. If a specific emission order matters (e.g.
   building a document with `yaml.edit`/`hcl.edit`), add entries one at a
-  time with their structural-edit methods (`append`, `add`, …) instead
+  time with their structural-edit methods (`insert`, `set`) instead
   of constructing one large table literal.
 - Luau has no `map`/`filter`/`reduce`/`for_each` on arrays — write a
   plain `for` loop.

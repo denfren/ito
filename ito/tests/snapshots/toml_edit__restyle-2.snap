@@ -1,0 +1,11 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"c:restyle({\"deps\"}, \"dotted\") return c:to_string()\"#)"
+---
+deps.b = 1
+deps.a = 2
+
+# build config
+[package]
+name = "x"   # the name
+version = "1.0"

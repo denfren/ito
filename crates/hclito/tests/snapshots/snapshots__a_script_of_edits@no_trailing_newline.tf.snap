@@ -1,0 +1,45 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/no_trailing_newline.tf
+---
+=== insert_member (end)
+a = 1
+added = "v"
+=== insert_member (front)
+added = [1, 2]
+a = 1
+=== insert_item (block)
+a = 1
+added_block "l" {
+  k = 1
+}
+=== set (first)
+a = { x = 1 }
+=== remove (first)
+
+=== rename (first)
+renamed = 1
+=== leading comment (first)
+# a note
+a = 1
+=== trailing comment (first)
+a = 1 # a note
+=== move (first to end)
+a = 1
+=== remove (middle)
+
+=== remove, keeping comments (middle)
+
+=== move (middle to front)
+a = 1
+=== leading comment (middle)
+# a note
+a = 1
+=== clear leading comment (middle)
+a = 1
+=== remove (last)
+
+=== insert after last, then set last
+a = 0
+added = 1

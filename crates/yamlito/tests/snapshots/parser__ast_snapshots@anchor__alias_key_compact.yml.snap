@@ -1,0 +1,48 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::ast_string(&tree)"
+input_file: crates/yamlito/tests/yaml/anchor/alias_key_compact.yml
+---
+Stream
+  Document
+    BlockSequence (4 entries)
+      Scalar [plain] "k"
+        NodeProperties
+          anchor &x
+        decoded="k" value=String("k")
+      BlockMapping (2 entries)
+        Entry
+          Key
+            Alias *x
+          Value
+            Scalar [plain] "v"
+              decoded="v" value=String("v")
+        Entry
+          Key
+            Scalar [plain] "other"
+              decoded="other" value=String("other")
+          Value
+            Scalar [plain] "1"
+              decoded="1" value=Int(1)
+      FlowSequence (2 entries)
+        FlowMapping (1 entries)
+          Entry
+            Key
+              Alias *x
+            Value
+              Scalar [plain] "1"
+                decoded="1" value=Int(1)
+        Alias *x
+      BlockMapping (1 entries)
+        Entry
+          Key
+            Scalar [plain] "e"
+              decoded="e" value=String("e")
+          Value
+            BlockMapping (1 entries)
+              Entry
+                Key
+                  Alias *x
+                Value
+                  Scalar [plain] "f"
+                    decoded="f" value=String("f")

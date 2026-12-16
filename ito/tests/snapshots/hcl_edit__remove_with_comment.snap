@@ -1,0 +1,18 @@
+---
+source: ito/tests/hcl_edit.rs
+expression: "edit(DOC, r#\"c:remove({\"resource\", \"aws_instance\", \"web\"})\"#)"
+---
+# the region
+region = "eu"   # where
+count  = 2
+
+tags = {
+  a = 1
+  b = "x"
+}
+
+xs = [1, 2, 3]
+
+resource "aws_instance" "db" {
+  ami = "y"
+}

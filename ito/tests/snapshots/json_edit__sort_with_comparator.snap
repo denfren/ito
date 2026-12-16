@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit(\"{\\\"bb\\\": 1, \\\"a\\\": 2, \\\"ccc\\\": 3}\", \"nil\",\nr#\"c:sort({}, function(x, y) return #x > #y end)\"#)"
+---
+{"ccc": 3, "bb": 1, "a": 2}

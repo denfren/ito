@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit(\"{}\", \"nil\", r#\"c:layout({indent = 4}):set({\"a\"}, {b = {1}})\"#)"
+---
+{"a": {"b":[1]}}

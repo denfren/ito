@@ -1,0 +1,6 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/heredocs.tf
+---
+error: text contains a template sequence (`${…}`/`%{…}`), which is not a literal; write `$${`/`%%{` for the text itself at byte 124 (line 12, column 6)

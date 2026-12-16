@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit_err(\"{\\\"a\\\": }\", \"nil\", \"\")"
+---
+runtime error: json.edit: expected a value, found '}' at line 1, column 7

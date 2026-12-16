@@ -1,0 +1,8 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/only_comment.tf
+---
+Object(
+    [],
+)

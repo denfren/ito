@@ -1,0 +1,81 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::ast_string(&tree)"
+input_file: crates/yamlito/tests/yaml/key/explicit_key_compact_mapping.yml
+---
+Stream
+  Document
+    BlockSequence (4 entries)
+      BlockMapping (1 entries)
+        Entry
+          Key
+            Scalar [plain] "sun"
+              decoded="sun" value=String("sun")
+          Value
+            Scalar [plain] "yellow"
+              decoded="yellow" value=String("yellow")
+      BlockMapping (1 entries)
+        Entry
+          Key
+            BlockMapping (1 entries)
+              Entry
+                Key
+                  Scalar [plain] "earth"
+                    decoded="earth" value=String("earth")
+                Value
+                  Scalar [plain] "blue"
+                    decoded="blue" value=String("blue")
+          Value
+            BlockMapping (1 entries)
+              Entry
+                Key
+                  Scalar [plain] "moon"
+                    decoded="moon" value=String("moon")
+                Value
+                  Scalar [plain] "white"
+                    decoded="white" value=String("white")
+      BlockMapping (1 entries)
+        Entry
+          Key
+            BlockMapping (1 entries)
+              Entry
+                Key
+                  Null
+                Value
+                  Scalar [plain] "x"
+                    decoded="x" value=String("x")
+          Value (none)
+      BlockMapping (1 entries)
+        Entry
+          Key
+            BlockMapping (2 entries)
+              Entry
+                Key
+                  Scalar [plain] "a"
+                    decoded="a" value=String("a")
+                Value
+                  Scalar [plain] "1"
+                    decoded="1" value=Int(1)
+              Entry
+                Key
+                  Scalar [plain] "b"
+                    decoded="b" value=String("b")
+                Value
+                  Scalar [plain] "2"
+                    decoded="2" value=Int(2)
+          Value
+            BlockMapping (2 entries)
+              Entry
+                Key
+                  Scalar [plain] "c"
+                    decoded="c" value=String("c")
+                Value
+                  Scalar [plain] "3"
+                    decoded="3" value=Int(3)
+              Entry
+                Key
+                  Scalar [plain] "d"
+                    decoded="d" value=String("d")
+                Value
+                  Scalar [plain] "4"
+                    decoded="4" value=Int(4)

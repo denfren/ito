@@ -1,0 +1,373 @@
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::ops::Range;
+
+use crate::pos::{TextRange, TextSize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ErrorKey<K> {
+    pub kind: K,
+
+    pub offset: TextSize,
+}
+
+impl<K> ErrorKey<K> {
+    pub fn new(kind: K, offset: TextSize) -> Self {
+        Self { kind, offset }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Splice {
+    pub range: TextRange,
+
+    pub new_len: TextSize,
+}
+
+impl Splice {
+    pub fn new(range: TextRange, new_len: TextSize) -> Self {
+        Self { range, new_len }
+    }
+
+    pub fn replace(range: Range<usize>, text: &str) -> Self {
+        Self::new(
+            crate::pos::text_range(range),
+            crate::pos::text_size(text.len()),
+        )
+    }
+
+    pub fn insert(at: usize, text: &str) -> Self {
+        Self::replace(at..at, text)
+    }
+
+    pub fn delete(range: Range<usize>) -> Self {
+        Self::replace(range, "")
+    }
+
+    pub fn delta(&self) -> i64 {
+        i64::from(u32::from(self.new_len)) - i64::from(u32::from(self.range.len()))
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpliceMap {
+    splices: Vec<Splice>,
+
+    cum: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum SpliceError {
+    #[error("the edit ranges {first:?} and {second:?} overlap")]
+    Overlap {
+        first: Range<usize>,
+
+        second: Range<usize>,
+    },
+
+    #[error("the edit range {range:?} is not inside the text of {len} bytes")]
+    OutOfBounds { range: Range<usize>, len: usize },
+
+    #[error("the edit boundary {offset} is inside a character")]
+    NotCharBoundary { offset: usize },
+}
+
+fn usize_range(r: TextRange) -> Range<usize> {
+    usize::from(r.start())..usize::from(r.end())
+}
+
+impl SpliceMap {
+    pub fn new(splices: impl IntoIterator<Item = Splice>) -> Result<Self, SpliceError> {
+        let mut splices: Vec<Splice> = splices.into_iter().collect();
+        splices.sort_by_key(|s| (s.range.start(), s.range.end()));
+        for w in splices.windows(2) {
+            if w[0].range.end() > w[1].range.start() {
+                return Err(SpliceError::Overlap {
+                    first: usize_range(w[0].range),
+                    second: usize_range(w[1].range),
+                });
+            }
+        }
+        let mut cum = Vec::with_capacity(splices.len() + 1);
+        let mut total = 0i64;
+        cum.push(0);
+        for s in &splices {
+            total += s.delta();
+            cum.push(total);
+        }
+        Ok(Self { splices, cum })
+    }
+
+    pub fn splices(&self) -> &[Splice] {
+        &self.splices
+    }
+
+    pub fn map_offset(&self, old: TextSize) -> Option<TextSize> {
+        let idx = self.splices.partition_point(|s| s.range.start() <= old);
+        if idx > 0 {
+            let last = self.splices[idx - 1].range;
+            if !last.is_empty() && old < last.end() {
+                return None;
+            }
+        }
+        let new = i64::from(u32::from(old)) + self.cum[idx];
+        u32::try_from(new).ok().map(TextSize::new)
+    }
+}
+
+pub fn apply_splices<S: AsRef<str>>(
+    src: &str,
+    edits: impl IntoIterator<Item = (Range<usize>, S)>,
+) -> Result<(String, SpliceMap), SpliceError> {
+    let mut edits: Vec<(Range<usize>, S)> = edits.into_iter().collect();
+    edits.sort_by_key(|(r, _)| (r.start, r.end));
+    for (r, _) in &edits {
+        if r.start > r.end || r.end > src.len() {
+            return Err(SpliceError::OutOfBounds {
+                range: r.clone(),
+                len: src.len(),
+            });
+        }
+        for at in [r.start, r.end] {
+            if !src.is_char_boundary(at) {
+                return Err(SpliceError::NotCharBoundary { offset: at });
+            }
+        }
+    }
+    let map = SpliceMap::new(
+        edits
+            .iter()
+            .map(|(r, t)| Splice::replace(r.clone(), t.as_ref())),
+    )?;
+    let extra: usize = edits.iter().map(|(_, t)| t.as_ref().len()).sum();
+    let mut out = String::with_capacity(src.len() + extra);
+    let mut pos = 0;
+    for (r, t) in &edits {
+        out.push_str(&src[pos..r.start]);
+        out.push_str(t.as_ref());
+        pos = r.end;
+    }
+    out.push_str(&src[pos..]);
+    Ok((out, map))
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CommitCheck {
+    pub new: Vec<usize>,
+
+    pub resolved: Vec<usize>,
+}
+
+impl CommitCheck {
+    pub fn is_ok(&self) -> bool {
+        self.new.is_empty()
+    }
+
+    pub fn first_new(&self) -> Option<usize> {
+        self.new.first().copied()
+    }
+}
+
+pub fn check<K: Eq + Hash>(
+    before: &[ErrorKey<K>],
+    after: &[ErrorKey<K>],
+    map: &SpliceMap,
+) -> CommitCheck {
+    let mut pending: HashMap<(&K, TextSize), Vec<usize>> = HashMap::new();
+    let mut resolved = vec![false; before.len()];
+    for (i, e) in before.iter().enumerate().rev() {
+        match map.map_offset(e.offset) {
+            Some(at) => pending.entry((&e.kind, at)).or_default().push(i),
+            None => resolved[i] = true,
+        }
+    }
+    let mut new = Vec::new();
+    for (j, e) in after.iter().enumerate() {
+        match pending.get_mut(&(&e.kind, e.offset)).and_then(Vec::pop) {
+            Some(_) => {}
+            None => new.push(j),
+        }
+    }
+    for left in pending.into_values() {
+        for i in left {
+            resolved[i] = true;
+        }
+    }
+    CommitCheck {
+        new,
+        resolved: (0..before.len()).filter(|&i| resolved[i]).collect(),
+    }
+}
+
+pub fn introduces_error<K: Eq + Hash>(
+    before: &[ErrorKey<K>],
+    after: &[ErrorKey<K>],
+    map: &SpliceMap,
+) -> bool {
+    !check(before, after, map).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at<K>(kind: K, offset: u32) -> ErrorKey<K> {
+        ErrorKey::new(kind, TextSize::from(offset))
+    }
+
+    fn map(splices: &[Splice]) -> SpliceMap {
+        SpliceMap::new(splices.iter().copied()).unwrap()
+    }
+
+    #[test]
+    fn no_errors_no_problem() {
+        let m = map(&[Splice::replace(0..3, "abcdef")]);
+        assert!(check::<u8>(&[], &[], &m).is_ok());
+    }
+
+    #[test]
+    fn an_error_in_a_clean_document_is_new() {
+        let m = map(&[Splice::insert(3, "[")]);
+        let r = check(&[], &[at(1u8, 3)], &m);
+        assert_eq!(r.new, vec![0]);
+        assert!(introduces_error(&[], &[at(1u8, 3)], &m));
+    }
+
+    #[test]
+    fn fixing_one_error_and_adding_another_elsewhere_is_rejected() {
+        let m = map(&[Splice::replace(4..6, "ok")]);
+        let before = [at("syntax", 5), at("syntax", 40)];
+        let after = [at("syntax", 20), at("syntax", 40)];
+        let r = check(&before, &after, &m);
+        assert_eq!(r.new, vec![0]);
+        assert_eq!(r.resolved, vec![0]);
+        assert!(!r.is_ok());
+    }
+
+    #[test]
+    fn same_message_elsewhere_is_still_new() {
+        let m = map(&[Splice::insert(0, "x")]);
+        let r = check(
+            &[at("unexpected `]`", 10)],
+            &[at("unexpected `]`", 11), at("unexpected `]`", 0)],
+            &m,
+        );
+        assert_eq!(r.new, vec![1]);
+    }
+
+    #[test]
+    fn errors_after_the_edit_shift() {
+        let m = map(&[Splice::replace(2..4, "longer text")]);
+        let r = check(&[at(1, 10), at(2, 1)], &[at(2, 1), at(1, 19)], &m);
+        assert!(r.is_ok());
+        assert!(r.resolved.is_empty());
+
+        let r = check(&[at(1, 10)], &[at(1, 10)], &m);
+        assert_eq!(r.new, vec![0]);
+        assert_eq!(r.resolved, vec![0]);
+    }
+
+    #[test]
+    fn shrinking_edits_shift_back() {
+        let m = map(&[Splice::delete(0..5)]);
+        assert!(check(&[at(0, 8)], &[at(0, 3)], &m).is_ok());
+    }
+
+    #[test]
+    fn an_error_in_inserted_text_is_new_even_where_an_old_one_was() {
+        let m = map(&[Splice::replace(4..8, "@@@@")]);
+        let r = check(&[at(1, 4)], &[at(1, 4)], &m);
+        assert_eq!(r.new, vec![0]);
+        assert_eq!(r.resolved, vec![0]);
+    }
+
+    #[test]
+    fn insertion_at_an_error_moves_it() {
+        let m = map(&[Splice::insert(4, "ab")]);
+        assert!(check(&[at(1, 4)], &[at(1, 6)], &m).is_ok());
+        assert!(!check(&[at(1, 4)], &[at(1, 4)], &m).is_ok());
+    }
+
+    #[test]
+    fn an_error_at_the_end_of_a_replaced_range_survives() {
+        let m = map(&[Splice::replace(5..6, "22")]);
+        assert!(check(&[at(0, 0), at(1, 6)], &[at(0, 0), at(1, 7)], &m).is_ok());
+    }
+
+    #[test]
+    fn kinds_must_match() {
+        let m = map(&[]);
+        let r = check(&[at(1, 3)], &[at(2, 3)], &m);
+        assert_eq!(r.new, vec![0]);
+        assert_eq!(r.resolved, vec![0]);
+    }
+
+    #[test]
+    fn duplicates_are_counted() {
+        let m = map(&[]);
+        assert!(check(&[at(1, 3), at(1, 3)], &[at(1, 3), at(1, 3)], &m).is_ok());
+        assert_eq!(check(&[at(1, 3)], &[at(1, 3), at(1, 3)], &m).new, vec![1]);
+    }
+
+    #[test]
+    fn several_splices() {
+        let m = map(&[
+            Splice::insert(20, "x"),
+            Splice::insert(2, "abc"),
+            Splice::delete(10..12),
+        ]);
+        assert_eq!(m.map_offset(1.into()), Some(1.into()));
+        assert_eq!(m.map_offset(2.into()), Some(5.into()));
+        assert_eq!(m.map_offset(9.into()), Some(12.into()));
+        assert_eq!(m.map_offset(10.into()), None);
+        assert_eq!(m.map_offset(11.into()), None);
+        assert_eq!(m.map_offset(12.into()), Some(13.into()));
+        assert_eq!(m.map_offset(19.into()), Some(20.into()));
+        assert_eq!(m.map_offset(20.into()), Some(22.into()));
+    }
+
+    #[test]
+    fn insertion_next_to_a_replacement() {
+        let m = map(&[Splice::replace(4..6, "x"), Splice::insert(4, "yy")]);
+        assert_eq!(m.map_offset(4.into()), None);
+        assert_eq!(m.map_offset(3.into()), Some(3.into()));
+        assert_eq!(m.map_offset(6.into()), Some(7.into()));
+    }
+
+    #[test]
+    fn overlap_is_refused() {
+        assert!(matches!(
+            SpliceMap::new([Splice::replace(0..5, ""), Splice::replace(4..6, "")]),
+            Err(SpliceError::Overlap { .. })
+        ));
+        assert!(matches!(
+            SpliceMap::new([Splice::replace(0..5, ""), Splice::insert(3, "a")]),
+            Err(SpliceError::Overlap { .. })
+        ));
+        assert!(SpliceMap::new([Splice::replace(0..5, ""), Splice::replace(5..6, "")]).is_ok());
+    }
+
+    #[test]
+    fn apply_checks_bounds() {
+        assert!(matches!(
+            apply_splices("abc", [(2..5, "x")]),
+            Err(SpliceError::OutOfBounds { .. })
+        ));
+        assert!(matches!(
+            apply_splices("é", [(1..1, "x")]),
+            Err(SpliceError::NotCharBoundary { offset: 1 })
+        ));
+        let (text, _) = apply_splices("ab", [(1..1, "1"), (1..1, "2")]).unwrap();
+        assert_eq!(text, "a12b");
+    }
+
+    #[test]
+    fn apply_and_check_together() {
+        let src = "{\"a\": @, \"b\": 1}";
+        let (text, m) = apply_splices(src, [(6..7, "2")]).unwrap();
+        assert_eq!(text, "{\"a\": 2, \"b\": 1}");
+        assert!(check(&[at("junk", 6)], &[], &m).is_ok());
+    }
+}

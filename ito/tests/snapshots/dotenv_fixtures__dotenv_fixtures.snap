@@ -1,0 +1,329 @@
+---
+source: ito/tests/dotenv_fixtures.rs
+expression: report
+---
+basic.env [strict]
+  parses: 8 entries
+basic.env [compose]
+  parses: 8 entries
+basic.env [node]
+  parses: 8 entries
+basic.env [systemd]
+  parses: 8 entries
+basic.env [posix]
+  parses: 8 entries
+bom.env [strict]
+  parses: 2 entries
+bom.env [compose]
+  parses: 2 entries
+bom.env [node]
+  parses: 2 entries
+bom.env [systemd]
+  parses: 2 entries
+bom.env [posix]
+  parses: 2 entries
+cloud-secrets.env [strict]
+  parses: 17 entries
+cloud-secrets.env [compose]
+  parses: 17 entries
+cloud-secrets.env [node]
+  parses: 17 entries
+cloud-secrets.env [systemd]
+  parses: 17 entries
+cloud-secrets.env [posix]
+  parses: 17 entries
+comments.env [strict]
+  parses: 9 entries
+comments.env [compose]
+  parses: 9 entries
+comments.env [node]
+  parses: 9 entries
+comments.env [systemd]
+  refused: dotenv.edit: line 12, column 29: unexpected text after the closing quote (`dialect` = "strict" or "compose" or "node" or "posix" reads it)
+comments.env [posix]
+  parses: 9 entries
+cr-only.env [strict]
+  refused: dotenv.edit: line 1, column 10: a carriage return must be followed by a newline
+cr-only.env [compose]
+  refused: dotenv.edit: line 1, column 10: a carriage return must be followed by a newline
+cr-only.env [node]
+  refused: dotenv.edit: line 1, column 10: a carriage return must be followed by a newline
+cr-only.env [systemd]
+  refused: dotenv.edit: line 1, column 10: a carriage return must be followed by a newline
+cr-only.env [posix]
+  refused: dotenv.edit: line 1, column 10: a carriage return must be followed by a newline
+crlf.env [strict]
+  parses: 4 entries
+crlf.env [compose]
+  parses: 4 entries
+crlf.env [node]
+  parses: 4 entries
+crlf.env [systemd]
+  refused: dotenv.edit: line 4, column 7: a newline is not allowed in this value (`dialect` = "strict" or "compose" or "node" or "posix" reads it)
+crlf.env [posix]
+  parses: 4 entries
+django.env [strict]
+  parses: 17 entries
+django.env [compose]
+  parses: 17 entries
+django.env [node]
+  parses: 17 entries
+django.env [systemd]
+  parses: 17 entries
+django.env [posix]
+  parses: 17 entries
+docker-compose.env [strict]
+  refused: dotenv.edit: line 24, column 1: a key without `=` is not allowed (`dialect` = "compose" reads it)
+docker-compose.env [compose]
+  parses: 16 entries
+docker-compose.env [node]
+  refused: dotenv.edit: line 24, column 1: a key without `=` is not allowed (`dialect` = "compose" reads it)
+docker-compose.env [systemd]
+  refused: dotenv.edit: line 24, column 1: a key without `=` is not allowed (`dialect` = "compose" reads it)
+docker-compose.env [posix]
+  refused: dotenv.edit: line 24, column 1: a key without `=` is not allowed (`dialect` = "compose" reads it)
+edge-cases.env [strict]
+  refused: dotenv.edit: line 13, column 7: '.' is not allowed in a key (`dialect` = "compose" (fails later at line 17) or "node" (fails later at line 17) gets past this line)
+edge-cases.env [compose]
+  refused: dotenv.edit: line 17, column 1: expected a key, found '1'
+edge-cases.env [node]
+  refused: dotenv.edit: line 17, column 1: expected a key, found '1'
+edge-cases.env [systemd]
+  refused: dotenv.edit: line 13, column 7: '.' is not allowed in a key (`dialect` = "compose" (fails later at line 17) or "node" (fails later at line 17) gets past this line)
+edge-cases.env [posix]
+  refused: dotenv.edit: line 13, column 7: '.' is not allowed in a key (`dialect` = "compose" (fails later at line 17) or "node" (fails later at line 17) gets past this line)
+empty-file.env [strict]
+  parses: 0 entries
+empty-file.env [compose]
+  parses: 0 entries
+empty-file.env [node]
+  parses: 0 entries
+empty-file.env [systemd]
+  parses: 0 entries
+empty-file.env [posix]
+  parses: 0 entries
+empty-values.env [strict]
+  refused: dotenv.edit: line 6, column 1: a key without `=` is not allowed (`dialect` = "compose" (fails later at line 7) gets past this line)
+empty-values.env [compose]
+  refused: dotenv.edit: line 7, column 15: ':' is not allowed in a key
+empty-values.env [node]
+  refused: dotenv.edit: line 6, column 1: a key without `=` is not allowed (`dialect` = "compose" (fails later at line 7) gets past this line)
+empty-values.env [systemd]
+  refused: dotenv.edit: line 6, column 1: a key without `=` is not allowed (`dialect` = "compose" (fails later at line 7) gets past this line)
+empty-values.env [posix]
+  refused: dotenv.edit: line 6, column 1: a key without `=` is not allowed (`dialect` = "compose" (fails later at line 7) gets past this line)
+export.env [strict]
+  parses: 9 entries
+export.env [compose]
+  parses: 9 entries
+export.env [node]
+  parses: 9 entries
+export.env [systemd]
+  refused: dotenv.edit: line 1, column 1: `export` is not allowed (`dialect` = "strict" or "compose" or "node" or "posix" reads it)
+export.env [posix]
+  parses: 9 entries
+extra-blank-lines.env [strict]
+  parses: 2 entries
+extra-blank-lines.env [compose]
+  parses: 2 entries
+extra-blank-lines.env [node]
+  parses: 2 entries
+extra-blank-lines.env [systemd]
+  parses: 2 entries
+extra-blank-lines.env [posix]
+  parses: 2 entries
+interpolation.env [strict]
+  refused: dotenv.edit: line 11, column 16: `${NAME:=word}` assigns to the environment and is not supported (`dialect` = "node" reads it)
+interpolation.env [compose]
+  refused: dotenv.edit: line 11, column 16: `${NAME:=word}` assigns to the environment and is not supported (`dialect` = "node" reads it)
+interpolation.env [node]
+  parses: 25 entries
+interpolation.env [systemd]
+  refused: dotenv.edit: line 38, column 7: '`' quotes are not enabled (`dialect` = "node" reads it)
+interpolation.env [posix]
+  refused: dotenv.edit: line 11, column 16: `${NAME:=word}` assigns to the environment and is not supported (`dialect` = "node" reads it)
+invalid.env [strict]
+  refused: dotenv.edit: line 3, column 1: expected a key, found '='
+invalid.env [compose]
+  refused: dotenv.edit: line 3, column 1: expected a key, found '='
+invalid.env [node]
+  refused: dotenv.edit: line 3, column 1: expected a key, found '='
+invalid.env [systemd]
+  refused: dotenv.edit: line 3, column 1: expected a key, found '='
+invalid.env [posix]
+  refused: dotenv.edit: line 3, column 1: expected a key, found '='
+laravel.env [strict]
+  parses: 33 entries
+laravel.env [compose]
+  parses: 33 entries
+laravel.env [node]
+  parses: 33 entries
+laravel.env [systemd]
+  parses: 33 entries
+laravel.env [posix]
+  parses: 33 entries
+latin1.env [strict]
+  refused: dotenv.edit: line 1, column 11: text is not valid UTF-8
+latin1.env [compose]
+  refused: dotenv.edit: line 1, column 11: text is not valid UTF-8
+latin1.env [node]
+  refused: dotenv.edit: line 1, column 11: text is not valid UTF-8
+latin1.env [systemd]
+  refused: dotenv.edit: line 1, column 11: text is not valid UTF-8
+latin1.env [posix]
+  refused: dotenv.edit: line 1, column 11: text is not valid UTF-8
+layered/.env [strict]
+  parses: 4 entries
+layered/.env [compose]
+  parses: 4 entries
+layered/.env [node]
+  parses: 4 entries
+layered/.env [systemd]
+  parses: 4 entries
+layered/.env [posix]
+  parses: 4 entries
+layered/.env.development [strict]
+  parses: 3 entries
+layered/.env.development [compose]
+  parses: 3 entries
+layered/.env.development [node]
+  parses: 3 entries
+layered/.env.development [systemd]
+  parses: 3 entries
+layered/.env.development [posix]
+  parses: 3 entries
+layered/.env.development.local [strict]
+  parses: 1 entries
+layered/.env.development.local [compose]
+  parses: 1 entries
+layered/.env.development.local [node]
+  parses: 1 entries
+layered/.env.development.local [systemd]
+  parses: 1 entries
+layered/.env.development.local [posix]
+  parses: 1 entries
+layered/.env.local [strict]
+  parses: 2 entries
+layered/.env.local [compose]
+  parses: 2 entries
+layered/.env.local [node]
+  parses: 2 entries
+layered/.env.local [systemd]
+  parses: 2 entries
+layered/.env.local [posix]
+  parses: 2 entries
+layered/.env.production [strict]
+  parses: 2 entries
+layered/.env.production [compose]
+  parses: 2 entries
+layered/.env.production [node]
+  parses: 2 entries
+layered/.env.production [systemd]
+  parses: 2 entries
+layered/.env.production [posix]
+  parses: 2 entries
+layered/.env.test [strict]
+  parses: 3 entries
+layered/.env.test [compose]
+  parses: 3 entries
+layered/.env.test [node]
+  parses: 3 entries
+layered/.env.test [systemd]
+  parses: 3 entries
+layered/.env.test [posix]
+  parses: 3 entries
+many-vars.env [strict]
+  parses: 500 entries
+many-vars.env [compose]
+  parses: 500 entries
+many-vars.env [node]
+  parses: 500 entries
+many-vars.env [systemd]
+  parses: 500 entries
+many-vars.env [posix]
+  parses: 500 entries
+multiline.env [strict]
+  refused: dotenv.edit: line 11, column 14: a newline is not allowed in this value (`dialect` = "node" reads it)
+multiline.env [compose]
+  refused: dotenv.edit: line 11, column 14: a newline is not allowed in this value (`dialect` = "node" reads it)
+multiline.env [node]
+  parses: 7 entries
+multiline.env [systemd]
+  refused: dotenv.edit: line 2, column 13: a newline is not allowed in this value (`dialect` = "node" reads it)
+multiline.env [posix]
+  refused: dotenv.edit: line 16, column 16: '`' quotes are not enabled (`dialect` = "node" reads it)
+no-trailing-newline.env [strict]
+  parses: 3 entries
+no-trailing-newline.env [compose]
+  parses: 3 entries
+no-trailing-newline.env [node]
+  parses: 3 entries
+no-trailing-newline.env [systemd]
+  parses: 3 entries
+no-trailing-newline.env [posix]
+  parses: 3 entries
+node-app.env.example [strict]
+  parses: 21 entries
+node-app.env.example [compose]
+  parses: 21 entries
+node-app.env.example [node]
+  parses: 21 entries
+node-app.env.example [systemd]
+  parses: 21 entries
+node-app.env.example [posix]
+  parses: 21 entries
+nul-byte.env [strict]
+  parses: 2 entries
+  edit refused: set-same NUL line 1: dotenv.edit: set: control character U+0000 cannot be written
+nul-byte.env [compose]
+  parses: 2 entries
+  edit refused: set-same NUL line 1: dotenv.edit: set: control character U+0000 cannot be written
+nul-byte.env [node]
+  parses: 2 entries
+  edit refused: set-same NUL line 1: dotenv.edit: set: control character U+0000 cannot be written
+nul-byte.env [systemd]
+  parses: 2 entries
+  edit refused: set-same NUL line 1: dotenv.edit: set: control character U+0000 cannot be written
+nul-byte.env [posix]
+  parses: 2 entries
+  edit refused: set-same NUL line 1: dotenv.edit: set: control character U+0000 cannot be written
+only-comments.env [strict]
+  parses: 0 entries
+only-comments.env [compose]
+  parses: 0 entries
+only-comments.env [node]
+  parses: 0 entries
+only-comments.env [systemd]
+  parses: 0 entries
+only-comments.env [posix]
+  parses: 0 entries
+only-newline.env [strict]
+  parses: 0 entries
+only-newline.env [compose]
+  parses: 0 entries
+only-newline.env [node]
+  parses: 0 entries
+only-newline.env [systemd]
+  parses: 0 entries
+only-newline.env [posix]
+  parses: 0 entries
+quotes.env [strict]
+  refused: dotenv.edit: line 5, column 10: '`' quotes are not enabled (`dialect` = "node" reads it)
+quotes.env [compose]
+  refused: dotenv.edit: line 5, column 10: '`' quotes are not enabled (`dialect` = "node" reads it)
+quotes.env [node]
+  parses: 17 entries
+quotes.env [systemd]
+  refused: dotenv.edit: line 5, column 10: '`' quotes are not enabled (`dialect` = "node" reads it)
+quotes.env [posix]
+  refused: dotenv.edit: line 5, column 10: '`' quotes are not enabled (`dialect` = "node" reads it)
+whitespace.env [strict]
+  refused: dotenv.edit: line 2, column 16: whitespace before `=` is not allowed (`dialect` = "compose" (fails later at line 9) or "node" (fails later at line 9) gets past this line)
+whitespace.env [compose]
+  refused: dotenv.edit: line 9, column 9: expected `=`, found 'S'
+whitespace.env [node]
+  refused: dotenv.edit: line 9, column 9: expected `=`, found 'S'
+whitespace.env [systemd]
+  refused: dotenv.edit: line 2, column 16: whitespace before `=` is not allowed (`dialect` = "compose" (fails later at line 9) or "node" (fails later at line 9) gets past this line)
+whitespace.env [posix]
+  refused: dotenv.edit: line 2, column 16: whitespace before `=` is not allowed (`dialect` = "compose" (fails later at line 9) or "node" (fails later at line 9) gets past this line)

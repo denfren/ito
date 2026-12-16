@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval_err(\"return json.to_string({a = {0/0}})\")"
+---
+runtime error: json serialize error: NaN has no JSON form at `a[1]`

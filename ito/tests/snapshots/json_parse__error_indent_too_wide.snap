@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval_err(\"return json.to_string({}, {indent = 99})\")"
+---
+runtime error: json.to_string: indent 99 is too wide: the limit is 16

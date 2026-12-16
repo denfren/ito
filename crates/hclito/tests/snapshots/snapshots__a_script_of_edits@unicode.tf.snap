@@ -1,0 +1,88 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/unicode.tf
+---
+=== insert_member (end)
+ünï = "ç"
+日本語 = ["✓", "😀"]
+combining = "e\u0301"
+added = "v"
+
+=== insert_member (front)
+added = [1, 2]
+ünï = "ç"
+日本語 = ["✓", "😀"]
+combining = "e\u0301"
+
+=== insert_item (block)
+ünï = "ç"
+日本語 = ["✓", "😀"]
+combining = "e\u0301"
+added_block "l" {
+  k = 1
+}
+
+=== set (first)
+ünï = { x = 1 }
+日本語 = ["✓", "😀"]
+combining = "e\u0301"
+
+=== remove (first)
+日本語 = ["✓", "😀"]
+combining = "e\u0301"
+
+=== rename (first)
+renamed = "ç"
+日本語 = ["✓", "😀"]
+combining = "e\u0301"
+
+=== leading comment (first)
+# a note
+ünï = "ç"
+日本語 = ["✓", "😀"]
+combining = "e\u0301"
+
+=== trailing comment (first)
+ünï = "ç" # a note
+日本語 = ["✓", "😀"]
+combining = "e\u0301"
+
+=== move (first to end)
+日本語 = ["✓", "😀"]
+combining = "e\u0301"
+ünï = "ç"
+
+=== remove (middle)
+ünï = "ç"
+combining = "e\u0301"
+
+=== remove, keeping comments (middle)
+ünï = "ç"
+combining = "e\u0301"
+
+=== move (middle to front)
+日本語 = ["✓", "😀"]
+ünï = "ç"
+combining = "e\u0301"
+
+=== leading comment (middle)
+ünï = "ç"
+# a note
+日本語 = ["✓", "😀"]
+combining = "e\u0301"
+
+=== clear leading comment (middle)
+ünï = "ç"
+日本語 = ["✓", "😀"]
+combining = "e\u0301"
+
+=== remove (last)
+ünï = "ç"
+日本語 = ["✓", "😀"]
+
+=== insert after last, then set last
+ünï = "ç"
+日本語 = ["✓", "😀"]
+combining = 0
+added = 1

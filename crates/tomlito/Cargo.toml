@@ -1,0 +1,29 @@
+[package]
+name = "tomlito"
+version = "0.1.0"
+edition = "2024"
+description = "A TOML 1.1 parser, value model and lossless editor that keeps comments and formatting"
+readme = "README.md"
+repository = "https://github.com/denfren/ito"
+keywords = ["toml", "parser", "editor", "lossless", "cst"]
+categories = ["parser-implementations", "text-processing"]
+license = "MIT"
+
+[dependencies]
+itocore.workspace = true
+num_enum = "0.7"
+rowan = "0.17"
+thiserror = "2"
+
+[dev-dependencies]
+ito-testkit = { path = "../ito-testkit" }
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+insta = "1"
+pretty_assertions = "1"
+proptest = "1"
+toml = "1.2.3"
+serde_json = "1"
+
+[[bench]]
+name = "tomlito"
+harness = false

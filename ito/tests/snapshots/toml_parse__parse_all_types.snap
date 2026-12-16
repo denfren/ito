@@ -1,0 +1,27 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "dump(r#\"\ns = \"str\"\ni = 42\nh = 0xff\nf = 1.5\nb = true\ndt = 1979-05-27T07:32:00Z\nld = 1979-05-27\nlt = 07:32:00\nodt = 1979-05-27 07:32:00.5+02:00\narr = [1, 2, 3]\nempty = []\n[tbl]\nk = \"v\"\n[[items]]\nn = 1\n[[items]]\nn = 2\n\"#)"
+---
+[table]
+arr = [array]
+  1 = number:1
+  2 = number:2
+  3 = number:3
+b = boolean:true
+dt = string:1979-05-27T07:32:00Z
+empty = [array]
+
+f = number:1.5
+h = number:255
+i = number:42
+items = [array]
+  1 = [table]
+    n = number:1
+  2 = [table]
+    n = number:2
+ld = string:1979-05-27
+lt = string:07:32:00
+odt = string:1979-05-27T07:32:00.5+02:00
+s = string:str
+tbl = [table]
+  k = string:v

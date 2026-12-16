@@ -1,25 +1,7 @@
-//! Integration tests for `proc.trap`/`proc.untrap`/`proc.exit`.
-//!
-//! These send a *real* signal to the running process (`kill(getpid(), sig)`,
-//! via a spawned `kill` subprocess so the signal genuinely arrives through
-//! the kernel rather than being simulated). `kill` targets a whole process,
-//! and Rust normally runs every `#[test]` in one file as a thread within one
-//! shared process/pid, so two tests using the same signal number could
-//! observe each other's deliveries. Putting each such test in its own
-//! `tests/*.rs` file sidesteps that: cargo gives every integration test file
-//! its own binary and so its own process. Do not move these into a shared
-//! file, and do not add a second test here that traps the same signal number
-//! as another test in this file.
-//!
-//! `host_io` (and so `proc` itself) exists only under `ito`, so these
-//! all drive the compiled `ito` binary via `assert_cmd`.
-
 use assert_cmd::Command;
 use assert_cmd::assert::Assert;
 use predicates::prelude::*;
 
-/// Runs a script given as source. A script is always a path, so the source is
-/// written to a temporary file first; the file outlives the run.
 trait RunScript {
     fn run_script(&mut self, src: &str) -> Assert;
 }
@@ -37,14 +19,6 @@ fn ito() -> Command {
     Command::cargo_bin("ito").unwrap()
 }
 
-/// A script fragment that signals this same process and gives the trap
-/// worker a real chance to run before the script (and so the process) ends.
-///
-/// `task.wait` yields back to the runtime, which is what lets a `spawn_local`
-/// trap worker actually be polled -- a script with no `await` between
-/// sending the signal and exiting could race its own trap the same way an
-/// external `kill` immediately after `proc.trap` would (see the `settle`
-/// helper this replaces from the unit tests).
 fn signal_self_and_wait(name: &str) -> String {
     format!(
         r#"proc.command({{ "kill", "-{name}", tostring(proc.pid()) }}):run()
@@ -132,12 +106,6 @@ fn untrap_then_retrap_reuses_the_worker() {
         .stdout(predicate::str::contains("hits=1 last=second"));
 }
 
-/// A signal nothing has ever trapped keeps its kernel default -- which, for
-/// SIGTERM, is to terminate the process. This is the "no built-in reaction"
-/// contract `main_with`'s doc comment describes: `ito` installs no handler of
-/// its own, so an unrelated SIGTERM still ends the run exactly as it always
-/// did, whether or not the script happens to use `proc.trap` for something
-/// else.
 #[test]
 fn an_untrapped_signal_keeps_its_default_disposition() {
     let script = r#"

@@ -15,7 +15,6 @@ fn no_script_lists_scripts_and_exits_zero() {
         .args(["-C", dir.path().to_str().unwrap()])
         .assert()
         .success()
-        // Listed as the path you would type, since that is how scripts are run.
         .stdout(predicate::str::contains("ito ./deploy.lua"))
         .stdout(predicate::str::contains("ito --help"))
         .stdout(predicate::str::contains("ito --doc"));

@@ -1,0 +1,16 @@
+---
+source: ito/tests/hcl_edit.rs
+expression: out
+---
+# generated
+# by ito
+# the a
+a = 1
+long_name = {
+    x = 1
+}
+
+# a block
+b {
+    k = 1
+}

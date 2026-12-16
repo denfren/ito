@@ -1,0 +1,35 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/anchor/properties_only_document.yml
+---
+STREAM@0..44
+  DOCUMENT@0..6
+    DIRECTIVES_END@0..3 "---"
+    WHITESPACE@3..4 " "
+    NODE_PROPERTIES@4..6
+      ANCHOR@4..6 "&a"
+    NULL_SCALAR@6..6
+  NEWLINE@6..7 "\n"
+  DOCUMENT@7..30
+    DIRECTIVES_END@7..10 "---"
+    WHITESPACE@10..11 " "
+    NODE_PROPERTIES@11..16
+      TAG@11..16 "!!str"
+    NULL_SCALAR@16..16
+    NEWLINE@16..17 "\n"
+    COMMENT@17..26 "# comment"
+    NEWLINE@26..27 "\n"
+    DOCUMENT_END@27..30 "..."
+  NEWLINE@30..31 "\n"
+  DOCUMENT@31..33
+    NODE_PROPERTIES@31..33
+      ANCHOR@31..33 "&b"
+    NULL_SCALAR@33..33
+  NEWLINE@33..34 "\n"
+  DOCUMENT@34..43
+    DIRECTIVES_END@34..37 "---"
+    NEWLINE@37..38 "\n"
+    SCALAR@38..43
+      PLAIN_SCALAR@38..43 "after"
+  NEWLINE@43..44 "\n"

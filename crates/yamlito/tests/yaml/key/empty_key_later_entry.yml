@@ -1,0 +1,5 @@
+key: value
+: empty key
+!!null : tagged
+"quoted":
+: # both empty

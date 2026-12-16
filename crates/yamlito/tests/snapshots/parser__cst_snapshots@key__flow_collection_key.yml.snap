@@ -1,0 +1,112 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/key/flow_collection_key.yml
+---
+STREAM@0..137
+  DOCUMENT@0..136
+    BLOCK_MAPPING@0..136
+      BLOCK_MAPPING_ENTRY@0..13
+        FLOW_SEQUENCE@0..6
+          L_BRACKET@0..1 "["
+          FLOW_SEQUENCE_ENTRY@1..5
+            SCALAR@1..5
+              PLAIN_SCALAR@1..5 "flow"
+          R_BRACKET@5..6 "]"
+        COLON@6..7 ":"
+        WHITESPACE@7..8 " "
+        SCALAR@8..13
+          PLAIN_SCALAR@8..13 "block"
+      NEWLINE@13..14 "\n"
+      BLOCK_MAPPING_ENTRY@14..84
+        FLOW_MAPPING@14..42
+          L_BRACE@14..15 "{"
+          WHITESPACE@15..16 " "
+          FLOW_MAPPING_ENTRY@16..28
+            SCALAR@16..21
+              PLAIN_SCALAR@16..21 "first"
+            COLON@21..22 ":"
+            WHITESPACE@22..23 " "
+            SCALAR@23..28
+              PLAIN_SCALAR@23..28 "Sammy"
+          COMMA@28..29 ","
+          WHITESPACE@29..30 " "
+          FLOW_MAPPING_ENTRY@30..41
+            SCALAR@30..34
+              PLAIN_SCALAR@30..34 "last"
+            COLON@34..35 ":"
+            WHITESPACE@35..36 " "
+            SCALAR@36..40
+              PLAIN_SCALAR@36..40 "Sosa"
+            WHITESPACE@40..41 " "
+          R_BRACE@41..42 "}"
+        COLON@42..43 ":"
+        NEWLINE@43..44 "\n"
+        COMMENT@44..57 "# Statistics:"
+        NEWLINE@57..58 "\n"
+        BLOCK_MAPPING@58..84
+          BLOCK_MAPPING_ENTRY@58..84
+            WHITESPACE@58..60 "  "
+            SCALAR@60..62
+              PLAIN_SCALAR@60..62 "hr"
+            COLON@62..63 ":"
+            WHITESPACE@63..65 "  "
+            COMMENT@65..76 "# Home runs"
+            NEWLINE@76..77 "\n"
+            WHITESPACE@77..82 "     "
+            SCALAR@82..84
+              PLAIN_SCALAR@82..84 "65"
+      NEWLINE@84..85 "\n"
+      BLOCK_MAPPING_ENTRY@85..105
+        NODE_PROPERTIES@85..87
+          ANCHOR@85..87 "&k"
+        WHITESPACE@87..88 " "
+        FLOW_SEQUENCE@88..94
+          L_BRACKET@88..89 "["
+          FLOW_SEQUENCE_ENTRY@89..90
+            SCALAR@89..90
+              PLAIN_SCALAR@89..90 "a"
+          COMMA@90..91 ","
+          WHITESPACE@91..92 " "
+          FLOW_SEQUENCE_ENTRY@92..93
+            SCALAR@92..93
+              PLAIN_SCALAR@92..93 "b"
+          R_BRACKET@93..94 "]"
+        WHITESPACE@94..95 " "
+        COLON@95..96 ":"
+        WHITESPACE@96..97 " "
+        SCALAR@97..105
+          PLAIN_SCALAR@97..105 "anchored"
+      NEWLINE@105..106 "\n"
+      BLOCK_MAPPING_ENTRY@106..136
+        SCALAR@106..112
+          PLAIN_SCALAR@106..112 "nested"
+        COLON@112..113 ":"
+        NEWLINE@113..114 "\n"
+        BLOCK_MAPPING@114..136
+          BLOCK_MAPPING_ENTRY@114..125
+            WHITESPACE@114..116 "  "
+            FLOW_MAPPING@116..122
+              L_BRACE@116..117 "{"
+              FLOW_MAPPING_ENTRY@117..121
+                SCALAR@117..118
+                  PLAIN_SCALAR@117..118 "x"
+                COLON@118..119 ":"
+                WHITESPACE@119..120 " "
+                SCALAR@120..121
+                  PLAIN_SCALAR@120..121 "1"
+              R_BRACE@121..122 "}"
+            COLON@122..123 ":"
+            WHITESPACE@123..124 " "
+            SCALAR@124..125
+              PLAIN_SCALAR@124..125 "y"
+          NEWLINE@125..126 "\n"
+          BLOCK_MAPPING_ENTRY@126..136
+            WHITESPACE@126..128 "  "
+            SCALAR@128..133
+              PLAIN_SCALAR@128..133 "plain"
+            COLON@133..134 ":"
+            WHITESPACE@134..135 " "
+            SCALAR@135..136
+              PLAIN_SCALAR@135..136 "z"
+  NEWLINE@136..137 "\n"

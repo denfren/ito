@@ -1,0 +1,9 @@
+---
+source: tests/snapshots.rs
+expression: "dump(&parse(\"{}\").unwrap())"
+---
+STREAM@0..2
+  DOCUMENT@0..2
+    OBJECT@0..2
+      L_BRACE@0..1 "{"
+      R_BRACE@1..2 "}"

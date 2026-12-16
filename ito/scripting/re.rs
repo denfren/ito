@@ -1,34 +1,9 @@
-//! `re` module: regular expressions over strings.
-//!
-//! A thin, pure-computation wrapper around the `regex` crate's **bytes** API, so
-//! text need not be valid UTF-8 (a Luau string is a byte sequence). Patterns use
-//! that crate's RE2/Perl-style syntax (no backreferences or look-around); the
-//! pattern itself must be UTF-8. Numbers are *not* coerced to strings: a
-//! non-string `pattern` or `text` raises.
-//!
-//! Every function has the pattern as its first argument. Patterns are compiled
-//! once and cached (a small per-thread table), and `re.compile(pattern)` returns
-//! a handle whose methods are the same functions without the pattern argument.
-//!
-//! - `re.is_match(p, text)` — `true` if `p` matches anywhere.
-//! - `re.match(p, text)` — the capture table if `p` matches the *whole* text.
-//! - `re.find(p, text)` — `match, start, end` (1-based inclusive, like
-//!   `string.find`) of the first match, or `nil`.
-//! - `re.find_all(p, text)` — every non-overlapping match, as strings.
-//! - `re.count(p, text)` — how many non-overlapping matches.
-//! - `re.captures(p, text)` / `re.captures_all(p, text)` — capture table(s):
-//!   integer keys `0` (whole match), `1`, `2`, … and named groups under their
-//!   name; groups that did not participate are omitted.
-//! - `re.replace(p, text, rep)` / `re.replace_all(p, text, rep[, n])` — `rep` is
-//!   a template (`$1`, `${name}`, `$$`; an unknown group raises) or a function
-//!   taking the capture table and returning the replacement.
-//! - `re.split(p, text[, n])` — pieces between matches (at most `n` pieces).
-//! - `re.escape(text)` — `text` with every metacharacter escaped.
-
+use crate::scripting::args::{LuaExt, Methods};
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::scripting::codec::Array;
 use mlua::{Lua, LuaString, MultiValue, ObjectLike, Table, UserData, UserDataMethods, Value};
 use regex::bytes::{Captures, Regex};
 
@@ -38,12 +13,11 @@ fn err(msg: String) -> mlua::Error {
     mlua::Error::runtime(msg)
 }
 
-/// A compiled pattern. Cheap to clone (everything is shared).
 #[derive(Clone)]
 struct Re {
     re: Regex,
     pattern: Rc<str>,
-    /// `\A(?:pattern)\z`, compiled on first use by `match`.
+
     full: Rc<OnceCell<Regex>>,
 }
 
@@ -51,7 +25,6 @@ thread_local! {
     static CACHE: RefCell<HashMap<String, Re>> = RefCell::new(HashMap::new());
 }
 
-/// Most patterns kept before the cache is dropped and refilled.
 const CACHE_LIMIT: usize = 256;
 
 fn compile(func: &str, pattern: &str) -> Result<Re> {
@@ -75,7 +48,6 @@ fn compile(func: &str, pattern: &str) -> Result<Re> {
     Ok(re)
 }
 
-/// A string argument, exactly: no number-to-string coercion.
 fn str_arg(func: &str, what: &str, v: Option<&Value>) -> Result<LuaString> {
     match v {
         Some(Value::String(s)) => Ok(s.clone()),
@@ -93,9 +65,6 @@ fn pattern_arg(func: &str, v: Option<&Value>) -> Result<String> {
         .map_err(|_| err(format!("re.{func}: pattern must be valid UTF-8")))
 }
 
-/// Build a capture table for `caps`: integer keys `0` (whole match), `1`, `2`,
-/// …, and named groups also under their name. Non-participating groups are
-/// omitted. The same shape `fs.finder():grep()` reports in `captures`.
 fn captures_to_table(lua: &Lua, re: &Regex, caps: &Captures) -> Result<Table> {
     let map = lua.create_table()?;
     for (i, group) in caps.iter().enumerate() {
@@ -111,8 +80,6 @@ fn captures_to_table(lua: &Lua, re: &Regex, caps: &Captures) -> Result<Table> {
     Ok(map)
 }
 
-/// Check every `$ref` in a replacement template names a real group, so a typo
-/// raises instead of silently expanding to `""`.
 fn check_template(func: &str, re: &Regex, rep: &[u8]) -> Result<()> {
     let names: Vec<&str> = re.capture_names().flatten().collect();
     let mut i = 0;
@@ -136,7 +103,7 @@ fn check_template(func: &str, re: &Regex, rep: &[u8]) -> Result<()> {
                     .iter()
                     .take_while(|b| b.is_ascii_alphanumeric() || **b == b'_')
                     .count();
-                // A bare `$` followed by anything else is a literal `$`.
+
                 if len > 0 {
                     check_ref(func, re, &names, &rep[i..i + len])?;
                 }
@@ -156,7 +123,9 @@ fn check_ref(func: &str, re: &Regex, names: &[&str], name: &[u8]) -> Result<()> 
     if ok {
         Ok(())
     } else {
-        Err(err(format!("re.{func}: unknown group {name:?} in replacement")))
+        Err(err(format!(
+            "re.{func}: unknown group {name:?} in replacement"
+        )))
     }
 }
 
@@ -212,7 +181,6 @@ impl Re {
     }
 }
 
-/// A limit argument: absent means unlimited; otherwise a positive integer.
 fn limit_arg(func: &str, v: Option<&Value>) -> Result<usize> {
     match v {
         None | Some(Value::Nil) => Ok(usize::MAX),
@@ -222,10 +190,9 @@ fn limit_arg(func: &str, v: Option<&Value>) -> Result<usize> {
     }
 }
 
-/// The methods, named as the module functions are. Each takes its arguments
-/// after the pattern as a `MultiValue`.
 impl UserData for Re {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "rx");
         methods.add_method("is_match", |_, re, args: MultiValue| {
             let text = str_arg("is_match", "text", args.front())?;
             Ok(re.re.is_match(&text.as_bytes()))
@@ -261,6 +228,7 @@ impl UserData for Re {
                 .find_iter(&text.as_bytes())
                 .map(|m| lua.create_string(m.as_bytes()))
                 .collect::<Result<Vec<_>>>()
+                .map(Array)
         });
 
         methods.add_method("count", |_, re, args: MultiValue| {
@@ -282,6 +250,7 @@ impl UserData for Re {
                 .captures_iter(&text.as_bytes())
                 .map(|caps| captures_to_table(lua, &re.re, &caps))
                 .collect::<Result<Vec<_>>>()
+                .map(Array)
         });
 
         methods.add_method("replace", |lua, re, args: MultiValue| {
@@ -310,17 +279,18 @@ impl UserData for Re {
                 .into_iter()
                 .map(|p| lua.create_string(p))
                 .collect::<Result<Vec<_>>>()
+                .map(Array)
         });
 
-        methods.add_meta_method("__tostring", |_, re, ()| Ok(format!("re({:?})", &*re.pattern)));
+        methods.add_meta_method("__tostring", |_, re, ()| {
+            Ok(format!("re({:?})", &*re.pattern))
+        });
     }
 }
 
-/// Register the `re` module on `lua`.
 pub fn register(lua: &Lua) -> Result<()> {
     let module = lua.create_table()?;
 
-    // re.<name>(pattern, ...) -> re.compile(pattern):<name>(...)
     for name in [
         "is_match",
         "match",
@@ -335,25 +305,30 @@ pub fn register(lua: &Lua) -> Result<()> {
     ] {
         module.set(
             name,
-            lua.create_function(move |lua, mut args: MultiValue| {
+            lua.function(format!("re.{name}"), move |lua, mut args: MultiValue| {
+                let text = args.pop_front();
                 let pattern = pattern_arg(name, args.front())?;
                 args.pop_front();
+                if let Some(text) = text {
+                    args.push_front(text);
+                }
                 let re = compile(name, &pattern)?;
-                lua.create_userdata(re)?.call_method::<MultiValue>(name, args)
+                lua.create_userdata(re)?
+                    .call_method::<MultiValue>(name, args)
             })?,
         )?;
     }
 
-    // re.compile(pattern) -> Re
     module.set(
         "compile",
-        lua.create_function(|_, pattern: Value| compile("compile", &pattern_arg("compile", Some(&pattern))?))?,
+        lua.function("re.compile", |_, pattern: Value| {
+            compile("compile", &pattern_arg("compile", Some(&pattern))?)
+        })?,
     )?;
 
-    // re.escape(text) -> string
     module.set(
         "escape",
-        lua.create_function(|lua, text: Value| {
+        lua.function("re.escape", |lua, text: Value| {
             let text = str_arg("escape", "text", Some(&text))?;
             let s = text
                 .to_str()
@@ -390,40 +365,56 @@ mod tests {
     }
 
     fn eval_err(src: &str) -> String {
-        lua().load(src).eval::<Value>().expect_err("must raise").to_string()
+        lua()
+            .load(src)
+            .eval::<Value>()
+            .expect_err("must raise")
+            .to_string()
     }
 
     #[test]
     fn is_match() {
-        assert!(eval_bool(r#"return re.is_match([[\d+]], "abc123")"#));
-        assert!(!eval_bool(r#"return re.is_match([[\d+]], "abc")"#));
+        assert!(eval_bool(r#"return re.is_match("abc123", [[\d+]])"#));
+        assert!(!eval_bool(r#"return re.is_match("abc", [[\d+]])"#));
     }
 
     #[test]
     fn find_returns_positions() {
-        assert_eq!(eval_string(r#"return re.find([[\d+]], "a12b34")"#), "12");
+        assert_eq!(eval_string(r#"return re.find("a12b34", [[\d+]])"#), "12");
         assert_eq!(
-            eval_string(r#"local m, s, e = re.find([[\d+]], "a12b34") return m .. s .. e"#),
+            eval_string(r#"local m, s, e = re.find("a12b34", [[\d+]]) return m .. s .. e"#),
             "1223"
         );
         assert_eq!(
-            lua().load(r#"return re.find("x", "abc")"#).eval::<Value>().unwrap(),
+            lua()
+                .load(r#"return re.find("abc", "x")"#)
+                .eval::<Value>()
+                .unwrap(),
             Value::Nil
         );
     }
 
     #[test]
     fn find_all_and_count() {
-        assert_eq!(eval_strings(r#"return re.find_all([[\d+]], "a12b34")"#), ["12", "34"]);
-        assert!(eval_strings(r#"return re.find_all([[\d+]], "abc")"#).is_empty());
-        assert_eq!(lua().load(r#"return re.count([[\d]], "a1b22")"#).eval::<i64>().unwrap(), 3);
+        assert_eq!(
+            eval_strings(r#"return re.find_all("a12b34", [[\d+]])"#),
+            ["12", "34"]
+        );
+        assert!(eval_strings(r#"return re.find_all("abc", [[\d+]])"#).is_empty());
+        assert_eq!(
+            lua()
+                .load(r#"return re.count("a1b22", [[\d]])"#)
+                .eval::<i64>()
+                .unwrap(),
+            3
+        );
     }
 
     #[test]
     fn captures_use_integer_keys() {
         let lua = lua();
         let m = lua
-            .load(r#"return re.captures("(?<y>\\d{4})-(\\d{2})", "2026-06")"#)
+            .load(r#"return re.captures("2026-06", "(?<y>\\d{4})-(\\d{2})")"#)
             .eval::<Table>()
             .expect("eval table");
         assert_eq!(m.get::<String>(0).unwrap(), "2026-06");
@@ -431,7 +422,7 @@ mod tests {
         assert_eq!(m.get::<String>(2).unwrap(), "06");
         assert_eq!(m.get::<String>("y").unwrap(), "2026");
         assert_eq!(
-            lua.load(r#"local y, mo = unpack(re.captures("(\\d+)-(\\d+)", "1-2")) return y .. mo"#)
+            lua.load(r#"local y, mo = unpack(re.captures("1-2", "(\\d+)-(\\d+)")) return y .. mo"#)
                 .eval::<String>()
                 .unwrap(),
             "12"
@@ -441,7 +432,10 @@ mod tests {
     #[test]
     fn captures_no_match_is_nil() {
         assert_eq!(
-            lua().load(r#"return re.captures("\\d+", "abc")"#).eval::<Value>().unwrap(),
+            lua()
+                .load(r#"return re.captures("abc", "\\d+")"#)
+                .eval::<Value>()
+                .unwrap(),
             Value::Nil
         );
     }
@@ -449,7 +443,7 @@ mod tests {
     #[test]
     fn captures_all() {
         let arr = lua()
-            .load(r#"return re.captures_all("(\\d)(\\w)", "1a2b")"#)
+            .load(r#"return re.captures_all("1a2b", "(\\d)(\\w)")"#)
             .eval::<Vec<Table>>()
             .expect("eval array");
         assert_eq!(arr.len(), 2);
@@ -457,72 +451,106 @@ mod tests {
 
     #[test]
     fn match_is_anchored_over_the_whole_text() {
-        assert!(eval_bool(r#"return re.match("a|ab", "ab") ~= nil"#));
-        assert!(eval_bool(r#"return re.match("b", "ab") == nil"#));
-        assert_eq!(eval_string(r#"return re.match("(a)b", "ab")[1]"#), "a");
+        assert!(eval_bool(r#"return re.match("ab", "a|ab") ~= nil"#));
+        assert!(eval_bool(r#"return re.match("ab", "b") == nil"#));
+        assert_eq!(eval_string(r#"return re.match("ab", "(a)b")[1]"#), "a");
     }
 
     #[test]
     fn replace_first_and_all_with_limit() {
-        assert_eq!(eval_string(r#"return re.replace("\\d", "a1b2", "X")"#), "aXb2");
-        assert_eq!(eval_string(r#"return re.replace_all("\\d", "a1b2", "X")"#), "aXbX");
-        assert_eq!(eval_string(r#"return re.replace_all("\\d", "1234", "X", 2)"#), "XX34");
+        assert_eq!(
+            eval_string(r#"return re.replace("a1b2", "\\d", "X")"#),
+            "aXb2"
+        );
+        assert_eq!(
+            eval_string(r#"return re.replace_all("a1b2", "\\d", "X")"#),
+            "aXbX"
+        );
+        assert_eq!(
+            eval_string(r#"return re.replace_all("1234", "\\d", "X", 2)"#),
+            "XX34"
+        );
     }
 
     #[test]
     fn replace_with_group_reference_and_function() {
         assert_eq!(
-            eval_string(r#"return re.replace_all("(\\w)(\\d)", "a1 b2", "$2$1")"#),
+            eval_string(r#"return re.replace_all("a1 b2", "(\\w)(\\d)", "$2$1")"#),
             "1a 2b"
         );
         assert_eq!(
-            eval_string(r#"return re.replace_all("(?<n>\\d)", "a1b2", "${n}${n}")"#),
+            eval_string(r#"return re.replace_all("a1b2", "(?<n>\\d)", "${n}${n}")"#),
             "a11b22"
         );
         assert_eq!(
-            eval_string(r#"return re.replace_all("\\d", "a1b2", function(m) return "<" .. m[0] .. ">" end)"#),
+            eval_string(
+                r#"return re.replace_all("a1b2", "\\d", function(m) return "<" .. m[0] .. ">" end)"#
+            ),
             "a<1>b<2>"
         );
-        assert!(eval_err(r#"return re.replace("\\d", "a1", function() return 1 end)"#).contains("must return a string"));
+        assert!(
+            eval_err(r#"return re.replace("a1", "\\d", function() return 1 end)"#)
+                .contains("must return a string")
+        );
     }
 
     #[test]
     fn unknown_group_in_replacement_raises() {
         for rep in ["$2", "${nope}", "$nope"] {
-            let e = eval_err(&format!(r#"return re.replace("(a)", "a", "{rep}")"#));
+            let e = eval_err(&format!(r#"return re.replace("a", "(a)", "{rep}")"#));
             assert!(e.contains("unknown group"), "{rep}: {e}");
         }
-        assert_eq!(eval_string(r#"return re.replace("a", "a", "$$ and $ ")"#), "$ and $ ");
+        assert_eq!(
+            eval_string(r#"return re.replace("a", "a", "$$ and $ ")"#),
+            "$ and $ "
+        );
     }
 
     #[test]
     fn split_edge_cases() {
-        assert_eq!(eval_strings(r#"return re.split(",\\s*", "a, b,c")"#), ["a", "b", "c"]);
-        assert_eq!(eval_strings(r#"return re.split(",", "")"#), [""]);
-        assert_eq!(eval_strings(r#"return re.split(",", ",a,")"#), ["", "a", ""]);
-        assert_eq!(eval_strings(r#"return re.split(",", "a,b,c", 2)"#), ["a", "b,c"]);
+        assert_eq!(
+            eval_strings(r#"return re.split("a, b,c", ",\\s*")"#),
+            ["a", "b", "c"]
+        );
+        assert_eq!(eval_strings(r#"return re.split("", ",")"#), [""]);
+        assert_eq!(
+            eval_strings(r#"return re.split(",a,", ",")"#),
+            ["", "a", ""]
+        );
+        assert_eq!(
+            eval_strings(r#"return re.split("a,b,c", ",", 2)"#),
+            ["a", "b,c"]
+        );
     }
 
     #[test]
     fn escape_and_compile() {
         assert_eq!(eval_string(r#"return re.escape("a.b*c")"#), r"a\.b\*c");
-        assert!(eval_bool(r#"local r = re.compile("^a+$") return r:is_match("aaa") and not r:is_match("b")"#));
-        assert_eq!(eval_string(r#"return re.compile("(\\d)"):replace_all("a1b2", "[$1]")"#), "a[1]b[2]");
+        assert!(eval_bool(
+            r#"local r = re.compile("^a+$") return r:is_match("aaa") and not r:is_match("b")"#
+        ));
+        assert_eq!(
+            eval_string(r#"return re.compile("(\\d)"):replace_all("a1b2", "[$1]")"#),
+            "a[1]b[2]"
+        );
     }
 
     #[test]
     fn non_utf8_text_and_no_number_coercion() {
         assert_eq!(
-            lua().load(r#"return re.count("a", "a\xff\xfea")"#).eval::<i64>().unwrap(),
+            lua()
+                .load(r#"return re.count("a\xff\xfea", "a")"#)
+                .eval::<i64>()
+                .unwrap(),
             2
         );
-        assert!(eval_err(r#"return re.find("1", 123)"#).contains("text must be a string"));
-        assert!(eval_err(r#"return re.find(1, "1")"#).contains("pattern must be a string"));
+        assert!(eval_err(r#"return re.find(123, "1")"#).contains("text must be a string"));
+        assert!(eval_err(r#"return re.find("1", 1)"#).contains("pattern must be a string"));
     }
 
     #[test]
     fn invalid_pattern_names_function_and_pattern() {
-        let e = eval_err(r#"return re.is_match("(", "x")"#);
+        let e = eval_err(r#"return re.is_match("x", "(")"#);
         assert!(e.contains("re.is_match") && e.contains("\"(\""), "{e}");
     }
 }

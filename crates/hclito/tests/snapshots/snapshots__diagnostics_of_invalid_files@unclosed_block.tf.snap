@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/unclosed_block.tf
+---
+3:0 Syntax unclosed block: expected `}`
+-- value: Syntax at byte 12: unclosed block: expected `}`

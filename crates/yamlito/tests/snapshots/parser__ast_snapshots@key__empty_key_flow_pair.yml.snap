@@ -1,0 +1,52 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::ast_string(&tree)"
+input_file: crates/yamlito/tests/yaml/key/empty_key_flow_pair.yml
+---
+Stream
+  Document
+    BlockSequence (3 entries)
+      FlowSequence (1 entries)
+        FlowMapping (1 entries)
+          Entry
+            Key
+              Null
+            Value
+              Scalar [plain] "empty key"
+                decoded="empty key" value=String("empty key")
+      FlowSequence (3 entries)
+        FlowMapping (1 entries)
+          Entry
+            Key
+              Null
+            Value
+              Scalar [plain] "x"
+                decoded="x" value=String("x")
+        FlowMapping (1 entries)
+          Entry
+            Key
+              Null
+                NodeProperties
+                  anchor &a
+            Value
+              Scalar [plain] "y"
+                decoded="y" value=String("y")
+        FlowMapping (1 entries)
+          Entry
+            Key
+              Null
+            Value
+              Null
+      FlowMapping (2 entries)
+        Entry
+          Key
+            Null
+          Value
+            Null
+        Entry
+          Key
+            Scalar [plain] "a"
+              decoded="a" value=String("a")
+          Value
+            Scalar [plain] "1"
+              decoded="1" value=Int(1)

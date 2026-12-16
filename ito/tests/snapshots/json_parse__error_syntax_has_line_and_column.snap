@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval_err(\"return json.parse('{\\\\n  \\\"a\\\": ,\\\\n}')\")"
+---
+runtime error: json.parse: expected a value, found ',' at line 2, column 8

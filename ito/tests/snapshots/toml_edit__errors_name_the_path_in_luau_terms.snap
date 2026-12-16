@@ -1,0 +1,6 @@
+---
+source: ito/tests/toml_edit.rs
+assertion_line: 147
+expression: "run(r#\"c:remove({\"package\", \"nope\"})\"#)"
+---
+ERR: runtime error: toml.edit: nothing at package.nope

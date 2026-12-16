@@ -1,12 +1,7 @@
-//! Integration tests for the script's own arguments: everything after
-//! `SCRIPT` reaches it verbatim as `argv`, and the binary's flags go before it.
-
 use assert_cmd::Command;
 use assert_cmd::assert::Assert;
 use predicates::prelude::*;
 
-/// Runs a script given as source, followed by `args`. A script is always a
-/// path, so the source is written to a temporary file first.
 trait RunScript {
     fn run_script(&mut self, src: &str, args: &[&str]) -> Assert;
 }
@@ -28,7 +23,6 @@ fn ied() -> Command {
     Command::cargo_bin("ied").unwrap()
 }
 
-/// Prints `argv` as `<count> <a|b|...>`.
 const ECHO: &str = r#"print(#argv .. " " .. table.concat(argv, "|"))"#;
 
 #[test]
@@ -49,7 +43,6 @@ fn argv_is_empty_without_arguments() {
 
 #[test]
 fn argv_does_not_start_with_the_program_name() {
-    // Unlike a C argv, element 1 is the first *given* argument.
     ito()
         .run_script(r#"print(argv[1])"#, &["first"])
         .success()
@@ -58,7 +51,6 @@ fn argv_does_not_start_with_the_program_name() {
 
 #[test]
 fn script_arguments_are_not_parsed_by_clap() {
-    // `--nope` would be an unknown flag before SCRIPT, and is just a string after.
     ito()
         .run_script(ECHO, &["--nope"])
         .success()
@@ -67,8 +59,6 @@ fn script_arguments_are_not_parsed_by_clap() {
 
 #[test]
 fn the_binarys_own_flags_after_the_script_belong_to_the_script() {
-    // None of these is intercepted: not `-v`, not an early exit like `--doc`,
-    // not `-C` with its value, and not a `--` terminator.
     ito()
         .run_script(ECHO, &["-v", "--doc", "-C", "/nowhere", "--", "x"])
         .success()
@@ -85,7 +75,6 @@ fn a_former_separator_is_an_ordinary_argument() {
 
 #[test]
 fn flags_before_the_script_are_the_binarys() {
-    // `-C` still applies when it comes first, and does not reach `argv`.
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("marker.txt"), "here").unwrap();
     ito()

@@ -1,0 +1,6 @@
+---
+source: ito/tests/toml_edit.rs
+assertion_line: 149
+expression: "run(r#\"c:set({\"list\", 1}, 1)\"#)"
+---
+ERR: runtime error: toml.edit: nothing at list

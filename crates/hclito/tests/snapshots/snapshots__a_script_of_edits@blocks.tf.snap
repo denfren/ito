@@ -1,0 +1,230 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/blocks.tf
+---
+=== insert_member (end)
+empty {}
+one_line { a = 1 }
+labelled "x" "y" {
+  a = 1
+}
+quoted_label "has space" {
+}
+repeated {
+  id = 1
+}
+repeated {
+  id = 2
+}
+outer {
+  middle {
+    inner {
+      deep = true
+    }
+  }
+}
+semi { a = 1 }
+added = "v"
+
+=== insert_member (front)
+added = [1, 2]
+empty {}
+one_line { a = 1 }
+labelled "x" "y" {
+  a = 1
+}
+quoted_label "has space" {
+}
+repeated {
+  id = 1
+}
+repeated {
+  id = 2
+}
+outer {
+  middle {
+    inner {
+      deep = true
+    }
+  }
+}
+semi { a = 1 }
+
+=== insert_item (block)
+empty {}
+one_line { a = 1 }
+labelled "x" "y" {
+  a = 1
+}
+quoted_label "has space" {
+}
+repeated {
+  id = 1
+}
+repeated {
+  id = 2
+}
+outer {
+  middle {
+    inner {
+      deep = true
+    }
+  }
+}
+semi { a = 1 }
+added_block "l" {
+  k = 1
+}
+
+=== set (first)
+refused: $."empty": expected an entry or an expression, found a block
+=== remove (first)
+one_line { a = 1 }
+labelled "x" "y" {
+  a = 1
+}
+quoted_label "has space" {
+}
+repeated {
+  id = 1
+}
+repeated {
+  id = 2
+}
+outer {
+  middle {
+    inner {
+      deep = true
+    }
+  }
+}
+semi { a = 1 }
+
+=== rename (first)
+renamed {}
+one_line { a = 1 }
+labelled "x" "y" {
+  a = 1
+}
+quoted_label "has space" {
+}
+repeated {
+  id = 1
+}
+repeated {
+  id = 2
+}
+outer {
+  middle {
+    inner {
+      deep = true
+    }
+  }
+}
+semi { a = 1 }
+
+=== leading comment (first)
+# a note
+empty {}
+one_line { a = 1 }
+labelled "x" "y" {
+  a = 1
+}
+quoted_label "has space" {
+}
+repeated {
+  id = 1
+}
+repeated {
+  id = 2
+}
+outer {
+  middle {
+    inner {
+      deep = true
+    }
+  }
+}
+semi { a = 1 }
+
+=== trailing comment (first)
+empty {} # a note
+one_line { a = 1 }
+labelled "x" "y" {
+  a = 1
+}
+quoted_label "has space" {
+}
+repeated {
+  id = 1
+}
+repeated {
+  id = 2
+}
+outer {
+  middle {
+    inner {
+      deep = true
+    }
+  }
+}
+semi { a = 1 }
+
+=== move (first to end)
+one_line { a = 1 }
+labelled "x" "y" {
+  a = 1
+}
+quoted_label "has space" {
+}
+repeated {
+  id = 1
+}
+repeated {
+  id = 2
+}
+outer {
+  middle {
+    inner {
+      deep = true
+    }
+  }
+}
+semi { a = 1 }
+empty {}
+
+=== remove (middle)
+refused: key "repeated" occurs more than once at $ (entry 4 (byte 86) and entry 5 (byte 108)); address one by position
+=== remove, keeping comments (middle)
+refused: key "repeated" occurs more than once at $ (entry 4 (byte 86) and entry 5 (byte 108)); address one by position
+=== move (middle to front)
+refused: key "repeated" occurs more than once at $ (entry 4 (byte 86) and entry 5 (byte 108)); address one by position
+=== leading comment (middle)
+refused: key "repeated" occurs more than once at $ (entry 4 (byte 86) and entry 5 (byte 108)); address one by position
+=== clear leading comment (middle)
+refused: key "repeated" occurs more than once at $ (entry 4 (byte 86) and entry 5 (byte 108)); address one by position
+=== remove (last)
+empty {}
+one_line { a = 1 }
+labelled "x" "y" {
+  a = 1
+}
+quoted_label "has space" {
+}
+repeated {
+  id = 1
+}
+repeated {
+  id = 2
+}
+outer {
+  middle {
+    inner {
+      deep = true
+    }
+  }
+}
+
+=== insert after last, then set last
+refused: $."semi": expected an entry or an expression, found a block

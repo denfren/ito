@@ -1,0 +1,28 @@
+[package]
+name = "jsonito"
+version = "0.1.0"
+edition = "2024"
+description = "JSON parser and lossless concrete-syntax-tree editor: byte-for-byte round-trip, comments kept, edits that always leave valid JSON."
+readme = "README.md"
+license = "MIT"
+keywords = ["json", "parser", "cst", "editor", "comments"]
+categories = ["parser-implementations", "text-processing"]
+repository = "https://github.com/denfren/ito"
+
+[dependencies]
+itocore.workspace = true
+num_enum = "0.7"
+rowan = "0.17"
+thiserror = "2"
+
+[[bench]]
+name = "jsonito"
+harness = false
+
+[dev-dependencies]
+ito-testkit = { path = "../ito-testkit" }
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+insta = "1"
+pretty_assertions = "1"
+proptest = "1"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

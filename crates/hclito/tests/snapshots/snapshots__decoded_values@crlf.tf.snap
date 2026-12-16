@@ -1,0 +1,30 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/crlf.tf
+---
+Object(
+    [
+        (
+            "a",
+            Number(
+                Number(
+                    "1",
+                ),
+            ),
+        ),
+        (
+            "b",
+            Object(
+                [
+                    (
+                        "c",
+                        String(
+                            "x",
+                        ),
+                    ),
+                ],
+            ),
+        ),
+    ],
+)

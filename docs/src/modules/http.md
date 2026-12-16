@@ -107,7 +107,7 @@ yields under [`task`](task.md) and several requests can overlap. It either
 raises or returns **two** values:
 
 1. an envelope table: `ok` (`true` for 2xx), `status` (a number), `url`
-   (the final URL, after redirects), `version` (`"HTTP/1.1"`, `"HTTP/2.0"`)
+   (the final URL, after redirects), `version` (`"HTTP/1.0"`, `"HTTP/1.1"` or `"HTTP/2.0"`)
    and `headers` (lower-case names to string values).
 2. the body, delivered to the target:
 
@@ -234,7 +234,7 @@ Start a client builder with every setting at its default.
 | `:timeout(delta)` | total time per request, including the body | none |
 | `:connect_timeout(delta)` | time to establish a connection | none |
 | `:retries(n)` | total attempts, `1`–`100` (see Conventions) | `1` |
-| `:redirect(n)` | follow at most `n` redirects, `0` to follow none | `10` |
+| `:redirect(n)` | follow at most `n` redirects, `0`–`100`; `0` follows none | `10` |
 | `:proxy(url)` | send every request through this proxy | the environment's |
 | `:no_proxy()` | use no proxy, ignoring the environment | — |
 | `:ca_cert(path)` | also trust the PEM certificates in `path` (accumulates) | system roots |

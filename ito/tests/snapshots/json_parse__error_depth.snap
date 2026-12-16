@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval_err(\"return json.parse('[[[1]]]', {max_depth = 2})\")"
+---
+runtime error: json.parse: nesting deeper than 2 levels at line 1, column 3

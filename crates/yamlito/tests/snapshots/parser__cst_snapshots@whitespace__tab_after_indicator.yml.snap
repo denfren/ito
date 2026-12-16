@@ -1,0 +1,63 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/whitespace/tab_after_indicator.yml
+---
+STREAM@0..43
+  DOCUMENT@0..42
+    BLOCK_SEQUENCE@0..42
+      BLOCK_SEQUENCE_ENTRY@0..3
+        DASH@0..1 "-"
+        WHITESPACE@1..2 "\t"
+        SCALAR@2..3
+          PLAIN_SCALAR@2..3 "a"
+      NEWLINE@3..4 "\n"
+      BLOCK_SEQUENCE_ENTRY@4..13
+        DASH@4..5 "-"
+        WHITESPACE@5..6 "\t"
+        COMMENT@6..9 "# c"
+        NEWLINE@9..10 "\n"
+        WHITESPACE@10..12 "  "
+        SCALAR@12..13
+          PLAIN_SCALAR@12..13 "b"
+      NEWLINE@13..14 "\n"
+      BLOCK_SEQUENCE_ENTRY@14..24
+        DASH@14..15 "-"
+        WHITESPACE@15..16 " "
+        BLOCK_MAPPING@16..24
+          BLOCK_MAPPING_ENTRY@16..24
+            SCALAR@16..17
+              PLAIN_SCALAR@16..17 "k"
+            COLON@17..18 ":"
+            WHITESPACE@18..19 "\t"
+            SCALAR@19..20
+              PLAIN_SCALAR@19..20 "v"
+            WHITESPACE@20..21 "\t"
+            COMMENT@21..24 "# c"
+      NEWLINE@24..25 "\n"
+      BLOCK_SEQUENCE_ENTRY@25..30
+        DASH@25..26 "-"
+        WHITESPACE@26..27 "\t"
+        FLOW_SEQUENCE@27..30
+          L_BRACKET@27..28 "["
+          FLOW_SEQUENCE_ENTRY@28..29
+            SCALAR@28..29
+              PLAIN_SCALAR@28..29 "x"
+          R_BRACKET@29..30 "]"
+      NEWLINE@30..31 "\n"
+      BLOCK_SEQUENCE_ENTRY@31..42
+        DASH@31..32 "-"
+        WHITESPACE@32..33 " "
+        BLOCK_MAPPING@33..42
+          BLOCK_MAPPING_ENTRY@33..42
+            QUESTION@33..34 "?"
+            WHITESPACE@34..35 "\t"
+            SCALAR@35..36
+              PLAIN_SCALAR@35..36 "e"
+            NEWLINE@36..37 "\n"
+            WHITESPACE@37..39 "  "
+            COLON@39..40 ":"
+            WHITESPACE@40..41 "\t"
+            SCALAR@41..42
+              PLAIN_SCALAR@41..42 "f"
+  NEWLINE@42..43 "\n"

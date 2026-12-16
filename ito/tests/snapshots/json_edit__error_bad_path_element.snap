@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit_err(DOC, \"nil\", r#\"c:parse({\"ports\", 0})\"#)"
+---
+runtime error: json.edit: get: bad path (element 2 is 0; a position is an integer >= 1); a path is an array of strings, integers >= 1, typed keys (yaml.int(200)), match steps {where = {...}, nth = k, ...} and `any`

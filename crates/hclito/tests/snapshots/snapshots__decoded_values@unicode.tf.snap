@@ -1,0 +1,34 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/unicode.tf
+---
+Object(
+    [
+        (
+            "ünï",
+            String(
+                "ç",
+            ),
+        ),
+        (
+            "日本語",
+            Array(
+                [
+                    String(
+                        "✓",
+                    ),
+                    String(
+                        "😀",
+                    ),
+                ],
+            ),
+        ),
+        (
+            "combining",
+            String(
+                "é",
+            ),
+        ),
+    ],
+)

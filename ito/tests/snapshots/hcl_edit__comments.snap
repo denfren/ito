@@ -1,0 +1,25 @@
+---
+source: ito/tests/hcl_edit.rs
+expression: "edit(DOC,\nr#\"c:comment({\"count\"}, \"how many\\nof them\")\n               :trailing_comment({\"count\"}, \"(two)\")\n               :comment({\"region\"}, nil)\n               :trailing_comment({\"region\"}, nil)\n               :key_comment({\"resource\", \"aws_instance\", \"db\"}, \"the db\")\"#)"
+---
+region = "eu"
+# how many
+# of them
+count  = 2 # (two)
+
+tags = {
+  a = 1
+  b = "x"
+}
+
+xs = [1, 2, 3]
+
+# the web host
+resource "aws_instance" "web" {
+  ami = "x"
+  ports = [80]
+}
+
+resource "aws_instance" "db" { # the db
+  ami = "y"
+}

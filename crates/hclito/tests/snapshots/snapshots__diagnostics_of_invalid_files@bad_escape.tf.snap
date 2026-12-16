@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/bad_escape.tf
+---
+1:9 Syntax invalid escape sequence
+-- value: Syntax at byte 9: invalid escape sequence

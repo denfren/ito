@@ -648,8 +648,11 @@ Send an arbitrary signal to a spawned child, without consuming it.
 
 **Parameters:** `sig` — a signal name without the prefix (`"TERM"`), with
 it (`"SIGTERM"`), in any case (`"sigterm"`), a raw number (`15`), or one
-of the `proc.SIG*` constants. A signal `proc` does not name is still
-sendable as a number.
+of the `proc.SIG*` constants. The names are those of the constants:
+`HUP`, `INT`, `QUIT`, `KILL`, `USR1`, `USR2`, `PIPE`, `ALRM`, `TERM`,
+`CONT`, `STOP`, `TSTP`, `CHLD`, `TTIN`, `TTOU`, `WINCH` (case-insensitive,
+`SIG` prefix optional). A signal `proc` does not name is still sendable as
+a number.
 
 **Returns:** nothing. Unlike `:kill()`, this does **not** consume the
 child: a signal is a request, not a verdict — SIGTERM may be ignored,
@@ -817,7 +820,9 @@ Terminate this process immediately.
 
 **Signature:** `proc.exit(code: number?) -> ()` (never returns)
 
-**Parameters:** `code` — the process exit code. Defaults to `0`.
+**Parameters:** `code` — the process exit code, an integer that fits a
+32-bit signed integer. Defaults to `0`. The OS passes on only the low 8
+bits, so use `0`–`255`.
 
 **Returns:** never — this is a direct `std::process::exit`, not a Luau-level
 unwind. No `Drop`, no pending `task`, no buffered-write flush, nothing queued in

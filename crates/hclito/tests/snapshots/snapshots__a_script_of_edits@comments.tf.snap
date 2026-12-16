@@ -1,0 +1,239 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/comments.tf
+---
+=== insert_member (end)
+# hash comment
+// slash comment
+/* block
+   comment */
+a = 1 # trailing hash
+b = 2 // trailing slash
+c = 3 /* trailing block */
+/* before */ d = 4
+
+# above e
+# above e, second line
+e = 5
+
+blk { # after the brace
+  # inside
+  x = 1 # trailing
+} # after the block
+added = "v"
+
+=== insert_member (front)
+# hash comment
+// slash comment
+/* block
+   comment */
+added = [1, 2]
+a = 1 # trailing hash
+b = 2 // trailing slash
+c = 3 /* trailing block */
+/* before */ d = 4
+
+# above e
+# above e, second line
+e = 5
+
+blk { # after the brace
+  # inside
+  x = 1 # trailing
+} # after the block
+
+=== insert_item (block)
+# hash comment
+// slash comment
+/* block
+   comment */
+a = 1 # trailing hash
+b = 2 // trailing slash
+c = 3 /* trailing block */
+/* before */ d = 4
+
+# above e
+# above e, second line
+e = 5
+
+blk { # after the brace
+  # inside
+  x = 1 # trailing
+} # after the block
+added_block "l" {
+  k = 1
+}
+
+=== set (first)
+# hash comment
+// slash comment
+/* block
+   comment */
+a = { x = 1 } # trailing hash
+b = 2 // trailing slash
+c = 3 /* trailing block */
+/* before */ d = 4
+
+# above e
+# above e, second line
+e = 5
+
+blk { # after the brace
+  # inside
+  x = 1 # trailing
+} # after the block
+
+=== remove (first)
+# hash comment
+// slash comment
+/* block
+   comment */
+b = 2 // trailing slash
+c = 3 /* trailing block */
+/* before */ d = 4
+
+# above e
+# above e, second line
+e = 5
+
+blk { # after the brace
+  # inside
+  x = 1 # trailing
+} # after the block
+
+=== rename (first)
+# hash comment
+// slash comment
+/* block
+   comment */
+renamed = 1 # trailing hash
+b = 2 // trailing slash
+c = 3 /* trailing block */
+/* before */ d = 4
+
+# above e
+# above e, second line
+e = 5
+
+blk { # after the brace
+  # inside
+  x = 1 # trailing
+} # after the block
+
+=== leading comment (first)
+# hash comment
+// slash comment
+/* block
+   comment */
+# a note
+a = 1 # trailing hash
+b = 2 // trailing slash
+c = 3 /* trailing block */
+/* before */ d = 4
+
+# above e
+# above e, second line
+e = 5
+
+blk { # after the brace
+  # inside
+  x = 1 # trailing
+} # after the block
+
+=== trailing comment (first)
+# hash comment
+// slash comment
+/* block
+   comment */
+a = 1 # a note
+b = 2 // trailing slash
+c = 3 /* trailing block */
+/* before */ d = 4
+
+# above e
+# above e, second line
+e = 5
+
+blk { # after the brace
+  # inside
+  x = 1 # trailing
+} # after the block
+
+=== move (first to end)
+refused: move_member is not possible here: the items do not each have a line of their own
+=== remove (middle)
+# hash comment
+// slash comment
+/* block
+   comment */
+a = 1 # trailing hash
+b = 2 // trailing slash
+c = 3 /* trailing block */
+
+# above e
+# above e, second line
+e = 5
+
+blk { # after the brace
+  # inside
+  x = 1 # trailing
+} # after the block
+
+=== remove, keeping comments (middle)
+# hash comment
+// slash comment
+/* block
+   comment */
+a = 1 # trailing hash
+b = 2 // trailing slash
+c = 3 /* trailing block */
+
+# above e
+# above e, second line
+e = 5
+
+blk { # after the brace
+  # inside
+  x = 1 # trailing
+} # after the block
+
+=== move (middle to front)
+refused: move_member is not possible here: the items do not each have a line of their own
+=== leading comment (middle)
+refused: cannot set a leading comment: the item does not start its line, so there is no line above it
+=== clear leading comment (middle)
+# hash comment
+// slash comment
+/* block
+   comment */
+a = 1 # trailing hash
+b = 2 // trailing slash
+c = 3 /* trailing block */
+/* before */ d = 4
+
+# above e
+# above e, second line
+e = 5
+
+blk { # after the brace
+  # inside
+  x = 1 # trailing
+} # after the block
+
+=== remove (last)
+# hash comment
+// slash comment
+/* block
+   comment */
+a = 1 # trailing hash
+b = 2 // trailing slash
+c = 3 /* trailing block */
+/* before */ d = 4
+
+# above e
+# above e, second line
+e = 5
+
+=== insert after last, then set last
+refused: $."blk": expected an entry or an expression, found a block

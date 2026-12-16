@@ -1,0 +1,9 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval(r#\"return json.to_string({a = {1}}, {indent = 4, newline = \"crlf\"})\"#).replace('\\r',\n\"<CR>\")"
+---
+{<CR>
+    "a": [<CR>
+        1<CR>
+    ]<CR>
+}<CR>

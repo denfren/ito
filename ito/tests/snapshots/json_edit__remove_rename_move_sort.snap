@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit(\"{\\\"b\\\": 1, \\\"a\\\": 2, \\\"c\\\": [1, 2, 3]}\", \"nil\",\nr#\"c:remove({\"c\", 1}):rename_key({\"b\"}, \"z\"):move({\"a\"}, 3):sort({}, \"desc\")\"#)"
+---
+{"z": 1, "c": [2, 3], "a": 2}

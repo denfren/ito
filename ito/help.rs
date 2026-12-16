@@ -1,19 +1,8 @@
-//! Built-in scripting help.
-//!
-//! The help topics are mdbook chapter files under `../docs/src`, embedded
-//! at compile time. The same files build the documentation website. A
-//! single static registry (`TOPICS`) drives the `ito --doc` listing,
-//! single-topic lookup, and the `ito --doc all` dump.
-
-use std::io::{IsTerminal, Write};
+use std::io::Write;
 use std::process::{Command, Stdio};
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum Group {
-    /// The per-program overview chapters (`ied`, `ito`).
-    ///
-    /// Every program embeds all of them, so the book is the same everywhere;
-    /// only which one a bare `--doc` opens with differs.
     Program,
     Module,
     Language,
@@ -21,12 +10,11 @@ pub enum Group {
 }
 
 pub struct Topic {
-    /// CLI key, e.g. "fs".
     pub name: &'static str,
-    /// Human title, e.g. "fs — files and directories".
+
     pub title: &'static str,
     pub group: Group,
-    /// The embedded chapter markdown.
+
     pub body: &'static str,
 }
 
@@ -74,6 +62,12 @@ pub static TOPICS: &[Topic] = &[
         body: include_str!("../docs/src/modules/path.md"),
     },
     Topic {
+        name: "json",
+        title: "json — JSON",
+        group: Group::Module,
+        body: include_str!("../docs/src/modules/json.md"),
+    },
+    Topic {
         name: "time",
         title: "time — timestamps and deltas",
         group: Group::Module,
@@ -86,10 +80,10 @@ pub static TOPICS: &[Topic] = &[
         body: include_str!("../docs/src/modules/re.md"),
     },
     Topic {
-        name: "json",
-        title: "json — JSON",
+        name: "hcl",
+        title: "hcl — HCL",
         group: Group::Module,
-        body: include_str!("../docs/src/modules/json.md"),
+        body: include_str!("../docs/src/modules/hcl.md"),
     },
     Topic {
         name: "toml",
@@ -98,16 +92,16 @@ pub static TOPICS: &[Topic] = &[
         body: include_str!("../docs/src/modules/toml.md"),
     },
     Topic {
+        name: "dotenv",
+        title: "dotenv — dotenv files",
+        group: Group::Module,
+        body: include_str!("../docs/src/modules/dotenv.md"),
+    },
+    Topic {
         name: "yaml",
         title: "yaml — YAML",
         group: Group::Module,
         body: include_str!("../docs/src/modules/yaml.md"),
-    },
-    Topic {
-        name: "hcl",
-        title: "hcl — HCL",
-        group: Group::Module,
-        body: include_str!("../docs/src/modules/hcl.md"),
     },
     Topic {
         name: "j2",
@@ -176,10 +170,22 @@ pub static TOPICS: &[Topic] = &[
         body: include_str!("../docs/src/modules/aws-cloudwatch.md"),
     },
     Topic {
+        name: "aws.dynamodb",
+        title: "aws.dynamodb — AWS DynamoDB",
+        group: Group::Module,
+        body: include_str!("../docs/src/modules/aws-dynamodb.md"),
+    },
+    Topic {
         name: "task",
         title: "task — concurrent tasks",
         group: Group::Module,
         body: include_str!("../docs/src/modules/task.md"),
+    },
+    Topic {
+        name: "chan",
+        title: "chan — channels between tasks",
+        group: Group::Module,
+        body: include_str!("../docs/src/modules/chan.md"),
     },
     Topic {
         name: "ui.prompt",
@@ -193,9 +199,6 @@ pub static TOPICS: &[Topic] = &[
         group: Group::Module,
         body: include_str!("../docs/src/modules/ui-progress.md"),
     },
-    // The `ito` *module* is reached as `ito-module`: the bare name `ito` belongs
-    // to the program chapter above, which is what someone typing `--doc ito`
-    // is far more likely to want.
     Topic {
         name: "ito-module",
         title: "ito-module — the version guard and slug",
@@ -300,15 +303,6 @@ pub static TOPICS: &[Topic] = &[
     },
 ];
 
-/// The `--doc` entry point: resolve `topic` to markdown, then emit it.
-///
-/// With no topic this opens with `program`'s own chapter, followed by the topic
-/// listing — someone reaching for `--doc` wants to know what this program does
-/// before they want an index of everything. Every program embeds every chapter,
-/// so only the starting page differs.
-///
-/// `plain` forces raw markdown (no ANSI); `no_pager` writes straight to stdout
-/// instead of paging.
 pub fn doc(program: &str, topic: Option<&str>, plain: bool, no_pager: bool) -> Result<(), String> {
     let md = match topic {
         Some(name) => topic_markdown(name)?,
@@ -318,10 +312,6 @@ pub fn doc(program: &str, topic: Option<&str>, plain: bool, no_pager: bool) -> R
     Ok(())
 }
 
-/// The bare-`--doc` page: the program's own chapter, then the topic listing.
-///
-/// Falls back to the listing alone if the program has no chapter, so an
-/// unexpected `argv[0]` degrades rather than failing.
 fn default_markdown(program: &str) -> String {
     match TOPICS
         .iter()
@@ -332,8 +322,6 @@ fn default_markdown(program: &str) -> String {
     }
 }
 
-/// Resolve a topic name to its markdown body. `all` concatenates every
-/// topic.
 fn topic_markdown(name: &str) -> Result<String, String> {
     if name == "all" {
         return Ok(TOPICS
@@ -349,14 +337,11 @@ fn topic_markdown(name: &str) -> Result<String, String> {
         .ok_or_else(|| format!("unknown topic '{name}'; try `ito --doc`"))
 }
 
-/// Build the grouped topic listing as markdown.
 fn list_markdown() -> String {
     let mut md = String::from("# Documentation topics\n\n");
     let section = |md: &mut String, heading: &str, group: Group| {
         md.push_str(&format!("## {heading}\n\n"));
         for t in TOPICS.iter().filter(|t| t.group == group) {
-            // Titles are "name — description"; show the name as code and
-            // the description, avoiding the doubled name.
             let desc = t.title.split_once(" — ").map(|(_, d)| d).unwrap_or(t.title);
             md.push_str(&format!("* `{}` — {}\n", t.name, desc));
         }
@@ -376,21 +361,15 @@ fn list_markdown() -> String {
     md
 }
 
-/// Whether ANSI styling should be suppressed: explicit `--plain`, the
-/// `NO_COLOR` convention, or a non-terminal stdout.
 fn plain_output(plain: bool) -> bool {
-    plain || std::env::var_os("NO_COLOR").is_some() || !std::io::stdout().is_terminal()
+    plain || !crate::scripting::fmt::ansi::detect(false)
 }
 
-/// Wrap width for styled rendering: the terminal width, capped at 100 so
-/// prose stays readable on very wide terminals.
 fn render_width() -> usize {
     let (cols, _) = termimad::terminal_size();
     (cols as usize).clamp(20, 100)
 }
 
-/// Emit markdown: raw when [`plain_output`] holds, otherwise styled and
-/// (unless `no_pager`) routed through a pager.
 fn emit(md: &str, plain: bool, no_pager: bool) {
     if plain_output(plain) {
         print!("{md}");
@@ -409,20 +388,12 @@ fn emit(md: &str, plain: bool, no_pager: bool) {
     }
 }
 
-/// Pipe `content` through a pager. Returns `false` if no pager could be
-/// spawned (the caller then writes to stdout directly).
-///
-/// Pager precedence: `$PAGER`, else `less`. When the resolved pager is
-/// `less` and `$LESS` is unset, `LESS=FRX` is injected so ANSI styling
-/// passes through (`R`), short output is not paged (`F`), and the screen
-/// is not cleared on exit (`X`).
 fn page(content: &str) -> bool {
     let pager = std::env::var("PAGER")
         .ok()
         .filter(|p| !p.trim().is_empty())
         .unwrap_or_else(|| "less".to_string());
 
-    // Split into program + args so `PAGER="less -R"` works.
     let mut parts = pager.split_whitespace();
     let Some(program) = parts.next() else {
         return false;

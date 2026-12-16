@@ -1,162 +1,10 @@
-//! `cli` module: declare a command-line interface, then read it.
-//!
-//! A script declares what it accepts, calls [`parse`] once, and reads the
-//! results back through the handles it kept:
-//!
-//! ```lua
-//! cli.about("Copy files to a deployment target.")
-//!
-//! local env   = cli.opt("e/env=",    "deployment target")
-//! local dry   = cli.opt("n/dry-run", "report without writing")
-//! local host  = cli.arg("host",      "target machine")
-//! local files = cli.arg("files...",  "files to copy")
-//!
-//! function main()
-//!     cli.parse()
-//!     cli.assert(env() ~= "foo", "foo is not a valid deployment target")
-//!     if dry() then log.info("dry run") end
-//!     for _, f in ipairs(files()) do ... end
-//! end
-//! ```
-//!
-//! `cli.assert` reports an invariant `cli.opt`/`cli.arg` cannot express by
-//! themselves — a value out of range, two options that conflict — the same way
-//! a malformed command line is reported: the message on stderr, the usage
-//! block's summary beneath it, exit 2. It takes the condition already
-//! evaluated plus an optional message, and does nothing when the condition
-//! holds. The condition must be a **boolean** (`nil` fails); any other type
-//! raises, so `cli.assert(env(), ...)` with a string is an error rather than a
-//! pass. Unlike `cli.opt`/`cli.arg`, it is meant to run *after* `cli.parse()`,
-//! since it checks parsed values — but nothing stops an earlier call.
-//!
-//! `cli.parse()` takes the script's own `argv`; `cli.parse(list)` parses the
-//! given list of strings instead. A run that printed help or a usage error is
-//! over: a `pcall` that swallows the exit gets the same exit again from every
-//! later `cli.parse`.
-//!
-//! A handle is callable, and `h()` is exactly `h:get()` — the short form is the
-//! one to reach for; the method spelling stays for the cases where a handle is
-//! passed around and `:get()` says what it is. `h:count()` is the *other*
-//! question: how many times it appeared, uniform across every kind of handle
-//! (see [`Value::count`]).
-//!
-//! The declarations are *global state*, not a parser object: `cli.opt` and
-//! `cli.arg` register into one shared registry that `cli.parse` consumes. That
-//! is what lets a handle be a file-level local while the parse happens inside
-//! `main`. The cost is that there is exactly one interface per run, so a
-//! `require`d module calling `cli.opt` contributes to its caller's command line
-//! — put declarations in the entry script (see `docs/src/modules/cli.md`).
-//!
-//! Reading a handle before `cli.parse()` raises, rather than returning a
-//! plausible-looking default: a script that reads too early has a bug, and the
-//! zero value would hide it.
-//!
-//! `cli.about` is optional prose describing the script, printed above the usage
-//! line. It is the one part of the help block that cannot be derived from the
-//! declarations.
-//!
-//! It takes up to two strings: a one-line `summary`, and optional `details`.
-//! The summary appears on **every** surface — `-h`, `--help`, and a usage
-//! error — and `details` is appended below it, after a blank line, on `--help`
-//! alone. So the two spellings of help cannot describe the script differently:
-//! `--help` is the summary plus more, never something else. That is why this is
-//! two arguments rather than one string split on its first blank line, and why
-//! the second is named for what it adds rather than for a "long" form it isn't:
-//! there is no way to write a pair that disagrees with itself.
-//!
-//! ```lua
-//! cli.about("Copy files to a deployment target.", [[
-//! Reads a manifest, resolves each entry against the work directory,
-//! and uploads what changed. Nothing is written without --commit.]])
-//! ```
-//!
-//! A usage error prints the summary but not the details: someone who mistyped a
-//! flag needs to know what the tool is and what shape it wanted, not a paragraph
-//! wedged between the complaint and the usage that corrects it.
-//!
-//! # Option specs
-//!
-//! The spec string is fish `argparse`'s, minus the types it has no use for:
-//!
-//! | spec | meaning | `get()` | `count()` |
-//! | --- | --- | --- | --- |
-//! | `v/verbose` | flag | `true`/`false` | occurrences (`-vv` → 2) |
-//! | `e/env=` | takes a value | string, `nil` when absent | 0 or 1 |
-//! | `f/file=?` | optional value | string, `true` if bare, `nil` when absent | 0 or 1 |
-//! | `I/include=+` | repeatable value | list of strings, `{}` when absent | elements |
-//!
-//! A flag reads as a **boolean**, because presence is what it asks and `0` is
-//! truthy in Luau — `if force() then` on a count would always be taken. A
-//! repeated flag is still counted, read with `:count()`, which keeps `-vv` as a
-//! verbosity level without making the common case a trap.
-//!
-//! A `/` names the halves — whatever is on a side is that half, an empty side
-//! is that half omitted — and with no `/` the *length* decides: `f` is short
-//! (`-f`), `force` is long (`--force`). So `f/` and `/force` say explicitly
-//! what the default would infer, `f/force` declares both, and `/f` is the
-//! one-character *long* option the default cannot reach. A spec with nothing on
-//! either side (`""`, `"/"`) is an error. Absence is always a value, never `nil` for
-//! the collection forms, so `ipairs` and `:count() > 0` work unconditionally.
-//!
-//! A value option never swallows a following token that looks like a flag
-//! (`--env --help` is a missing value; write `--env=--help` to pass one), but a
-//! negative number (`-5`) is a value. `-e=` and `--env=` both mean an empty
-//! value. A single-value option given twice is a usage error, not last-wins.
-//!
-//! # The options table
-//!
-//! The third argument of `cli.opt`/`cli.arg` is either the `details` string or
-//! a table: `{details=, default=, required=, choices=, value_name=}`.
-//! `required` (options only) makes absence a usage error; `default` is what an
-//! absent value reads as (it does not count as an occurrence, and only an
-//! optional argument may have one); `choices` restricts the accepted values;
-//! `value_name` is the `<name>` the help shows. Flags take none of these.
-//!
-//! # Positional specs
-//!
-//! [`arg`] takes a name, with `?` marking it optional and `...` marking it the
-//! rest. Registration order is argument order, and optionals may only follow
-//! requireds: `REQ OPT REQ` is ambiguous, so it is a spec error rather than a
-//! guess. `...` must come last, since nothing after it could ever match.
-//!
-//! # Errors
-//!
-//! Two kinds, kept apart because they have different audiences. A malformed
-//! spec is the *script's* bug and raises immediately from `cli.opt`/`cli.arg`,
-//! before any parsing. A malformed command line is the *user's*, and
-//! `cli.parse` reports it with the usage block on stderr and exits 2.
-//!
-//! `--help` is handled by `cli.parse` too: usage to stdout, exit 0. The two
-//! spellings are auto-registered **independently**, each unless the script
-//! claimed that exact one: `cli.opt("/help")` takes `--help` for the script and
-//! leaves `-h` printing the help. Whatever remains automatic can still reach the
-//! whole of the prose — with `--help` claimed, the surviving `-h` prints the
-//! details too rather than withholding them for a spelling that will never print
-//! them, and its row names only the spelling it actually owns. Both exits leave through a
-//! [`CliExit`] sentinel that the runner recognises — printing happens here,
-//! because this is what knows whether the output is an answer or a complaint.
-//!
-//! Both are *terminal*, which is what lets every binary have this module even
-//! though it writes to stdout: a run that prints help or a usage block unwinds
-//! out of `eval` and so never reaches `emit_reports`/`flush_writes`
-//! (`ied`'s diff and its buffered edits). There is
-//! nothing for the output to interleave with, and nothing is committed.
-
+use crate::scripting::args::{LuaExt, Methods};
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 
 use mlua::{IntoLua, Lua, MetaMethod, UserData, UserDataMethods};
 
-// ---------------------------------------------------------------------------
-// The exit sentinel
-// ---------------------------------------------------------------------------
-
-/// A `cli.parse()` that printed and wants the process to stop.
-///
-/// Carries only the code: the text is already on the right stream by the time
-/// this is raised, since only `cli` knows whether it wrote an answer (`--help`,
-/// stdout) or a complaint (a usage error, stderr).
 #[derive(Debug, Clone, Copy)]
 pub struct CliExit {
     pub code: i32,
@@ -170,11 +18,6 @@ impl fmt::Display for CliExit {
 
 impl std::error::Error for CliExit {}
 
-/// Recognise a [`CliExit`] anywhere in `e`'s cause chain.
-///
-/// mlua wraps an external error in `CallbackError` layers as it crosses the
-/// Luau boundary — one per stack frame — so the sentinel is nested arbitrarily
-/// deep by the time the host sees it.
 pub fn exit_code(e: &mlua::Error) -> Option<i32> {
     match e {
         mlua::Error::ExternalError(err) => err.downcast_ref::<CliExit>().map(|x| x.code),
@@ -188,20 +31,14 @@ pub(crate) fn exit_error(code: i32) -> mlua::Error {
     mlua::Error::external(CliExit { code })
 }
 
-// ---------------------------------------------------------------------------
-// Specs
-// ---------------------------------------------------------------------------
-
-/// How many values an option takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Arity {
-    /// A flag: no value, repeats counted.
     Flag,
-    /// `=`: a value is required when the option appears.
+
     Required,
-    /// `=?`: a value may follow, else `true`.
+
     Optional,
-    /// `=+`: repeatable, each occurrence taking a value.
+
     Many,
 }
 
@@ -211,30 +48,26 @@ struct OptSpec {
     long: Option<String>,
     arity: Arity,
     description: Option<String>,
-    /// Longer prose, shown only by `--help`, under this option's own heading
-    /// rather than the summary table's row.
+
     details: Option<String>,
-    /// How this spec takes part in the auto-registered help, if at all.
+
     help: Help,
-    /// Default, required, choices and value name (the options-table form).
+
     extra: Extra,
 }
 
-/// What the options-table form of `cli.opt`/`cli.arg` adds to a declaration.
 #[derive(Debug, Clone, Default)]
 struct Extra {
-    /// Read when the option/argument is absent.
     default: Option<String>,
-    /// An option that must appear (`cli.opt` only).
+
     required: bool,
-    /// The only values accepted; empty means any.
+
     choices: Vec<String>,
-    /// The `<name>` shown for a value in the help (`cli.opt` only).
+
     value_name: Option<String>,
 }
 
 impl Extra {
-    /// The bracketed notes appended to a help description.
     fn notes(&self) -> String {
         let mut s = String::new();
         if self.required {
@@ -249,7 +82,6 @@ impl Extra {
         s
     }
 
-    /// Check a supplied value against `choices`.
     fn check(&self, name: &str, value: &str) -> Result<(), String> {
         if self.choices.is_empty() || self.choices.iter().any(|c| c == value) {
             return Ok(());
@@ -261,7 +93,6 @@ impl Extra {
     }
 }
 
-/// `description` followed by the notes, for the help rows and sections.
 fn with_notes(description: Option<&str>, extra: &Extra) -> Option<String> {
     let notes = extra.notes();
     match (description, notes.is_empty()) {
@@ -272,8 +103,6 @@ fn with_notes(description: Option<&str>, extra: &Extra) -> Option<String> {
     }
 }
 
-/// Read the third argument of `cli.opt`/`cli.arg`: a `details` string, or an
-/// options table (`details`, `default`, `required`, `choices`, `value_name`).
 fn read_extras(
     value: Option<mlua::Value>,
     what: &str,
@@ -333,33 +162,20 @@ fn read_extras(
     Ok((details, extra))
 }
 
-/// A spec's role in the auto-registered `-h`/`--help`.
-///
-/// The two spellings print different pages, so an occurrence has to be
-/// attributable to the one that made it — which means two specs, not one
-/// carrying both halves. This says how each of them renders, since two rows
-/// reading `-h` and `--help` would be a worse account of one feature than the
-/// single `-h, --help` row it replaced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Help {
-    /// Not a help option: everything the script declared itself.
     No,
-    /// Auto-registered, and the only spelling that was — because the script
-    /// claimed the other one. An ordinary row naming just itself.
+
     Lone,
-    /// Auto-registered as a pair. `Row` prints `-h, --help` and describes both;
-    /// `Folded` is its other half, hidden so the pair reads as one row.
+
     Row,
     Folded,
 }
 
 impl OptSpec {
-    /// The `-s, --long=` column of the help block.
     fn label(&self) -> String {
         let mut s = String::new();
-        // The pair is one row, spelled as though it were one spec. `Lone` falls
-        // through to the ordinary rendering, so a partially-claimed help names
-        // only the spelling it actually owns.
+
         if self.help == Help::Row {
             return "-h, --help".to_string();
         }
@@ -381,8 +197,6 @@ impl OptSpec {
         s
     }
 
-    /// How this option is named in an error message: its long form if it has
-    /// one, since that is what a user is most likely to have typed.
     fn name(&self) -> String {
         match (&self.long, self.short) {
             (Some(l), _) => format!("--{l}"),
@@ -392,9 +206,6 @@ impl OptSpec {
     }
 }
 
-/// Parse a spec string like `e/env=` into its parts.
-///
-/// Returns a message describing the mistake, for a script-facing raise.
 fn parse_spec(spec: &str) -> Result<(Option<char>, Option<String>, Arity), String> {
     let (names, arity) = if let Some(head) = spec.strip_suffix("=?") {
         (head, Arity::Optional)
@@ -414,9 +225,6 @@ fn parse_spec(spec: &str) -> Result<(Option<char>, Option<String>, Arity), Strin
 
     let (short, long) = match names.split_once('/') {
         Some((s, l)) => {
-            // A `/` names the halves explicitly: whatever is on a side is that
-            // half, and an empty side is that half omitted. So `/f` is a
-            // one-character *long* option -- reachable, just not by accident.
             let short = match (s.chars().next(), s.chars().nth(1)) {
                 (Some(c), None) => Some(c),
                 (None, _) => None,
@@ -438,10 +246,7 @@ fn parse_spec(spec: &str) -> Result<(Option<char>, Option<String>, Arity), Strin
             }
             (short, long)
         }
-        // No `/`: length decides, because that is what the spelling can only
-        // have meant. A one-character name is short (`f` is `-f` -- nobody
-        // writes `--f`), anything longer is long (`force` is `--force`). `f/`
-        // still says short-only explicitly, and is now merely redundant.
+
         None => {
             let mut chars = names.chars();
             match (chars.next(), chars.next()) {
@@ -472,13 +277,12 @@ fn parse_spec(spec: &str) -> Result<(Option<char>, Option<String>, Arity), Strin
     Ok((short, long, arity))
 }
 
-/// How many values a positional takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ArgKind {
     Required,
-    /// `?`: may be absent.
+
     Optional,
-    /// `...`: everything that is left.
+
     Rest,
 }
 
@@ -487,15 +291,13 @@ struct ArgSpec {
     name: String,
     kind: ArgKind,
     description: Option<String>,
-    /// Longer prose, shown only by `--help`, under this argument's own
-    /// heading rather than the summary table's row.
+
     details: Option<String>,
-    /// `default` and `choices` from the options-table form.
+
     extra: Extra,
 }
 
 impl ArgSpec {
-    /// The `<name>` / `[name]` / `[name...]` form used in the usage line.
     fn label(&self) -> String {
         match self.kind {
             ArgKind::Required => format!("<{}>", self.name),
@@ -531,38 +333,20 @@ fn parse_arg_name(name: &str) -> Result<(String, ArgKind), String> {
     Ok((bare.to_string(), kind))
 }
 
-// ---------------------------------------------------------------------------
-// Parsed values
-// ---------------------------------------------------------------------------
-
-/// What a handle yields once `cli.parse` has run.
 #[derive(Debug, Clone)]
 enum Value {
-    /// A flag, carrying how many times it appeared.
-    ///
-    /// The count is kept even though reading yields a boolean: `:count()` is
-    /// where `-vv` is legible, and presence is the question `if verbose()`
-    /// asks. Storing only a `bool` would make the two disagree.
     Flag(u32),
-    /// A value-taking option: absent, bare (`=?` with nothing after it), or set.
+
     Absent,
     Bare,
     One(String),
-    /// Absent, but the declaration's `default` stands in: reads as that value
-    /// and does not count as an occurrence.
+
     Default(String),
-    /// A `=+` option's accumulated values, or a `...` positional's.
+
     List(Vec<String>),
 }
 
 impl Value {
-    /// How many times this appeared on the command line.
-    ///
-    /// One question with one answer for every kind of handle, which is what
-    /// makes it worth having beside the value: occurrences for a flag, elements
-    /// for a list (`=+` or `...`), and 0-or-1 for anything that holds a single
-    /// value. So `files:count() == 0` and `#files() == 0` agree, and a flag's
-    /// `-vv` stays readable after presence became a boolean.
     fn count(&self) -> u32 {
         match self {
             Value::Flag(n) => *n,
@@ -580,46 +364,33 @@ impl mlua::IntoLua for Value {
             Value::Absent => Ok(mlua::Value::Nil),
             Value::Bare => Ok(mlua::Value::Boolean(true)),
             Value::One(s) | Value::Default(s) => lua.create_string(&s).map(mlua::Value::String),
-            Value::List(items) => lua.create_sequence_from(items).map(mlua::Value::Table),
+            Value::List(items) => lua
+                .create_sequence_from(items)
+                .map(|t| mlua::Value::Table(crate::scripting::codec::array(lua, t))),
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// The registry
-// ---------------------------------------------------------------------------
-
-/// The shared state behind the whole module: what was declared, and — after
-/// [`parse`] — what the command line said about it.
 #[derive(Default)]
 struct Registry {
     opts: Vec<OptSpec>,
     args: Vec<ArgSpec>,
-    /// Parallel to `opts`/`args`; empty until parsed.
+
     opt_values: Vec<Value>,
     arg_values: Vec<Value>,
     parsed: bool,
-    /// Set once `cli.parse`/`cli.assert` has printed and exited, so a `pcall`
-    /// that swallowed the sentinel cannot get a second, different parse: every
-    /// later `cli.parse` re-raises the same exit.
+
     exit: Option<i32>,
-    /// What the script is for, shown above the usage line; set by `cli.about`.
-    /// One line's worth: it heads `-h`, `--help` and a usage error alike.
+
     summary: Option<String>,
-    /// The rest of the prose, shown only by `--help`, always *below* `summary`
-    /// rather than instead of it; set by `cli.about`'s second argument.
+
     details: Option<String>,
-    /// The script's own arguments, captured at registration so `cli.parse()`
-    /// needs no argument.
+
     argv: Vec<String>,
 }
 
 type Shared = Rc<RefCell<Registry>>;
 
-/// A handle to one declared option or argument.
-///
-/// Deliberately opaque: it carries an index into the registry rather than a
-/// value, because the value does not exist yet when the handle is created.
 struct Handle {
     registry: Shared,
     index: usize,
@@ -650,47 +421,25 @@ impl Handle {
 
 impl UserData for Handle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "handle");
         methods.add_method("get", |lua, this, ()| this.get()?.into_lua(lua));
-        // Not a second way to read the value, but a different question about it
-        // -- and the only way to see `-vv` now that a flag reads as a boolean.
+
         methods.add_method("count", |_, this, ()| Ok(this.get()?.count()));
-        // Calling the handle is the same read: `env()` rather than `env:get()`,
-        // which is what a handle mostly gets used for. `:get()` stays, since it
-        // is the spelling that reads unambiguously when the handle is passed
-        // around rather than read at its declaration site.
+
         methods.add_meta_method(MetaMethod::Call, |lua, this, ()| this.get()?.into_lua(lua));
     }
 }
 
-// ---------------------------------------------------------------------------
-// Help
-// ---------------------------------------------------------------------------
-
-/// How much of the prose a rendering of the usage block carries.
-///
-/// The summary is in *both*, which is the whole point of the split: `--help` is
-/// the summary plus more, never something else. Only `details` is ever withheld.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Detail {
-    /// `-h`, and a usage error: the one-line summary and the shape.
     Summary,
-    /// `--help`: the summary, a blank line, then the details.
+
     Full,
 }
 
-/// The usage block.
-///
-/// No program name anywhere: under a shebang the binary's `argv[0]` is the
-/// interpreter, not the script, and a name that is wrong half the time is worse
-/// than no name at all. The reader already knows what they typed.
 fn usage(reg: &Registry, detail: Detail) -> String {
     let mut out = String::new();
 
-    // The prose comes first, before the shape: someone reading this wants to
-    // know what the script does before how to call it. `details` is joined to
-    // `summary` by a blank line and never appears without it, so the two
-    // spellings of help cannot describe the script differently -- `--help` only
-    // ever says more.
     if let Some(summary) = reg.summary.as_deref() {
         out.push_str(summary.trim_end());
         out.push_str("\n\n");
@@ -711,16 +460,8 @@ fn usage(reg: &Registry, detail: Detail) -> String {
     }
     out.push('\n');
 
-    // The auto-help pair is two specs but one row; the other half is skipped
-    // everywhere, including the width, so it cannot pad the column either.
     let shown = || reg.opts.iter().filter(|o| o.help != Help::Folded);
 
-    // `--help` gives each declaration its own section, headed by its label
-    // and carrying `details` below the one-line `description` -- so the extra
-    // prose has somewhere to go that isn't cramped into a table column.
-    // `-h` and a usage error keep the compact table, since neither prints
-    // `details` and a heading-per-row would just be a table with more
-    // whitespace.
     if detail == Detail::Full {
         if !reg.args.is_empty() {
             out.push_str("\nPositionals:\n\n");
@@ -749,16 +490,12 @@ fn usage(reg: &Registry, detail: Detail) -> String {
             }
         }
 
-        // Each section ends with its own blank-line separator; drop the last
-        // one so the block ends on a single trailing newline like the table
-        // form does.
         while out.ends_with("\n\n") {
             out.pop();
         }
         return out;
     }
 
-    // Two columns, aligned across both sections so they read as one table.
     let width = reg
         .args
         .iter()
@@ -804,8 +541,6 @@ fn render_row(label: &str, width: usize, description: Option<&str>) -> String {
     }
 }
 
-/// One `--help` section: a heading, the one-line description, and — if the
-/// declaration carried one — its longer `details`, indented below.
 fn render_section(label: &str, description: Option<&str>, details: Option<&str>) -> String {
     let mut out = format!("{label}\n");
     if let Some(d) = description {
@@ -825,11 +560,6 @@ fn render_section(label: &str, description: Option<&str>, details: Option<&str>)
     out
 }
 
-// ---------------------------------------------------------------------------
-// Parsing
-// ---------------------------------------------------------------------------
-
-/// Find the spec matching a long name.
 fn find_long<'a>(opts: &'a [OptSpec], name: &str) -> Option<(usize, &'a OptSpec)> {
     opts.iter()
         .enumerate()
@@ -840,7 +570,6 @@ fn find_short(opts: &[OptSpec], c: char) -> Option<(usize, &OptSpec)> {
     opts.iter().enumerate().find(|(_, o)| o.short == Some(c))
 }
 
-/// Record one occurrence of `index`, with `value` if one was supplied.
 fn record(
     values: &mut [Value],
     spec: &OptSpec,
@@ -862,8 +591,7 @@ fn record(
                 return Err(format!("{} requires a value", spec.name()));
             };
             spec.extra.check(&spec.name(), &v)?;
-            // Silently last-wins would make `:count()` undercount and hide a
-            // typo'd command line.
+
             if !matches!(values[index], Value::Absent) {
                 return Err(format!("{} given more than once", spec.name()));
             }
@@ -895,13 +623,6 @@ fn record(
     Ok(())
 }
 
-/// Scan the command line for declared options, collecting what is left over.
-///
-/// Stops short of matching positionals, so a caller can answer `--help` before
-/// complaining about a missing argument: a script with a required positional
-/// must still be able to explain itself.
-///
-/// Returns the message for a usage error; the caller decides how to report it.
 fn scan_options(reg: &mut Registry) -> Result<Vec<String>, String> {
     let mut opt_values: Vec<Value> = reg
         .opts
@@ -916,13 +637,12 @@ fn scan_options(reg: &mut Registry) -> Result<Vec<String>, String> {
     let mut positionals: Vec<String> = Vec::new();
     let argv = reg.argv.clone();
     let mut it = argv.into_iter().peekable();
-    // A negative number is a positional unless the script declared a digit as
-    // a short option (`-1`), in which case the option wins.
+
     let digit_short = reg
         .opts
         .iter()
         .any(|o| o.short.is_some_and(|c| c.is_ascii_digit()));
-    // After `--` every remaining token is positional, however it is spelled.
+
     let mut only_positional = false;
 
     while let Some(token) = it.next() {
@@ -941,19 +661,13 @@ fn scan_options(reg: &mut Registry) -> Result<Vec<String>, String> {
                 None => (body, None),
             };
             let Some((index, spec)) = find_long(&reg.opts, name) else {
-                // Quoted, because unlike the messages naming a *declared*
-                // option this echoes what the user typed -- and unquoted, an
-                // empty or space-bearing name would vanish into the sentence.
                 return Err(match suggest(&reg.opts, name) {
                     Some(s) => format!("unknown option \"--{name}\" (did you mean \"--{s}\"?)"),
                     None => format!("unknown option \"--{name}\""),
                 });
             };
             let spec = spec.clone();
-            // A required value may be written `--env=prod` or `--env prod`; only
-            // the latter needs to reach forward, and only when nothing was
-            // attached. It never swallows something that looks like a flag:
-            // `--env --help` is a missing value, `--env=--help` passes it.
+
             let value = match (inline, spec.arity) {
                 (Some(v), _) => Some(v),
                 (None, Arity::Required | Arity::Many) => next_value(&mut it, digit_short),
@@ -963,7 +677,6 @@ fn scan_options(reg: &mut Registry) -> Result<Vec<String>, String> {
             continue;
         }
 
-        // A lone `-` is a conventional stand-in for stdin, so it is a value.
         if token.len() > 1
             && !(is_negative_number(&token) && !digit_short)
             && let Some(body) = token.strip_prefix('-')
@@ -975,9 +688,6 @@ fn scan_options(reg: &mut Registry) -> Result<Vec<String>, String> {
                 };
                 let spec = spec.clone();
                 let value = match spec.arity {
-                    // The rest of the cluster is the value if there is any
-                    // (`-eprod`, `-e=prod`), else the next argument. `-e=`
-                    // means an empty value, like `--env=`.
                     Arity::Required | Arity::Many => {
                         let rest: String = chars.by_ref().collect();
                         match rest.strip_prefix('=') {
@@ -1004,8 +714,6 @@ fn scan_options(reg: &mut Registry) -> Result<Vec<String>, String> {
         positionals.push(token);
     }
 
-    // Absent options: a required one is an error, a defaulted one reads as its
-    // default (without counting as an occurrence).
     for (spec, value) in reg.opts.iter().zip(opt_values.iter_mut()) {
         if matches!(value, Value::Absent) {
             if spec.extra.required {
@@ -1017,12 +725,10 @@ fn scan_options(reg: &mut Registry) -> Result<Vec<String>, String> {
         }
     }
 
-    // Options are settled; `--help` can be answered from here on.
     reg.opt_values = opt_values;
     Ok(positionals)
 }
 
-/// `-5`, `-1.5`, `-.5`: a negative number, which is a value rather than a flag.
 fn is_negative_number(token: &str) -> bool {
     token
         .strip_prefix('-')
@@ -1030,8 +736,6 @@ fn is_negative_number(token: &str) -> bool {
         && token.parse::<f64>().is_ok()
 }
 
-/// The token after an option that takes a value, unless it looks like a flag
-/// (so `--env --help` does not eat `--help`).
 fn next_value(
     it: &mut std::iter::Peekable<std::vec::IntoIter<String>>,
     digit_short: bool,
@@ -1041,7 +745,6 @@ fn next_value(
     if flag_like { None } else { it.next() }
 }
 
-/// The declared long option closest to a mistyped `name`, if any is near.
 fn suggest(opts: &[OptSpec], name: &str) -> Option<String> {
     let distance = |a: &str, b: &str| {
         let b: Vec<char> = b.chars().collect();
@@ -1064,15 +767,7 @@ fn suggest(opts: &[OptSpec], name: &str) -> Option<String> {
         .map(|(_, l)| l.to_string())
 }
 
-/// Assign the leftover tokens to the declared positionals.
-///
-/// Runs only once `--help` has been ruled out, so its complaints are about a
-/// command line someone meant to have executed.
 fn match_positionals(reg: &mut Registry, positionals: Vec<String>) -> Result<(), String> {
-    // Positionals are matched by declaration order. Requireds come first (the
-    // registration check guarantees it), so a straight walk assigns correctly:
-    // each required takes one, each optional takes one if any are left, and a
-    // trailing `...` takes the remainder.
     let mut arg_values: Vec<Value> = Vec::with_capacity(reg.args.len());
     let mut rest = positionals.into_iter();
     for spec in &reg.args {
@@ -1123,16 +818,9 @@ fn match_positionals(reg: &mut Registry, positionals: Vec<String>) -> Result<(),
     Ok(())
 }
 
-/// Report a complaint about the command line, and remember that the run is over.
-///
-/// The usage block, on stderr, exit 2. Straight there rather than through
-/// `tracing`, because this is the program explaining its own interface, not a
-/// log line. Summary only: someone who mistyped a flag wants the complaint next
-/// to the shape that corrects it -- the one-line summary says what the tool is,
-/// but the details would wedge a paragraph between the error and its usage.
 fn reject(r: &mut Registry, message: String) -> mlua::Error {
     let text = usage(r, Detail::Summary);
-    // Point at the help the script still has, if any.
+
     let hint = r
         .opts
         .iter()
@@ -1154,11 +842,6 @@ fn reject(r: &mut Registry, message: String) -> mlua::Error {
     exit_error(2)
 }
 
-// ---------------------------------------------------------------------------
-// Registration
-// ---------------------------------------------------------------------------
-
-/// Register the `cli` module on `lua`, over the script's own `argv`.
 pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
     let registry: Shared = Rc::new(RefCell::new(Registry {
         argv: argv.to_vec(),
@@ -1169,29 +852,28 @@ pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
     let reg = registry.clone();
     module.set(
         "about",
-        lua.create_function(move |_, (summary, details): (String, Option<String>)| {
-            let mut r = reg.borrow_mut();
-            if r.parsed {
-                return Err(mlua::Error::runtime(
-                    "cli.about called after cli.parse() -- the usage block is already rendered",
-                ));
-            }
-            // Last call wins rather than raising: unlike a duplicate option there
-            // is nothing ambiguous about it. (A module `require`d *after* the
-            // entry's own call therefore overrides it; call it last if that
-            // matters.) Both halves move together --
-            // a one-argument call clears any details a previous call set, since
-            // otherwise the survivor would head prose it was never written for.
-            r.summary = Some(summary);
-            r.details = details;
-            Ok(())
-        })?,
+        lua.function(
+            "cli.about",
+            move |_, (summary, details): (String, Option<String>)| {
+                let mut r = reg.borrow_mut();
+                if r.parsed {
+                    return Err(mlua::Error::runtime(
+                        "cli.about called after cli.parse() -- the usage block is already rendered",
+                    ));
+                }
+
+                r.summary = Some(summary);
+                r.details = details;
+                Ok(())
+            },
+        )?,
     )?;
 
     let reg = registry.clone();
     module.set(
         "opt",
-        lua.create_function(
+        lua.function(
+            "cli.opt",
             move |_, (spec, description, third): (String, Option<String>, Option<mlua::Value>)| {
                 let (short, long, arity) = parse_spec(&spec).map_err(mlua::Error::runtime)?;
                 let (details, extra) = read_extras(third, "cli.opt", false)?;
@@ -1219,8 +901,7 @@ pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
                         "cli.opt called after cli.parse() -- declare every option first",
                     ));
                 }
-                // A duplicate is a mistake in the script, and silently letting one
-                // win would make which one depend on file order.
+
                 if let Some(c) = short
                     && find_short(&r.opts, c).is_some()
                 {
@@ -1258,7 +939,8 @@ pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
     let reg = registry.clone();
     module.set(
         "arg",
-        lua.create_function(
+        lua.function(
+            "cli.arg",
             move |_, (name, description, third): (String, Option<String>, Option<mlua::Value>)| {
                 let (bare, kind) = parse_arg_name(&name).map_err(mlua::Error::runtime)?;
                 let (details, extra) = read_extras(third, "cli.arg", true)?;
@@ -1286,9 +968,7 @@ pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
                         "argument <{bare}> is already declared"
                     )));
                 }
-                // Ordering rules, checked at declaration so the mistake is reported
-                // at the line that made it. Anything after a `...` is unreachable,
-                // and a required after an optional cannot be assigned unambiguously.
+
                 if let Some(last) = r.args.last() {
                     if last.kind == ArgKind::Rest {
                         return Err(mlua::Error::runtime(format!(
@@ -1326,11 +1006,9 @@ pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
     let reg = registry.clone();
     module.set(
         "parse",
-        // An optional list of tokens to parse instead of the script's `argv`.
-        lua.create_function(move |_, tokens: Option<Vec<String>>| {
+        lua.function("cli.parse", move |_, tokens: Option<Vec<String>>| {
             let mut r = reg.borrow_mut();
-            // A `pcall` may have swallowed an earlier exit: re-raise it rather
-            // than parsing a half-consumed registry a second time.
+
             if let Some(code) = r.exit {
                 return Err(exit_error(code));
             }
@@ -1341,27 +1019,14 @@ pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
                 r.argv = tokens;
             }
 
-            // `-h`/`--help` unless the script wanted those spellings for itself,
-            // in which case it owns them and we add nothing.
-            //
-            // Two *separate* specs rather than one carrying both spellings,
-            // because they no longer print the same page: an occurrence has to
-            // be attributable to the spelling that made it, and one slot cannot
-            // say which half was typed. They are rendered as one row all the
-            // same (see `label`), so the split does not reach the reader.
             let want_short = find_short(&r.opts, 'h').is_none();
             let want_long = find_long(&r.opts, "help").is_none();
             let both = want_short && want_long;
-            // Read before the pushes below borrow `r.opts` mutably.
+
             let has_details = r.details.is_some();
-            // Whichever spellings were added, between them they must be able to
-            // reach every part of the prose: `-h` is the summary only when a
-            // `--help` exists to carry the details. Claim `--help` for the
-            // script and the auto `-h` becomes the whole help, not half of it.
+
             let short_detail = if both { Detail::Summary } else { Detail::Full };
-            // Only worth pointing at a fuller page when there is one to point
-            // at: with no details, or with only one spelling registered, both
-            // print the same thing.
+
             let split = both && has_details;
             let short_index = want_short.then(|| {
                 r.opts.push(OptSpec {
@@ -1377,8 +1042,7 @@ pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
                         .to_string(),
                     ),
                     details: None,
-                    // When `--help` is there too it carries the row; alone (the
-                    // script claimed `--help` itself) this one is the row.
+
                     help: if both { Help::Folded } else { Help::Lone },
                     extra: Extra::default(),
                 });
@@ -1398,15 +1062,13 @@ pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
                         .to_string(),
                     ),
                     details: None,
-                    // Only names `-h` in its label when it actually owns it.
+
                     help: if both { Help::Row } else { Help::Lone },
                     extra: Extra::default(),
                 });
                 r.opts.len() - 1
             });
 
-            // The help a mistyped command line can still ask for: a usage error
-            // must not hide `--help`, so this looks at the raw tokens.
             let help_asked = |r: &Registry| {
                 let tokens = r.argv.iter().take_while(|t| t.as_str() != "--");
                 let mut found = None;
@@ -1437,11 +1099,6 @@ pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
                 }
             };
 
-            // Before the positionals are matched, so `--help` works on a script
-            // whose arguments are required -- which is exactly the script whose
-            // help someone needs.
-            // `--help` is checked first: given both, the fuller page is the one
-            // that was asked for.
             let asked = |i: Option<usize>| i.is_some_and(|i| r.opt_values[i].count() > 0);
             let detail = if asked(long_index) {
                 Some(Detail::Full)
@@ -1464,24 +1121,24 @@ pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
     let reg = registry.clone();
     module.set(
         "assert",
-        // Luau decides truthiness, not this function: a condition must be a
-        // boolean (or nil, which fails), so `cli.assert("x", ...)` is a bug
-        // rather than a pass.
-        lua.create_function(move |_, (ok, message): (mlua::Value, Option<String>)| {
-            match ok {
-                mlua::Value::Boolean(true) => return Ok(()),
-                mlua::Value::Boolean(false) | mlua::Value::Nil => {}
-                other => {
-                    return Err(mlua::Error::runtime(format!(
-                        "cli.assert expects a boolean condition, got {}",
-                        other.type_name()
-                    )));
+        lua.function(
+            "cli.assert",
+            move |_, (ok, message): (mlua::Value, Option<String>)| {
+                match ok {
+                    mlua::Value::Boolean(true) => return Ok(()),
+                    mlua::Value::Boolean(false) | mlua::Value::Nil => {}
+                    other => {
+                        return Err(mlua::Error::runtime(format!(
+                            "cli.assert expects a boolean condition, got {}",
+                            other.type_name()
+                        )));
+                    }
                 }
-            }
-            let mut r = reg.borrow_mut();
-            let message = message.unwrap_or_else(|| "assertion failed".to_string());
-            Err(reject(&mut r, message))
-        })?,
+                let mut r = reg.borrow_mut();
+                let message = message.unwrap_or_else(|| "assertion failed".to_string());
+                Err(reject(&mut r, message))
+            },
+        )?,
     )?;
 
     lua.globals().set("cli", module)?;
@@ -1492,7 +1149,6 @@ pub fn register(lua: &Lua, argv: &[String]) -> mlua::Result<()> {
 mod tests {
     use super::*;
 
-    /// A Lua with `cli` registered over `argv`.
     fn lua(argv: &[&str]) -> Lua {
         let lua = Lua::new();
         let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
@@ -1500,10 +1156,6 @@ mod tests {
         lua
     }
 
-    /// Evaluate `src` and return what it produced, as a string.
-    ///
-    /// Help and usage errors are written to the process streams; capture them
-    /// so a test never prints above the harness's own lines.
     fn eval(argv: &[&str], src: &str) -> Result<String, mlua::Error> {
         let (result, _out) =
             crate::scripting::print::capture(|| lua(argv).load(src).eval::<String>());
@@ -1537,13 +1189,12 @@ mod tests {
 
     #[test]
     fn a_bare_name_is_short_or_long_by_length() {
-        // One character can only have meant `-f`; `--f` is nobody's intent.
         assert_eq!(parse_spec("f").unwrap(), (Some('f'), None, Arity::Flag));
         assert_eq!(
             parse_spec("f=").unwrap(),
             (Some('f'), None, Arity::Required)
         );
-        // Two or more is long, with the `/` merely omitted.
+
         assert_eq!(
             parse_spec("go").unwrap(),
             (None, Some("go".into()), Arity::Flag)
@@ -1559,9 +1210,6 @@ mod tests {
 
     #[test]
     fn a_slash_names_the_halves_explicitly() {
-        // Whatever is on a side of the `/` is that half, so a leading `/` is
-        // long-only -- including the one-character long option, which the
-        // length default would otherwise make unreachable.
         assert_eq!(
             parse_spec("/f").unwrap(),
             (None, Some("f".into()), Arity::Flag)
@@ -1615,8 +1263,6 @@ mod tests {
 
     #[test]
     fn flags_read_as_a_boolean_and_count_separately() {
-        // A cluster repeats the flag; presence is the value, the repeat is the
-        // count. `0` being truthy in Luau is why these are not one answer.
         let got = eval(
             &["-vvv"],
             r#"local v = cli.opt("v/verbose") cli.parse()
@@ -1696,8 +1342,6 @@ mod tests {
 
     #[test]
     fn double_dash_ends_options() {
-        // The point of `--`: a value that looks exactly like a declared option
-        // still reaches the positional.
         let got = eval(
             &["--", "--env"],
             r#"
@@ -1773,15 +1417,12 @@ mod tests {
 
     #[test]
     fn help_beats_a_missing_required_argument() {
-        // The script whose help you need is precisely the one you cannot yet
-        // invoke correctly, so `--help` cannot wait on the arguments matching.
         let err = eval(&["--help"], r#"cli.arg("host") cli.parse() return ''"#).unwrap_err();
         assert_eq!(exit_code(&err), Some(0));
     }
 
     #[test]
     fn claiming_one_help_spelling_leaves_the_other_automatic() {
-        // `cli.opt("/help")` takes only the long spelling; `-h` still prints.
         let err = eval(
             &["-h"],
             r#"local m = cli.opt("/help") cli.parse() return ''"#,
@@ -1789,7 +1430,6 @@ mod tests {
         .unwrap_err();
         assert_eq!(exit_code(&err), Some(0));
 
-        // ...and the claimed spelling falls through to the script.
         let got = eval(
             &["--help"],
             r#"local m = cli.opt("/help") cli.parse() return tostring(m())"#,
@@ -1800,9 +1440,6 @@ mod tests {
 
     #[test]
     fn claiming_long_help_makes_short_help_the_whole_page() {
-        // With `--help` gone to the script, the auto `-h` is the only help
-        // there is, so it must reach the details rather than withholding them
-        // for a spelling that will never print them.
         let lua = lua(&["-h"]);
         let err = lua
             .load(r#"cli.about("s", "d") cli.opt("/help") cli.parse()"#)
@@ -1810,8 +1447,6 @@ mod tests {
             .unwrap_err();
         assert_eq!(exit_code(&err), Some(0));
 
-        // The rendering that `-h` reached, checked directly: `usage` is what
-        // the exit path above called, and Detail::Full is what it passed.
         let reg = Registry {
             summary: Some("s".into()),
             details: Some("d".into()),
@@ -1822,8 +1457,6 @@ mod tests {
 
     #[test]
     fn a_partially_claimed_help_row_does_not_name_the_other_half() {
-        // The auto `--help` may only render as `-h, --help` when it owns `-h`
-        // too; otherwise the row would claim a flag belonging to the script.
         let lone = OptSpec {
             short: None,
             long: Some("help".into()),
@@ -1838,7 +1471,6 @@ mod tests {
 
     #[test]
     fn a_script_may_claim_help_itself() {
-        // Claiming the spelling means owning it: no auto-exit, just a flag.
         let got = eval(
             &["-h"],
             r#"local h = cli.opt("h/help") cli.parse() return tostring(h:get())"#,
@@ -1849,8 +1481,6 @@ mod tests {
 
     #[test]
     fn sentinel_survives_the_lua_boundary() {
-        // The sentinel is nested in CallbackError layers by the time a pcall-free
-        // script propagates it; `exit_code` has to see through them.
         let err = eval(
             &["--nope"],
             r#"local function go() cli.parse() end go() return ''"#,
@@ -1859,10 +1489,6 @@ mod tests {
         assert_eq!(exit_code(&err), Some(2));
     }
 
-    /// The prose a script's `cli.about` calls left in the registry.
-    ///
-    /// Assertions about *what was set* go through here; assertions about *how
-    /// it renders* go through `usage` directly.
     fn about_of(lua: &Lua, src: &str) -> (Option<String>, Option<String>) {
         lua.load(src).exec().expect("declare");
         let handle: mlua::AnyUserData = lua
@@ -1874,7 +1500,6 @@ mod tests {
         (reg.summary.clone(), reg.details.clone())
     }
 
-    /// A registry carrying both halves of the prose.
     fn described() -> Registry {
         Registry {
             summary: Some("Copy files to a deployment target.".into()),
@@ -1910,9 +1535,6 @@ mod tests {
 
     #[test]
     fn details_follow_the_summary_and_never_replace_it() {
-        // The invariant behind the two-argument form: `--help` is the summary
-        // plus more, so there is no pair of strings that makes the two spellings
-        // describe the script differently.
         assert_eq!(
             usage(&described(), Detail::Full),
             "Copy files to a deployment target.\n\n\
@@ -1931,8 +1553,6 @@ mod tests {
 
     #[test]
     fn details_without_a_summary_are_impossible() {
-        // `cli.about` cannot express one, and rendering ignores a stray one
-        // rather than printing details under no heading.
         let reg = Registry {
             summary: None,
             details: Some("orphaned".into()),
@@ -1950,8 +1570,6 @@ mod tests {
 
     #[test]
     fn a_one_argument_about_clears_earlier_details() {
-        // Both halves move together: the surviving summary must not end up
-        // heading prose written for a different one.
         let lua = lua(&[]);
         let got = about_of(&lua, r#"cli.about("first", "details") cli.about("second")"#);
         assert_eq!(got, (Some("second".into()), None));
@@ -2059,7 +1677,7 @@ mod tests {
         let src = r#"local n = cli.arg("n") local e = cli.opt("e/env=") cli.parse() return n() .. "," .. tostring(e())"#;
         assert_eq!(eval(&["-5"], src).unwrap(), "-5,nil");
         assert_eq!(eval(&["-e", "-1.5", "-2"], src).unwrap(), "-2,-1.5");
-        // A declared digit option wins over the number reading.
+
         let digit = r#"local one = cli.opt("1") cli.parse() return tostring(one())"#;
         assert_eq!(eval(&["-1"], digit).unwrap(), "true");
     }
@@ -2106,8 +1724,10 @@ mod tests {
 
     #[test]
     fn a_near_miss_suggests_the_declared_option() {
-        let mut reg = Registry::default();
-        reg.argv = vec!["--evn".into()];
+        let mut reg = Registry {
+            argv: vec!["--evn".into()],
+            ..Default::default()
+        };
         reg.opts.push(OptSpec {
             short: None,
             long: Some("env".into()),
@@ -2132,10 +1752,17 @@ mod tests {
             cli.parse()
             return env() .. "," .. tag() .. "," .. pos() .. "," .. env:count()"#;
         assert_eq!(eval(&["-t", "x"], src).unwrap(), "dev,x,fast,0");
-        assert_eq!(eval(&["-t", "x", "-e", "prod", "slow"], src).unwrap(), "prod,x,slow,1");
+        assert_eq!(
+            eval(&["-t", "x", "-e", "prod", "slow"], src).unwrap(),
+            "prod,x,slow,1"
+        );
         assert_eq!(code(&[], src), Some(2), "a required option is missing");
         assert_eq!(code(&["-t", "x", "-e", "qa"], src), Some(2), "not a choice");
-        assert_eq!(code(&["-t", "x", "medium"], src), Some(2), "positional not a choice");
+        assert_eq!(
+            code(&["-t", "x", "medium"], src),
+            Some(2),
+            "positional not a choice"
+        );
     }
 
     #[test]
@@ -2177,8 +1804,14 @@ mod tests {
 
     #[test]
     fn assert_requires_a_boolean() {
-        assert_eq!(code(&[], r#"cli.parse() cli.assert(false) return ''"#), Some(2));
-        assert_eq!(code(&[], r#"cli.parse() cli.assert(nil) return ''"#), Some(2));
+        assert_eq!(
+            code(&[], r#"cli.parse() cli.assert(false) return ''"#),
+            Some(2)
+        );
+        assert_eq!(
+            code(&[], r#"cli.parse() cli.assert(nil) return ''"#),
+            Some(2)
+        );
         let err = eval(&[], r#"cli.parse() cli.assert("yes") return ''"#).unwrap_err();
         assert!(err.to_string().contains("expects a boolean"), "{err}");
         assert!(eval(&[], r#"cli.parse() cli.assert(1) return ''"#).is_err());

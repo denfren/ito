@@ -1,0 +1,44 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::ast_string(&tree)"
+input_file: crates/yamlito/tests/yaml/key/explicit_key_block_sequence.yml
+---
+Stream
+  Document
+    BlockMapping (3 entries)
+      Entry
+        Key
+          BlockSequence (2 entries)
+            Scalar [plain] "a"
+              decoded="a" value=String("a")
+            Scalar [plain] "b"
+              decoded="b" value=String("b")
+        Value
+          BlockSequence (2 entries)
+            Scalar [plain] "c"
+              decoded="c" value=String("c")
+            Scalar [plain] "d"
+              decoded="d" value=String("d")
+      Entry
+        Key
+          BlockSequence (1 entries)
+            Scalar [plain] "e"
+              decoded="e" value=String("e")
+        Value
+          BlockSequence (1 entries)
+            Scalar [plain] "f"
+              decoded="f" value=String("f")
+      Entry
+        Key
+          Scalar [plain] "outer"
+            decoded="outer" value=String("outer")
+        Value
+          BlockMapping (1 entries)
+            Entry
+              Key
+                BlockSequence (1 entries)
+                  Scalar [plain] "g"
+                    decoded="g" value=String("g")
+              Value
+                Scalar [plain] "h"
+                  decoded="h" value=String("h")

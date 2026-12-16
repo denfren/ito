@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval_err(r#\"return json.parse('{\"x\":{\"a\":1,\"a\":2}}')\"#)"
+---
+runtime error: json.parse: duplicate key "a" at line 1, column 13 (set `duplicate_keys` to "first", "last" or "keep" to read it; `json.edit` reads such a document as it is)

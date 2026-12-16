@@ -104,8 +104,10 @@ methods, below.
   (`true`, also the default for nil); also sets the one lookup attribute.
   Anything but a boolean raises.
 - `:filter(<key>, <value>)` — the escape hatch: any lookup attribute key
-  by name (`"EventName"`, `"Username"`, …), including one without a
-  typed helper above.
+  by name: `"EventId"`, `"EventName"`, `"EventSource"`, `"Username"`,
+  `"AccessKeyId"`, `"ResourceName"`, `"ResourceType"` or `"ReadOnly"`
+  (exact, case-sensitive; any other key raises). For `"ReadOnly"` the
+  value is the string `"true"` or `"false"`.
 - `:start_time(<time>)`/`:end_time(<time>)` — bound the lookup to events
   at or after/before this time, given as seconds since the epoch
   (fractional allowed) or an RFC 3339 string — so

@@ -23,7 +23,7 @@
 | `:instance_warmup(<secs>)` | settling time before a new instance counts healthy |
 | `:skip_matching()` | leave instances already matching the desired configuration |
 | `:auto_rollback()` | roll back automatically on failure |
-| `:strategy(<name>)` | the refresh strategy, e.g. `"Rolling"` |
+| `:strategy(<name>)` | the refresh strategy, `"Rolling"` or `"ReplaceRootVolume"` |
 | `:launch_template({name=, id=, version=})` | the launch template version the refresh converges on |
 | `:wait()` | poll until the refresh reaches a terminal state |
 | `aws.autoscaling.describe_instance_refreshes(<group>)` | list a group's instance refreshes (paginated) |
@@ -343,11 +343,13 @@ Begin an instance refresh on a group.
   default instance warmup, and failing that its health-check grace
   period, when unset.
 - `:skip_matching([<bool>])` — leave instances that already match the
-  desired configuration alone, rather than replacing them too.
+  desired configuration alone, rather than replacing them too. Bare is
+  `true`; never called leaves it to the API (off).
 - `:auto_rollback([<bool>])` — roll back automatically if the refresh
-  fails.
-- `:strategy(<name>)` — the refresh strategy, e.g. `"Rolling"`; an
-  unknown name raises.
+  fails. Bare is `true`; never called leaves it to the API (off).
+- `:strategy(<name>)` — the refresh strategy: `"Rolling"` (the API's
+  default when never called) or `"ReplaceRootVolume"` (exact,
+  case-sensitive); any other name raises.
 - `:launch_template({name = .. | id = .., version = ..})` — the launch
   template version the refresh converges on (`DesiredConfiguration`), so
   a new version can be rolled out.
@@ -495,7 +497,7 @@ methods, below.
 - `:id(<id>)`/`:ids(<ids>)` — narrow to specific activity ids (a string or
   array of strings for `:ids`). Unknown ids are ignored with no error.
 - `:include_deleted_groups([<bool>])` — include activity from groups that have
-  since been deleted. Off by default, matching the API: a deleted group's
+  since been deleted (bare is `true`). Off by default, matching the API: a deleted group's
   history is not what "what happened to my fleet" usually means.
 - `:send()` — finalize the builder and run the request (async).
 

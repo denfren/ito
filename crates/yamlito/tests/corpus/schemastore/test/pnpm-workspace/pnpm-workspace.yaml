@@ -1,0 +1,193 @@
+# yaml-language-server: $schema=../../schemas/json/pnpm-workspace.json
+# https://pnpm.io/pnpm-workspace_yaml
+packages:
+  - packages/*
+
+# https://pnpm.io/settings/other#catalogentries-and-catalogunused
+catalog:
+  unused: prune
+  mode: prefer
+  defaultSaveTarget: react16
+  entries:
+    chalk: ^4.1.2
+
+# https://pnpm.io/settings#syncinjecteddepsafterscripts
+syncInjectedDepsAfterScripts:
+  - build
+
+# https://pnpm.io/catalogs
+catalogs:
+  react16:
+    react: ^16.7.0
+    react-dom: ^16.7.0
+  react17:
+    react: ^17.10.0
+    react-dom: ^17.10.0
+
+# https://pnpm.io/cli/add#--save-exact--e
+saveExact: true
+
+# https://pnpm.io/settings/other#savetypes
+saveTypes: true
+
+# https://pnpm.io/cli/install#--frozen-lockfile
+frozenLockfile: true
+
+# https://pnpm.io/cli/install#--prefer-offline
+preferOffline: true
+
+# https://pnpm.io/cli/run#--workspace-concurrency
+workspaceConcurrency: 5
+
+# https://pnpm.io/cli/install#--reportername
+reporter: append-only
+
+# embedReadme is undocumented on pnpm.io; added in pnpm 6.28.0 (https://github.com/pnpm/pnpm/pull/4265)
+embedReadme: true
+
+# https://pnpm.io/cli/publish#--provenance
+provenance: true
+
+# https://pnpm.io/settings/versioning
+versioning:
+  fixed:
+    - ['@example/cli', '@example/napi']
+  ignore:
+    - '@example/internal'
+  maxBump: patch
+  lanes:
+    '@example/cli': alpha
+  epics:
+    - lead: '@example/app'
+      packages:
+        - './packages/**'
+        - '!./packages/private-*'
+  changelog:
+    storage: repository
+
+# https://pnpm.io/settings/dependency-resolution#namedregistries
+namedRegistries:
+  gh: https://npm.pkg.github.example.com/
+  work: https://npm.work.example.com/
+
+# https://pnpm.io/settings#registries
+registries:
+  https://npm.work.example.com/:
+    prefix: work
+    supportsTimeField: true
+  https://npm.artifactory.example.com/:
+    scopes:
+      - '@example'
+      - '@'
+    serverType: artifactory
+  https://npm.pnpr.example.com/:
+    scopes:
+      - '@pnpr'
+    serverType: pnpr
+  # https://pnpm.io/cargo#registries
+  https://index.crates.io/:
+    ecosystem: cargo
+
+configDependencies:
+  '@example/pnpm-config': 1.0.0
+
+# https://pnpm.io/config-includes
+include:
+  ./pnpm-policy.yaml: '*'
+  ./config/release.yaml: [nodeLinker]
+  ../pnpm-settings.yml: '*'
+  '@example/pnpm-config': [minimumReleaseAge, trustPolicy]
+
+bootConfig:
+  minimumReleaseAge: 1440
+  minimumReleaseAgeExclude:
+    - '@example/*'
+  trustPolicy: no-downgrade
+  trustPolicyExclude:
+    - legacy-pkg
+
+lockfile:
+  integrityTarget: tar
+
+maxTarballUnpackedSize: 2147483648
+
+# https://pnpm.io/settings/node-modules#virtualstoretype
+virtualStoreType: global
+
+# https://pnpm.io/settings/node-modules#hoistinglimits
+hoistingLimits: none
+
+# https://pnpm.io/settings/node-modules#confirmmodulespurge
+confirmModulesPurge: false
+
+# https://pnpm.io/settings/store#frozenstore
+frozenStore: true
+
+# https://pnpm.io/settings/dependencies-and-node-modules#sideeffectscache
+sideEffectsCache:
+  read: true
+  write: true
+  # https://pnpm.io/blog/releases/12.14.0
+  exclude:
+    - esbuild
+    - '@img/sharp-*'
+    - my-native-addon@2
+
+# https://pnpm.io/settings/store#userunningstoreserver (deprecated)
+useRunningStoreServer: false
+
+# https://pnpm.io/settings/other#globalshims
+globalShims:
+  node: prompt
+  deno: always
+  some-pkg: false
+
+# https://pnpm.io/settings/other#ci
+ci: false
+
+# https://pnpm.io/blog/releases/11.1#--no-runtime-for-ci-matrices
+runtime: false
+
+# https://pnpm.io/cargo
+cargo:
+  enabled: true
+
+# https://pnpm.io/workspace-task-orchestration
+tasks:
+  build:
+    dependsOn:
+      - ^build
+    concurrency: 2
+    outputs:
+      - 'dist/**'
+    inputs:
+      - 'src/**'
+      - tsconfig.json
+    env:
+      - NODE_ENV
+  test:
+    dependsOn:
+      - build
+    outputs: []
+  'test:rust':
+    concurrencyGroup: cargo
+    priority: 10
+    dependsOn: []
+  build-cargo:
+    cargoTargetDir: target
+    cache: false
+
+# https://pnpm.io/workspace-task-orchestration#concurrencygroups
+concurrencyGroups:
+  cargo: 2
+
+# https://pnpm.io/filtering#--changed-files-ignore-pattern-glob
+changedFilesIgnorePattern:
+  - '**/README.md'
+
+# https://pnpm.io/filtering#--test-pattern-glob
+testPattern:
+  - 'test/*'
+
+# https://pnpm.io/filtering#legacydirfiltering
+legacyDirFiltering: true

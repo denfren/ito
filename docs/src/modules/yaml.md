@@ -1,1191 +1,422 @@
 # `yaml` — YAML
 
+Parse YAML into Luau values, write Luau values as YAML, and edit YAML text
+without disturbing the rest of it (comments, quoting, layout, key order).
+Built on the `yamlito` crate: YAML 1.2, Core schema (`yes`, `0755` and `1:30`
+are strings here).
+
 | Function | Effect |
 | --- | --- |
-| `yaml.parse(text, [name])` | Parse a single YAML document into native Luau values (lossy). |
-| `yaml.to_string(value)` | Serialize a Luau value to canonical block YAML (lossy). |
-| `yaml.parse_multi(text, [name])` | Parse a multi-document stream into an array of values. |
-| `yaml.to_string_multi(values)` | Serialize an array of values to a multi-document stream. |
-| `yaml.edit(text, [name])` | Parse into a format-preserving, editable cursor over the source. |
-| `cursor:kind()` | The resolved node's kind, as a string: `"stream"`, `"mapping"`, `"sequence"`, `"scalar"`, or `"alias"`. |
-| `cursor:is_stream()` / `:is_mapping()` / `:is_sequence()` / `:is_scalar()` / `:is_alias()` | Whether the cursor is that kind. |
-| `cursor:exists()` | Whether the cursor's path resolves. |
-| `cursor:len()` | Entry/item/document count (mapping, sequence, stream). |
-| `cursor:to_string()` | Node's source text (stream renders the whole, possibly-mutated tree). |
-| `cursor:raw()` | Node's exact source text, as an opaque handle. |
-| `cursor:keys()` | Mapping: array of decoded key strings. |
-| `cursor:values()` | Mapping or sequence: array of value cursors, in source order. |
-| `cursor:entries()` | Mapping: array of `YamlEntry` handles. |
-| `cursor:contains(key)` | Mapping: whether `key` is present. |
-| `cursor:get(key_or_index)` | Explicit alternative to `cursor[key_or_index]`. |
-| `cursor[key_or_index]` | Bracket indexing (mapping by string key, sequence/stream by 1-based integer). |
-| `cursor:mappings()` / `:sequences()` / `:scalars()` | Sequence: elements filtered to that kind. |
-| `cursor:doc()` | Stream: root cursor of the first document (errors if empty). |
-| `cursor:docs()` | Stream: array of every document's root cursor. |
-| `cursor:read()` | Scalar: decode to a native Luau value. |
-| `cursor:write(value)` | Replace the node's value (scalar or collection); a key node renames the key. |
-| `cursor:quote_style()` | Scalar: its current style, as a string. |
-| `cursor:unquote()` / `:single_quote()` / `:double_quote()` / `:auto_quote()` | Scalar: convert to that style; returns whether it happened. |
-| `cursor:comment()` / `:set_comment(text)` / `:clear_comment()` | Leading (`#` block above) comment. |
-| `cursor:trailing_comment()` / `:set_trailing_comment(text)` / `:clear_trailing_comment()` | Same-line trailing comment. |
-| `cursor:rename_key(old, new)` | Mapping: rename a key in place. |
-| `cursor:add(...)` | Mapping `(key, value)` / sequence `(value)`: add after the last item; stream `(value)`: append a document. |
-| `cursor:add_at(index, ...)` | Mapping `(index, key, value)` / sequence `(index, value)`: add before position `index`. |
-| `cursor:update(...)` | Self `(update_fn)` / mapping `(key, update_fn)` / by-position `(index, update_fn)`: read-modify-write a scalar. |
-| `cursor:update_at(index, update_fn)` | Sequence element or mapping entry by position: read-modify-write. |
-| `cursor:update_all(update_fn)` | Every mapping value or sequence element: read-modify-write in place. |
-| `cursor:upsert(key, upsert_fn)` | Mapping: update in place if present, else add the function's result. |
-| `cursor:upsert_at(index, key, upsert_fn)` | Mapping: as `upsert`, but a new entry lands at `index`. |
-| `cursor:remove()` | Removes the element this cursor itself addresses. |
-| `cursor:remove(key)` | Mapping: remove by key, returns whether it was found. |
-| `cursor:remove_at(index)` | Mapping/sequence: remove by 1-based position. |
-| `entry:key()` / `:value()` / `:key_node()` | `YamlEntry`: decoded key string / value cursor / key's own scalar cursor. |
-| `cursor:try_*(...)` | Non-raising sibling of `kind`, `len`, `to_string`, `read`, `write`, `raw` and `remove`. |
+| `yaml.parse(text, opts?)` | YAML text to Luau values (strict by default, see [options](#yamlparse)). |
+| `yaml.to_string(data, opts?)` | Luau values to block-style YAML text. |
+| `yaml.edit(text, opts?)` | A [cursor](#yamledit) that edits the text in place and keeps everything else byte for byte. |
+
+These are plain functions (not `yaml:parse`). There is no `to_string_pretty`:
+`pretty` is an option (and a no-op for YAML, which has no compact block form).
 
 ## Example
 
 ```lua
-local cfg = yaml.parse(fs.read("config.yml"))
-print(cfg.name)
-for _, tag in ipairs(cfg.tags) do print(tag) end
+local cfg = yaml.parse(fs.read("app.yaml"))
+print(cfg.server.port)
+
+local c = yaml.edit(fs.read("app.yaml"))
+c:set({"server", "port"}, 8081)
+ :set_comment({"server", "port"}, "behind the proxy")
+ :insert({"features"}, nil, "metrics")
+fs.write("app.yaml", c:to_string())
 ```
 
-`parse` decodes with the YAML 1.2 Core schema: mappings → tables
-(keyed), sequences → tables (sequential), and plain scalars are typed as
-numbers, booleans, or the global [`null`](table.md#the-global-null) (`~`/`null`); quoted and
-block scalars stay strings. An empty value (`key:`) and an empty stream
-both decode to `null`. Sequences carry the array marker (`table.array`,
-see [`json`](json.md)), so an empty sequence round-trips; an empty Luau
-table writes as `{}`. Mapping keys are written sorted. Writing raises for
-mixed/sparse tables, invalid UTF-8, functions and cycles, naming the path.
-`parse`, `parse_multi` and `edit` take an optional second argument `name`,
-added to parse errors (`yaml parse error in <name>: ...`).
+## Value mapping
 
-## Not a round-trip
+- Mappings become tables, sequences become tables carrying the array marker
+  (`table.array`, so an empty sequence round-trips), null and an empty value
+  become the global `null`. An empty stream is `null`.
+- Integers are Luau numbers. An integer beyond 2^53 (which a double cannot
+  hold exactly) is an error unless `big_numbers = "string"`, which reads it
+  as its text; `.nan`, `.inf` and `-.inf` are Luau NaN and
+  infinities and are written back as such.
+- Aliases are replaced by a copy of their anchor's value (within the crate's
+  default limits on alias depth and expansion, which stop a document built to
+  exhaust memory); anchors are dropped. A tag is an error unless `tags = "strip"` drops it (see `tags`).
+- **Mapping keys are always strings.** A key that is a number, boolean or
+  null is turned into its canonical text (`1`, `0x1F` becomes `31`, `true`,
+  `null`, `1.0`), since a table with keys `1..n` is a sequence to Luau. A
+  sequence or mapping used as a key has no Luau form and is an error (only
+  `yaml.edit` reads such a document).
+- Writing: keys of every mapping are **sorted** (byte order), so the same
+  table gives the same text; strings that would read back as another type
+  (`"1"`, `"true"`, `"null"`, `"yes"`) are quoted. Luau cannot hold a
+  mapping with repeated keys, so there is no `duplicate_keys = "keep"`.
+- `to_string` errors (`yaml serialize error at `a.b[2]`: ...`) for mixed or
+  sparse tables, functions, invalid UTF-8 and cycles. Whole floats up to
+  2^53 are written as integers.
 
-`parse` and `to_string` are lossy: `to_string` writes the library's own
-canonical two-space-indented block layout, so comments, flow style, and
-the original spacing of a parsed document are not preserved. They exist
-for *reading* config to make decisions and *generating* config from
-scratch. To edit a file in place while keeping its style — comments,
-indentation, flow vs. block — use `yaml.edit` instead, which is backed
-by a lossless concrete syntax tree (the `yamlito` crate) rather than the
-plain value model `parse`/`to_string` use.
+### Not a round-trip
 
-## Format-preserving edits (`yaml.edit`)
-
-`yaml.edit(text)` parses the source into a shared, mutable concrete
-syntax tree and returns a single **stream cursor** over its root. Every
-kind of node — stream, mapping, sequence, scalar — is represented by the
-same Luau userdata type (`YamlCursor`); a method that doesn't apply to
-the node the cursor resolves to (e.g. `:read()` on a mapping) fails with
-a runtime error naming what was expected instead of silently doing
-nothing. All cursors reached from one `yaml.edit` call share the same
-underlying tree, so a mutation through any one of them is visible
-through every other, including the original stream handle.
-
-```lua
-local stream = yaml.edit(fs.read("config.yml"))
-local doc = stream:doc()
-doc["database"]["port"]:write(5433)
-doc["database"]["host"]:set_comment("primary replica")
-fs.write("config.yml", stream:to_string())
-```
-
-**Call `:to_string()` on the top-level stream handle** — the value
-`yaml.edit` returned — to get the whole document back. A sub-cursor's
-`:to_string()` renders only *its own node*: current as of the call, but
-a fragment, so it is what you want for inspecting a value and not the
-handle to write back to disk.
-
-### A cursor is a path, not a node
-
-A cursor holds the shared tree plus the **path** to a node within it.
-Traversal (`stream[i]`, `m[key]`, `s[i]`, `:doc()`) only extends that
-path: it never touches the tree, so **it never fails**. Every read and
-every write resolves the path against the tree as it is *at that
-moment*.
-
-This is the same model [`hcl.edit`](hcl.md) uses, and it is what makes a
-cursor survive edits made through another one:
-
-```lua
-local doc = yaml.edit(fs.read("config.yml")):doc()
-local port = doc["database"]["port"]
-doc:remove("legacy")     -- an unrelated entry goes away
-port:write(5433)         -- `port` still addresses the right node
-```
-
-Two consequences worth knowing:
-
-- **A path is a coordinate, not an identity.** `s[3]` means "whatever is
-  at index 3 *now*", so after `s:remove_at(1)` it addresses what used to
-  be the fourth element. Key-addressed cursors (`m["port"]`) are stable
-  under sibling insertion and removal; index-addressed ones are not.
-  This is why `:values()` and `:entries()` hand back key-addressed
-  cursors.
-- **A missing key surfaces at the operation, not at the navigation.**
-  `doc["typo"]` is fine on its own; `doc["typo"]:read()` is what raises,
-  naming the path it got through (`key not found: typo (at database)`).
-  Use `:exists()` to ask directly, or a `try_*` method to swallow it:
-
-```lua
-if doc["database"]:exists() then ... end
-local port = doc["database"]["port"]:try_read()   -- nil when absent
-```
-
-Comments and structural edits are only available through the cursor's
-methods; there is no separate `yaml` function for them.
-
-An **integer never addresses a mapping entry**, even one whose key looks
-numeric (`1: x`): it is a position, valid on sequences and streams. Use a
-string (`m["1"]`) for such a key; indexing a mapping by integer raises an
-error saying so.
-
-### Cursor kinds
-
-Every kind answers `:kind()` and its matching `:is_*()` predicate (see
-below); the rest of a kind's methods:
-
-- **Stream** — the whole document stream. `:doc()`, `:len()` (document
-  count), `stream[i]` (i-th document's root, 1-based), `:docs()`.
-- **Mapping** — `m[key]`, `:len()`, `:keys()`, `:values()`, `:entries()`,
-  `:contains(key)`, `:rename_key(old, new)`, and the structural edits
-  `:add`/`:add_at`/`:update`/`:update_at`/`:update_all`/`:upsert`/
-  `:upsert_at`/`:remove`/`:remove_at`.
-- **Sequence** — `s[i]` (1-based), `:len()`, `:mappings()`/`:sequences()`/
-  `:scalars()`, and the structural edits `:add`/`:add_at`/`:update`/
-  `:update_at`/`:update_all`/`:remove`/`:remove_at`.
-- **Scalar** — `:read()`, `:write(value)`, and the quoting helpers. An
-  implicit null (`key:` with no value) is a scalar; it reads as the global
-  [`null`](table.md#the-global-null), and `:write(...)` works on it like on any scalar.
-- **Alias** — an `*anchor` reference. It carries no scalar token of its
-  own, so it answers `:kind()`, `:exists()` and the comment accessors,
-  but not `:read()` or the quoting helpers.
-
-Every cursor also answers `:exists()`, which resolves the path and
-reports whether it is there. There is no null-object cursor: a path that
-does not resolve raises on use rather than quietly answering `0`/`{}`.
-
-Bracket indexing and `:get(key_or_index)` are equivalent; `:get` exists
-for when a variable name would collide with a method name. A mapping
-key must be a string; a sequence/stream index must be an integer
-(1-based, matching Luau's own indexing convention). Which container an
-integer indexes — a sequence's elements or a stream's documents — is
-settled when the path resolves, from the kind of the node it lands on.
-
-Every cursor, of any kind, answers `:kind()` and the matching `:is_*()`
-predicate — useful when a script does not already know what a
-navigation step landed on:
-
-```lua
-local v = doc["value"]
-if v:is_scalar() then
-    print(v:read())
-elseif v:is_sequence() then
-    print(v:len() .. " items")
-end
-```
-
-`:kind()` and `:is_*()` read the same underlying tag, so they can never
-disagree; pick whichever reads better at the call site — a chain of
-`elseif`s over `:kind()`, or a single `:is_mapping()` check.
+`parse` then `to_string` loses comments, quoting, anchors, tags and key order.
+Anything exact is `yaml.edit`.
 
 ## `yaml.parse`
 
-Parse a single YAML document into native Luau values.
+`yaml.parse(text, opts?) -> any`. **Unknown option names and wrongly typed values
+are errors** (`yaml.parse: bad option `x` (expected `max_depth`: integer >= 0,
+...)`). Strict by default; each strictness has a named opt-out.
 
-**Signature:** `yaml.parse(text: string, name: string?) -> value`
+| Option | Meaning |
+| --- | --- |
+| `max_depth` | integer >= 0: deepest nesting of collections (default 128). |
+| `duplicate_keys` | `"error"` (default), `"first"`, `"last"`: what a key occurring twice (also after keys became text) does. |
+| `big_numbers` | `"error"` (default), `"string"`: an integer beyond 2^53, which a Luau number cannot hold exactly, raises or is read as its text. |
+| `merge_keys` | `"error"` (default), `"on"`, `"literal"`: the `<<` merge key: refuse, apply it, or keep `<<` as an ordinary key. |
+| `tags` | `"error"` (default), `"strip"`: a tag outside the Core schema (`!Ref`, `!!binary`) or one that does not fit its node (`!!int abc`). `"strip"` gives the value the node has without the tag. |
+| `documents` | boolean: return an array with one value per document. Without it a multi-document stream is an error. |
 
-**Parameters:**
-- `text` — YAML source, one document.
-- `name` — optional, added to parse errors.
-
-**Returns:** a Luau value — table (mapping/sequence), string, number,
-boolean, or `null`.
-
-**Errors:**
-- The text is not valid YAML.
-- The text contains a multi-document stream (`---` separators) — use
-  `yaml.parse_multi`.
-- The document contains an anchor alias (`*name`) — not supported. An
-  anchor *definition* on a value (`&name`) is accepted; the value is
-  read normally, the anchor itself is ignored.
-
-```lua
-local cfg = yaml.parse(fs.read("config.yml"))
-print(cfg.name)
-```
+Errors carry the crate's message and the position:
+`yaml.parse: key "a" occurs twice in the top-level mapping (entries 1 and 2)
+(the option `duplicate_keys = "last"` ...)`, parse errors end in
+`at line L, column C`.
 
 ## `yaml.to_string`
 
-Serialize a Luau value to canonical block YAML text.
+`yaml.to_string(data, opts?) -> string` writes block YAML ending in a newline.
 
-**Signature:** `yaml.to_string(value: any) -> string`
+| Option | Meaning |
+| --- | --- |
+| `pretty` | boolean: accepted, no effect. |
+| `indent` | integer 1..9: columns of a nested block below its key (default: 2). |
+| `seq_indent` | integer 0..9: columns of a block sequence's `- ` below its key; `0` is `key:` with the dashes at the same column (default: follows `indent`). |
+| `newline` | `"lf"` (default) or `"crlf"`: line break. |
+| `documents` | boolean (default `false`): `true`: `data` is an array; write one document each, separated by `---`. |
 
-**Parameters:**
-- `value` — any Luau value representable as YAML: `null`,
-  boolean, number, string, or a table (array-like → sequence,
-  map-like → mapping, nested arbitrarily). An empty table is a mapping;
-  use `table.array()` for an empty sequence.
+A width the crate cannot write is its message prefixed with the function name
+(`yaml.to_string: indent 0 cannot be written ...`).
 
-**Returns:** a string — two-space-indented block YAML, always ending in
-a newline. Scalars are quoted only where a plain scalar would be
-misread (looks like a bool/number/null, contains special characters,
-etc.).
+## Typed values
 
-**Errors:** the value contains something with no YAML representation
-(e.g. a function).
+What a Luau table cannot say (a tag, a binary, an integer beyond 2^53, a key
+that is not a string, how a value is laid out) is a **value** you build with a
+constructor; nothing is written as YAML text, and a value that cannot exist
+fails where it is built. Every constructor returns the shared value type of
+[values](../values.md) (`typeof` `yaml.int`, `yaml.tagged`, ...), which
+`c:set`, `c:insert`, `yaml.to_string` and the other constructors take at any
+depth, and which `c:get` returns, so `c:set(q, c:get(p))` copies a node with
+its tags, binaries, exact numbers and typed keys.
 
-```lua
-local out = yaml.to_string({name = "web", ports = {80, 443}})
-fs.write("config.yml", out)
-```
-
-## `yaml.parse_multi`
-
-Parse a multi-document YAML stream (`---`-separated) into an array of
-values.
-
-**Signature:** `yaml.parse_multi(text: string, name: string?) -> {value}`
-
-**Parameters:**
-- `text` — YAML source, any number of documents.
-- `name` — optional, added to parse errors.
-
-**Returns:** an array with one decoded value per document — a
-single-document input yields a one-element array, an empty stream
-yields an empty array.
-
-**Errors:** the text is not valid YAML, or a document contains an anchor
-alias (`*name`) — aliases are rejected here as in `yaml.parse`.
+| Constructor | Value |
+| --- | --- |
+| `yaml.int(n)` | an integer; `n` is a whole number or its digits as a string, which is how an integer beyond 2^53 or 64 bits is spelled |
+| `yaml.float(x)` | a float (`nan` and `inf` included) |
+| `yaml.bool(b)`, `yaml.null()` | a boolean, null |
+| `yaml.string(s)` | a string (for a layout request, see below) |
+| `yaml.tagged(tag, value)` | `value` with a tag: `"!Ref"`, `"!!set"`, `"!<tag:example.com,2000:x>"` or `"tag:example.com,2000:x"`. The grammar is checked, a Core schema tag (`!!int`, `!!str`, ...) is refused (write the value itself), a tagged value cannot be tagged again |
+| `yaml.binary(bytes)` | `!!binary`; the base64 is done for you (`yaml.tagged("!!binary", "aGk=")` is the same value) |
+| `yaml.seq{...}` | a sequence of the items |
+| `yaml.map{ {k, v}, ... }` | a mapping from ordered pairs; a key is any scalar, a typed one (`yaml.int(200)`) or even a sequence or mapping value. Two equal keys fail at construction |
 
 ```lua
-local docs = yaml.parse_multi(fs.read("k8s.yml"))
-for _, doc in ipairs(docs) do print(doc.kind) end
+c:set({"Resources", "Bucket", "Name"}, yaml.tagged("!Sub", "b-${Env}"))
+c:set({"Codes"}, yaml.map{ {yaml.int(200), "ok"}, {yaml.int(404), "missing"} })
+c:parse({"Codes", yaml.int(200)})                    -- "ok"
+c:set({"Id"}, yaml.int("123456789012345678901"))     -- the exact digits
 ```
 
-## `yaml.to_string_multi`
+A read value has the same methods: `v:tag()` and `v:value()` of a tagged
+value, `v:bytes()` of a binary, `v:keys()` / `for k, v in v` of a mapping
+(a key that is not a string comes back as a typed value). `parse()` stays the
+lossy plain form: a tag is an error unless `tags = "strip"` is an option of the
+cursor (then the value without the tag; a constructed value has no cursor and
+drops it), a binary is its base64 text, keys become text (two that collide
+that way are an error unless `duplicate_keys` picks one). A value in a format
+that cannot hold a tag, a binary or a typed key is refused naming the path:
+`json serialize error at `v`: a yaml.tagged cannot be written to json`.
 
-Serialize an array of Luau values to a multi-document YAML stream.
+### Layout requests
 
-**Signature:** `yaml.to_string_multi(values: {any}) -> string`
-
-**Parameters:**
-- `values` — array of values, each independently serializable as by
-  `yaml.to_string`.
-
-**Returns:** a string with each element rendered as a document,
-separated by `---`.
-
-**Errors:** an element contains something with no YAML representation.
+A value made by `yaml.seq`, `yaml.map` or `yaml.string` (or any value) takes a
+layout request; the method changes the value **in place** and returns it:
+`:flow()` / `:block()` for a sequence or mapping, `:plain()`, `:single()`,
+`:double()`, `:literal()`, `:folded()` for a string (the names of `c:style`).
 
 ```lua
-local manifest = yaml.to_string_multi({
-  {kind = "Service", metadata = {name = "web"}},
-  {kind = "Deployment", metadata = {name = "web"}},
-})
-fs.write("k8s.yml", manifest)
+c:set({"ports"}, yaml.seq{80, 443}:flow())              -- ports: [80, 443]
+c:set({"motd"}, yaml.string("hello\nworld\n"):literal())
+yaml.to_string({a = yaml.seq{1, 2}:flow()})              -- a: [1, 2]
 ```
+
+A request is not part of the value: `==`, `tostring` and `parse` ignore it,
+and other formats drop it. Plain Luau tables and strings follow the document's
+layout as before. A request that cannot be met fails at the write naming the
+place and leaves the document unchanged: a literal or folded string, or a
+`:block()` collection, inside a collection that is flow, a plain string that
+would read as another type (`yaml.string("1"):plain()`), a string a block
+scalar cannot hold (a control character, a leading space). A value is copied
+when it is written, so changing it afterwards changes nothing already written.
 
 ## `yaml.edit`
 
-Parse YAML source into a format-preserving, editable cursor.
+`yaml.edit(text, opts?) -> cursor` parses the text (strictly for structure; `opts` are
+those of `parse` except `documents`, used by `get`) and returns a cursor that
+owns the text. `c:to_string()` returns the original bytes if nothing was
+changed. Mutating methods change the text in place and **return the cursor**
+(chain them); an edit that is refused raises and leaves the text unchanged.
 
-**Signature:** `yaml.edit(text: string, name: string?) -> cursor` (a Stream cursor)
+### Paths
 
-**Parameters:**
-- `text` — YAML source (single- or multi-document stream). Empty text is
-  valid: a stream with no document (`:len()` is `0`); `stream:add(value)`
-  creates the first one.
-- `name` — optional, added to parse errors.
-
-**Returns:** a Stream cursor over the parsed tree's root.
-
-**Errors:** the text is not valid YAML.
+Every method that names a place takes a path: a table array of strings (keys)
+and integers (**1-based**), `{}` being the root:
 
 ```lua
-local stream = yaml.edit(fs.read("config.yml"))
+c:parse({"servers", 1, "host"})
+c:set({"a.b"}, 1)          -- a dotted string is not split: keys may contain dots
 ```
 
-## `cursor:kind` / `:try_kind`
-
-The resolved node's kind, as a string.
-
-**Signature:** `cursor:kind() -> string`, `cursor:try_kind() -> string?`
-
-**Returns:** one of `"stream"`, `"mapping"`, `"sequence"`, `"scalar"`,
-`"alias"`. An implicit null (`key:` with no value) is a `"scalar"`.
-
-**Errors:** the cursor's path does not resolve. Kind is a property of
-the node, so there has to *be* one — `:try_kind()` returns `nil`
-instead, and `:exists()` asks the question directly.
-
-```lua
-print(doc["value"]:kind())  -- e.g. "scalar"
-```
-
-## `cursor:is_stream` / `:is_mapping` / `:is_sequence` / `:is_scalar` / `:is_alias`
-
-Whether the cursor is that kind.
-
-**Signature:** `cursor:is_stream() -> boolean` (and so on, one per kind)
-
-**Returns:** `true` if `cursor:kind()` equals the corresponding string,
-else `false`. Reads the same value `:kind()` does, so the two can never
-disagree.
-
-**Errors:** the cursor's path does not resolve — as for `:kind()`, and
-for the same reason.
-
-```lua
-local v = doc["value"]
-if v:is_scalar() then
-    print(v:read())
-end
-```
-
-## `cursor:exists`
-
-Whether the cursor's path resolves against the document as it is now.
-
-**Signature:** `cursor:exists() -> boolean`
-
-**Returns:** `true` if every step of the path is present, else `false`.
-
-**Errors:** never — this is the method that answers the question the
-others raise about.
-
-```lua
-if doc["database"]["replica"]:exists() then
-    print("replica configured")
-end
-```
-
-## `cursor:len`
-
-Element count of a collection cursor.
-
-**Signature:** `cursor:len() -> number`
-
-**Returns:** entry count (mapping), item count (sequence), document
-count (stream). Only documents that have a root node count — the same
-ones `:docs()`, `:doc()` and `stream[i]` see — so a comments-only stream
-has length `0`.
-
-**Errors:** called on a Scalar or Alias cursor; the cursor's path does
-not resolve. `:try_len()` returns `nil` in either case.
-
-```lua
-local n = stream:doc()["ports"]:len()
-```
-
-## `cursor:to_string`
-
-Render the cursor's own node as source text.
-
-**Signature:** `cursor:to_string() -> string`
-
-**Returns:** the raw source text of the node (mapping/sequence/scalar),
-or the whole rendered (possibly mutated) tree for a Stream cursor.
-Resolved fresh, so it reflects every edit made so far. See
-[Format-preserving edits](#format-preserving-edits-yamledit) for why the
-top-level stream handle is the one to call this on before writing back
-to disk.
-
-**Errors:** the cursor's path does not resolve. `:try_to_string()`
-returns `nil` instead.
-
-```lua
-fs.write("config.yml", stream:to_string())
-```
-
-## `cursor:raw` / `:try_raw`
-
-The node's exact source text, as an opaque handle rather than a plain
-string.
-
-**Signature:** `cursor:raw() -> RawNode`, `cursor:try_raw() -> RawNode?`
-
-**Returns:** a `RawNode` — `tostring(raw)` (or `raw:to_string()`) gives
-back the same text `:to_string()` would. The two exist for different
-reasons: `:to_string()` is for reading/displaying; `:raw()` reserves a
-distinct type for a verbatim value, the way `hcl.edit`'s
-[`raw()`](hcl.md) does — an opaque handle a future verbatim-write escape
-hatch can recognise unambiguously against an ordinary string. No method
-accepts a `RawNode` back (there is no `:write(raw)` splice); `:raw()` is a
-read-only capture of a node's exact text.
-
-**Errors:** the cursor's path does not resolve. `:try_raw()` returns
-`nil` instead.
-
-```lua
-local text = tostring(doc["password"]:raw())
-```
-
-## `cursor:keys`
-
-List a mapping's keys.
-
-**Signature:** `cursor:keys() -> {string}`
-
-**Returns:** array of decoded key strings, in source order.
-
-**Errors:** called on a non-mapping cursor; the path does not resolve.
-
-```lua
-for _, k in ipairs(doc:keys()) do print(k) end
-```
-
-## `cursor:values`
-
-List a mapping's values or a sequence's elements.
-
-**Signature:** `cursor:values() -> {cursor}`
-
-**Returns:** array of value cursors, in source order. For a mapping each
-is addressed by **key**, so it stays valid when a sibling entry is added
-or removed; for a sequence each is addressed by **position** and shifts
-with its earlier siblings.
-
-**Errors:** called on a cursor that is neither mapping nor sequence; the
-path does not resolve.
-
-```lua
-for _, v in ipairs(doc:values()) do print(v:to_string()) end
-```
-
-## `cursor:entries`
-
-Iterate a mapping as key/value pairs.
-
-**Signature:** `cursor:entries() -> {YamlEntry}`
-
-**Returns:** array of `YamlEntry` handles, in source order. Each entry
-has `:key()` (decoded key string), `:value()` (value cursor),
-`:key_node()` (a Scalar cursor at the key itself, useful for
-reading/setting a comment on the key). Both cursors are addressed by
-**key**, so they stay valid when a sibling entry is added or removed;
-if *this* entry is removed, `:value():exists()` reports `false`.
-
-**Errors:** called on a non-mapping cursor; the path does not resolve.
-
-```lua
-for _, entry in ipairs(doc:entries()) do
-  print(`{entry:key()} = {entry:value():to_string()}`)
-end
-```
-
-## `cursor:contains`
-
-Test whether a mapping has a key.
-
-**Signature:** `cursor:contains(key: string) -> boolean`
-
-**Parameters:**
-- `key` — the key to look up.
-
-**Returns:** `true`/`false`.
-
-**Errors:** called on a non-mapping cursor; the path does not resolve.
-(`contains` asks about a key *within* this mapping; to ask whether the
-mapping itself is there, use `:exists()`.)
-
-```lua
-if doc["metadata"]:contains("labels") then ... end
-```
-
-## `cursor:get`
-
-Explicit alternative to bracket indexing.
-
-**Signature:** `cursor:get(key_or_index: string | number) -> cursor`
-
-**Parameters:**
-- `key_or_index` — a string key (mapping) or 1-based integer index
-  (sequence/stream).
-
-**Returns:** a new cursor whose path is this one plus that step. The
-document is not consulted, so nothing is checked yet.
-
-**Errors:** `key_or_index` is neither a string nor an integer, or the
-integer is `< 1`. Notably **not** an error here: a key that is absent, an
-index past the end, or a step out of a scalar — traversal does not
-resolve, so those surface at the next read or write, naming the path
-they got through. `:exists()` checks up front.
-
-```lua
-local port = doc:get("service"):get("port")
-```
-
-## `cursor[key_or_index]`
-
-Bracket indexing — the same operation as `:get`.
-
-**Signature:** `cursor[key: string]` (mapping), `cursor[i: number]`
-(sequence, stream)
-
-**Returns/Errors:** identical to `:get`.
-
-```lua
-local port = doc["service"]["port"]
-local first_doc = stream[1]
-```
-
-## `cursor:mappings` / `cursor:sequences` / `cursor:scalars`
-
-Sequence element selectors, filtered by kind.
-
-**Signature:** `cursor:mappings() -> {cursor}`, likewise for
-`:sequences()`/`:scalars()`
-
-**Returns:** array of element cursors of just that kind, in source
-order; `:scalars()` includes alias nodes. Each is addressed by
-**position**, so — unlike the mapping accessors — it shifts if an
-earlier element is removed.
-
-**Errors:** called on a non-sequence cursor; the path does not resolve.
-
-```lua
-for _, m in ipairs(items:mappings()) do
-  print(m["name"]:read())
-end
-```
-
-## `cursor:doc`
-
-Step from a Stream cursor to its first document's root.
-
-**Signature:** `cursor:doc() -> cursor`
-
-**Returns:** the root cursor of the first document — the same cursor as
-`stream[1]`.
-
-**Errors:** called on a non-Stream cursor; the stream has no documents.
-This is the one traversal that checks: `:doc()` names no index of its
-own, so "the stream has no document" is a better answer than a later
-`index out of range: 1`.
-
-```lua
-local doc = yaml.edit(fs.read("config.yml")):doc()
-```
-
-## `cursor:docs`
-
-List every document's root cursor.
-
-**Signature:** `cursor:docs() -> {cursor}`
-
-**Returns:** array of root cursors, one per document (numbered like
-`stream[i]`); `{}` for an empty stream. A document with no root node is
-skipped.
-
-**Errors:** called on a non-Stream cursor; the path does not resolve.
-
-```lua
-for _, doc in ipairs(stream:docs()) do print(doc:to_string()) end
-```
-
-## `cursor:read` / `:try_read`
-
-Decode a scalar cursor to a native Luau value.
-
-**Signature:** `cursor:read() -> value`, `cursor:try_read() -> value?`
-
-**Returns:** the scalar decoded with the same YAML 1.2 Core schema
-`yaml.parse` uses (number, boolean, `null`, or string). An implicit
-null (`key:` with no value) reads as the global `null` sentinel.
-
-**Errors:** called on a non-Scalar cursor (an alias is not a scalar);
-the path does not resolve; the node cannot be decoded as a scalar.
-`:try_read()` returns `nil` in every one of those cases — which is
-different from a successfully read `null` (which is the sentinel, not
-`nil`); use `:exists()` when a failure must be told from an absent path.
-
-```lua
-local replicas = doc["spec"]["replicas"]:read()   -- 3
-```
-
-## `cursor:write` / `:try_write`
-
-Replace the node the cursor addresses.
-
-**Signature:** `cursor:write(value: any)`,
-`cursor:try_write(value) -> boolean`
-
-**Parameters:**
-- `value` — the new value: `null`/`nil` (writes `null`), a boolean, number,
-  string, or a table (written as a mapping or sequence, in the layout
-  `yaml.to_string` uses). A scalar over a scalar keeps the node's trivia,
-  anchor/tag and **quote style** (a string written over `'x'` stays
-  single-quoted when it can be); otherwise the style follows the safety
-  rules `yaml.to_string` uses (plain where unambiguous, else
-  single-quoted, else double-quoted). Floats are formatted as by
-  `yaml.to_string`. Use the [quoting methods](#scalar-quoting) to force a
-  style.
-- On a **key node** (`entry:key_node()`), `value` must be a string: the key
-  is renamed, exactly like `:rename_key` (duplicates raise).
-
-A collection, an alias or an implicit null (`key:`) is replaced through its
-parent (same position, its trailing comment is dropped). The document root
-itself cannot be replaced.
-
-**Returns:** nothing. `:try_write` returns whether the write happened.
-
-**Errors:** called on a stream cursor or the document root; the path does
-not resolve; `value` has no YAML form (function, mixed table, ...).
-`:try_write` returns `false` instead of raising.
-
-```lua
-doc["spec"]["replicas"]:write(4)
-doc["spec"]["image"]:write("nginx:1.27")
-```
-
-## Scalar quoting
-
-There is one method per quoting style, plus `auto_quote()` for
-"whatever is narrowest and still round-trips":
-
-| Method | Result |
+An integer into a mapping addresses the entry at that position, which reaches
+a key that occurs twice or any key at all. With `duplicate_keys = "first"` or `"last"` in `yaml.edit`, `get` and `has` read the first or last entry of a repeated key; by default they raise, and edits through a repeated key always do. A string is always a *string* key:
+`{"ports", "200"}` does not find the integer key of `200: x`. Address a key
+of another type with a typed scalar: `{"ports", yaml.int(200)}`,
+`yaml.bool(true)`, `yaml.null()`, `yaml.float(1.5)` (`yaml.string("a")` is
+`"a"`); a plain Luau integer is always a position. A key that is a sequence
+or a mapping is reached by position. A string that misses but is spelled
+like a key of another type raises and names the form to use (`no string key
+"200" at ports, but entry 1 has the integer key yaml.int(200); address it
+with yaml.int(200) in the path (or by its position, 1)`), for reads and
+edits alike, so `set` never adds a twin `'200':` key. `insert` and
+`rename_key` take a typed scalar as the key too (`c:insert({"ports"},
+yaml.int(500), "x")`). The `{key = v}` element of earlier versions is gone
+and says what replaces it. A path stays inside one document: the cursor
+`yaml.edit` returns stands in the first document, whatever the number of documents,
+and `c:document(n)` is a view of document n (1-based) with the same methods:
+`c:document(2):parse({"spec", "replicas"})`. `c:documents()` returns a view of each, and
+`view:document_number()` says which document a view is in. A path that names nothing
+in the first document but something in a later one raises and names
+`c:document(n)`. A document that holds no node (only `---` or comments) reads as
+empty: `has` is `false`, `items` and `select` return nothing, and `get` of the document
+itself raises and says it is empty; so does `c:parse({})` of a text with no document at
+all (empty, or only comments and blank lines). A document that is a single scalar
+(`"foo"`, with or without `---`, comments or blank lines around it) reads as that value. A path is looked up again on every call, so it always names what is
+there *now*.
+
+Edit errors are `yaml.edit: ` plus a message with the path rendered as
+`a.b[2]` (indices from 1, `["a b"]` for a key that is not a word,
+`[{key = 200}]` for a typed key, `the root` for `{}`): `nothing at a.x`,
+`index 5 is out of range for the 2 items at a`, `a: expected a mapping,
+found a scalar`, `key "b" already exists at a`, `key "a" occurs more than
+once at the root (...); address one by its position`. The four format
+modules word these the same way.
+
+### Common methods
+
+| Method | Effect |
 | --- | --- |
-| `unquote()` | `value` |
-| `single_quote()` | `'value'` |
-| `double_quote()` | `"value"` |
-| `auto_quote()` | the narrowest of the three that survives a re-read |
+| `c:to_string()` | The text. |
+| `c:get(path)` | The [value](../values.md) at `path` (a userdata: `typeof`, `kind()`, `is_*`, `as_*`, `parse()`, and `len`/`get`/`keys`/iteration for containers), `nil` when absent. It never raises because a value is unrepresentable, but still raises for a bad place (an alias or ambiguous key on the path, a bad path, no document). An integer beyond 64 bits or a float beyond a double is a `yaml.int`/`yaml.float` that keeps its digits (`set`/`insert` write them back; only `parse` applies `big_numbers`); a tag outside the Core schema or a repeated key inside the value is `yaml.unsupported`, and `parse` raises what the read raised before. It carries the cursor's read options. Accepted by `c:set`/`c:insert`/`to_string` at any depth. |
+| `c:parse(path)` | The plain Luau value at `path`, converted as `yaml.parse` does, `nil` when absent (`null` for a null value): `c:get(path):parse()`. On a view the path is optional (`v:parse()` is the view's own value). The cursor works on the text's places: a path does not go through an alias, and one that would raises and says which alias; the alias place itself reads its value whole. A merge key `<<` is not followed either: a key it brings in is not a place of the mapping, so a path to it reads as absent (`nil`, and `c:at` names the merge key); read the mapping whole with `merge_keys = "on"` to get the merged value. |
+| `c:get_raw(path)` | The YAML text of the node at `path`, exactly as written (what `set_raw` takes), `nil` when absent; a path that runs through an alias or into another document raises and says so, since there is no text of its own there. An anchor or tag in front of the node is not part of it; `set_raw` keeps them. |
+| `c:has(path)` | Whether `path` names a place: the same test as `c:at(path)`. Then `c:get_raw(path)` returns its text, except for a key that occurs more than once (it is there, but ambiguous unless `duplicate_keys` picks one); `c:parse(path)` returns its value when it has a Luau form. Below an alias `has` is `false` (no place of its own), and the other reads raise there; a path that names several places is `true`. |
+| `c:set(path, data)` | Replace the value, or add the last key of `path` (not intermediate keys). Comments of the entry stay. `nil` is an error: remove with `c:remove`, write `null` with the `null` sentinel. |
+| `c:select(path)` | Views of every place the path names, in source order; a match step may match several elements. |
+| `c:set_raw(path, text)` | Same with YAML text for the node (`"[1, 2]"`, `"'q'"`, `"&a {k: v}"`), no re-quoting. |
+| `c:insert(path, key_or_index, data, [at])` | Into the mapping at `path` by key, a string or `{key = v}` (`at`: 1-based position, default append), or into the sequence by position (`nil` appends). |
+| `c:insert_raw(path, key_or_index, text, [at])` | Same with YAML text. |
+| `c:remove(path, [opts])` | Remove the item with its comma/separator, its attached comments and the surplus blank lines; see below. |
+| `c:rename_key(path, new)` | Rewrite the key in place (`new`: a string or `{key = v}`). On a view of the entry (`v:rename_key({}, new)`) the view moves with the key. |
+| `c:move(path, to)` | Move the entry or item to the 1-based position `to` of its parent, with its comments. |
+| `c:sort(parent, [order])` | Sort a mapping by key or a sequence by item: `"asc"` (default), `"desc"`, or `function(a, b) return a < b end` (true when `a` goes first). |
+| `c:comment(path)`, `c:set_comment(path, text)`, `c:remove_comment(path)` | Leading comment (the lines above). See below. |
+| `c:trailing_comment(path)`, `c:set_trailing_comment(path, text)`, `c:remove_trailing_comment(path)` | After the value, same line. |
+| `c:key_comment(path)`, `c:set_key_comment(path, text)`, `c:remove_key_comment(path)` | After `key:` / `- ` when the value starts on a later line. |
+| `c:layout(opts?)` | Widths for later writes: `indent` (integer 1..9), `seq_indent` (integer 0..9), `newline` (`"lf"` or `"crlf"`), as in `to_string`. Default: sampled from the document. `c:layout({})` goes back to that. |
 
-Each one **decodes the scalar and re-encodes it**, so any pair of styles
-is reachable — `'it''s'` becomes `"it's"`, and `"a\tb"` becomes a
-double-quoted scalar rather than being refused. The value is preserved
-exactly; only its spelling changes.
+Comments are three methods per slot, so the second argument is never a mode: `c:comment(path)` reads (the text, `""` for a bare `#`, or `nil` when there is none or nothing is at `path`), `c:set_comment(path, text)` writes (`""` writes a bare `#`; a missing or `nil` text is an error, it never removes) and `c:remove_comment(path)` removes (removing what is not there succeeds). The same three exist for `trailing_comment` and `key_comment`. A read takes exactly one argument. A comment position the entry does not have is refused with the reason (e.g. no key comment while the value is on
+the key's line: `c:set_placement(path, "next")` first). The comment above the
+first entry of a document belongs to that entry (`c:comment({"a"})`), not to the
+document; the document's own comment is the run directly under its `---`
+(`c:comment({})`, or `c:document(n):comment({})` for another document). Comments that are
+attached to nothing (blank lines on both sides, after the last entry, around
+`---`) are reached through the trivia methods below.
 
-Each of the four returns a **boolean** — whether the conversion
-happened — rather than raising, since there is no other natural return
-value for a restyle:
+**Reading and whitespace of a replaced comment.** A read strips the `#` and at most one ASCII space after it; other whitespace stays part of the text, so `#   x` reads as `"  x"` and writing back what you read changes no byte. A write that replaces a comment keeps its white space: the run between the content (or the opener or indicator) and the marker of a trailing or key comment verbatim (spaces or tabs), and the spacing after the marker as the readers strip it, so `c:set_comment(path, c:comment(path))` (and the trailing and key forms) leave the text byte-identical, `#foo` replaced by `bar` becomes `#bar` and `# foo` becomes `# bar`. A leading comment's new lines take the spacing of the first replaced line that has text (and the item's indent). A replaced comment that is empty (a bare marker, or only white space after it) is no evidence about the spacing after the marker, so the default applies (`# bar`) while the padding before the marker is still kept: `a: 1  #` set to `comment` becomes `a: 1  # comment`. An empty new text writes only the marker. A new comment is `# text` after a single space. Adding a comment after removing one cannot restore the padding (nothing is left to retain).
 
-- **`unquote`** — most strings aren't safe as plain scalars. A value
-  that would re-read as a bool, number or null (`true`, `42`, `~`), one
-  containing `: `, ` #`, a flow terminator (`,` `[` `]` `{` `}`) or a
-  control character, one starting with an indicator (`-` `*` `&` `!` `|`
-  `>` `%` `#` …), one with leading or trailing whitespace, and one a YAML
-  1.1 reader would misread (`yes`, `010`, `1:30`) all return `false`.
-- **`single_quote`** — single-quoted scalars have no escape for control
-  characters, and are still line-folded on re-read, so a value containing
-  `\n`/`\t` or having leading/trailing whitespace returns `false`.
-- **`double_quote`** and **`auto_quote`** — always return `true` for a
-  representable value: double-quoted style has an escape for every
-  character.
+### Matching elements and entries
 
-All four **raise** on a non-scalar receiver (that is a usage error, not
-a "can't represent" case), and all four decline a **block scalar**
-(`|`/`>`) by returning `false`: its value is multi-line text whose
-indentation is part of the document's layout, so re-emitting it as a
-single quoted token would reflow the file rather than restyle a value.
-Asking for the style a scalar already has is a no-op that returns
-`true`, not a failure.
+A path step can pick a child by its fields instead of naming it: a table with only
+these fields (all of them must hold), placed where the position or key would go:
 
-There are no `try_` twins for these four: the boolean return already
-*is* the non-raising form.
+| Field | Matches children |
+| --- | --- |
+| `where = {name = "app"}` | whose fields exist and equal these values |
+| `where_not = {name = "app"}` | whose fields are absent or differ |
+| `has = {"image"}` | that have these fields, whatever their value |
+| `has_not = {"image"}` | that have none of them |
+| `nth = k` | the k-th (1-based, source order) of what the rest matches |
 
-### `cursor:quote_style`
-
-A scalar's current style.
-
-**Signature:** `cursor:quote_style() -> string`
-
-**Returns:** one of `"plain"`, `"single"`, `"double"`, `"literal"`
-(`|`), `"folded"` (`>`), or `"none"` for a scalar with no value token of
-its own: an implicit null (`key:`).
-
-**Errors:** called on a non-Scalar cursor.
+The children are the elements of a list or the entries of a mapping; the fields are
+those of the child's value. So a match step stands for "any one child here, with these
+fields": on a mapping `{"jobs", {has = {"uses"}}}` is every job whose value has `uses`,
+not a key `uses` of `jobs`. Only children that are mappings have fields: a scalar
+matches no filter, not even `where_not` or `has_not`. Values are plain Luau values,
+compared with the field as `c:parse` reads it (numbers across integer and float, tables
+whatever their key order).
 
 ```lua
-if doc["password"]:quote_style() == "plain" then
-  doc["password"]:single_quote()
+local c = yaml.edit(manifest)
+c:set({"spec", "containers", {where = {name = "app"}}, "image"}, "app:2")
+for _, step in ipairs(c:select({"jobs", yaml.any, "steps", {has = {"uses"}}})) do
+  print(step:parse({"uses"}))
 end
 ```
 
-### `cursor:unquote` / `cursor:single_quote` / `cursor:double_quote` / `cursor:auto_quote`
+`yaml.any` as a step is any one child, with no filter (a value, not a string, so no key
+is reserved; the same value as `hcl.any` and the other modules' `any`).
 
-Convert a scalar to the named style.
+A path names the places of the **whole path**: `any` and match steps go into every child
+they pick, a scalar has no children, and the places that exist are what the path names.
+`get({"xs", yaml.any, "k"})` reads the one element that has `k`. Every method that works on
+one place (`get`, `get_raw`, `at`, `items`, the comment and trivia methods, `set`,
+`remove`, `rename_key`, ...) needs exactly one: several raise and list them, none reads
+as absent for a read (`get` is `nil`) and raises for an edit. An edit whose place does
+not exist yet (`set` adding a key) needs exactly one place for the path without its last
+step. `has` is `true` for one place or several (it is there, ambiguously) and `false` for
+none. `c:select(path)` lists every place as views. Nothing ever creates a child.
 
-**Signature:** `cursor:unquote() -> boolean`,
-`cursor:single_quote() -> boolean`, `cursor:double_quote() -> boolean`,
-`cursor:auto_quote() -> boolean`
+A view reached through a list element stands at its position, so to remove several
+while iterating, go from the last; a view of a mapping entry stands at its key and
+survives removals of its siblings.
 
-**Returns:** `true` if the scalar is now in that style, `false` if the
-style cannot represent the value (or the scalar is a block scalar). On
-`false` the document is left byte-for-byte unchanged.
+The cursor edits the text's structure, and an alias (`*name`) is a leaf in it, like a
+scalar: `c:style(path)` is `"alias"` and `c:get_raw(path)` is `*name`. A path never goes
+through an alias: a read or edit whose path would raises and names the alias. `c:select`
+is a scan, so it stops at an alias without an error: it lists the alias place where a
+step picks it, and nothing below it (what the anchor holds is listed at the anchored
+node). A read or edit whose match step would have to test an alias's fields raises too.
+The alias place itself is an ordinary place for edits of the place: `set`, `set_raw`
+and `remove` replace or drop it, `rename_key` renames its key, and its comments,
+trivia and `set_placement` work. Edits of a node's content or form raise on it, since
+an alias has neither: `set_style`, `sort`, `insert`, `set_anchor` and `remove_anchor`
+(edit the anchored node instead). Only `c:get` and `c:parse` follow aliases, since it reads values: the alias place reads its
+anchor's value whole. A `<<` merge key is an entry like any other (`{"b", "<<"}`
+addresses it, `any` picks it, its value is the alias); the keys it brings in are not
+places (`get` and `parse` read `nil`, `has` is `false`, and the `c:at` error names the merge key),
+and `c:parse` of the mapping with `merge_keys = "on"` reads the merged value.
 
-**Errors:** called on a non-Scalar cursor. The representability
-failures return `false` instead of raising.
+`c:select` and the other reads of the root cursor see the first document only, like
+every path. To scan a whole stream, go through the documents:
 
 ```lua
-doc["password"]:single_quote()   -- password: 'hunter2'
-doc["motd"]:double_quote()       -- motd: "line\nbreak"
-doc["name"]:auto_quote()         -- name: 'quoted' -> name: quoted
-
-if not doc["name"]:unquote() then
-  print("value needs quoting")
+for _, d in ipairs(c:documents()) do
+  for _, v in ipairs(d:select({"spec", "containers", {has = {"image"}}})) do
+    print(d:document_number(), v:parse({"image"}))
+  end
 end
 ```
 
-`auto_quote` is the one to reach for when normalizing a file: it strips
-quotes that aren't doing anything, while keeping the ones that are.
+A view's `view:path()` is its path within its document; with `view:document_number()`
+it names the place (`c:document(v:document_number()):at(v:path())`).
+
+### Views
+
+`c:at(path)` returns a **view**: a cursor over the same text that stands at
+`path`. A view has the same methods and signatures as `c`, and every path it
+takes is relative to where it stands (`{}` is the view itself). `c:items(path)`
+returns the children of the container at `path` as an array of views, in
+source order. Both work on a view the same way (`view:at(p)`, `view:items(p)`),
+bases concatenate, and a method that changes the text returns the view it was
+called on, so calls chain. `c:at` raises when nothing is at `path`, so check with `c:has(path)` first: reads that may find nothing (`get`, the comment and trivia reads) return `nil`, while edits, `at` and `items` raise; there are no `try_*` variants. For example:
 
 ```lua
--- 'plain' -> plain, but 'true' and '42' keep their quotes (they would
--- otherwise re-read as a boolean and a number).
-for _, v in ipairs(doc["env"]:values()) do
-  v:auto_quote()
+for _, srv in ipairs(c:items({"servers"})) do
+  srv:set({"port"}, 8080):set_comment({"port"}, "behind the proxy")
 end
 ```
 
-## `cursor:comment`
-
-Read a node's leading comment.
-
-**Signature:** `cursor:comment() -> string`
-
-**Returns:** the `#` block attached directly above the enclosing
-mapping/sequence entry, or (for a Stream cursor) the block before the
-first `---`. `""` if there is none.
-
-**Errors:** the cursor's path does not resolve.
-
-```lua
-print(doc["port"]:comment())
-```
-
-## `cursor:set_comment`
-
-Set a node's leading comment.
-
-**Signature:** `cursor:set_comment(text: string)`
-
-**Parameters:**
-- `text` — the comment body. Each `\n`-separated line becomes one `#`
-  line.
-
-**Returns:** nothing.
-
-**Errors:** the cursor sits inside a flow-style mapping/sequence
-(`{…}`/`[…]`) — there is nowhere to hang a line comment without
-reflowing to block style first; the path does not resolve. For a Stream
-cursor, requires the source to have an explicit `---` marker to attach
-before.
-
-```lua
-doc["database"]["host"]:set_comment("primary replica")
-```
-
-## `cursor:clear_comment`
-
-Remove a node's leading comment.
-
-**Signature:** `cursor:clear_comment()`
-
-**Returns:** nothing. A no-op if there was no comment or if the cursor
-is inside a flow construct.
-
-**Errors:** the cursor's path does not resolve.
-
-```lua
-doc["port"]:clear_comment()
-```
-
-## `cursor:trailing_comment`
-
-Read a node's same-line trailing comment.
-
-**Signature:** `cursor:trailing_comment() -> string`
-
-**Returns:** the same-line `#` comment after the enclosing entry. `""`
-if none.
-
-**Errors:** called on a Stream cursor (documents have no same-line
-trailing-comment concept); the path does not resolve.
-
-```lua
-print(doc["port"]:trailing_comment())
-```
-
-## `cursor:set_trailing_comment`
-
-Set a node's same-line trailing comment.
-
-**Signature:** `cursor:set_trailing_comment(text: string)`
-
-**Parameters:**
-- `text` — the comment body. Must not contain `\n` (it is same-line).
-
-**Returns:** nothing.
-
-**Errors:** `text` contains `\n`; the cursor sits inside a flow-style
-construct; called on a Stream cursor; the path does not resolve.
-
-```lua
-doc["port"]:set_trailing_comment("default HTTPS")
-```
-
-## `cursor:clear_trailing_comment`
-
-Remove a node's trailing comment.
-
-**Signature:** `cursor:clear_trailing_comment()`
-
-**Returns:** nothing.
-
-**Errors:** called on a Stream cursor; the path does not resolve. A
-no-op otherwise if there was no comment, or if the cursor sits inside a
-flow construct.
-
-```lua
-doc["port"]:clear_trailing_comment()
-```
-
-## `cursor:rename_key`
-
-Rename a mapping key in place, keeping its position and value.
-
-**Signature:** `cursor:rename_key(old_key: string, new_key: string) -> boolean`
-
-**Parameters:**
-- `old_key` — the key to rename.
-- `new_key` — the replacement key text (quoted automatically if needed).
-
-**Returns:** `true` if `old_key` was found and renamed, `false` if
-absent.
-
-**Errors:** called on a non-mapping cursor; the path does not resolve;
-`new_key` already exists in the mapping (`duplicate key`).
-`entry:key_node():write(new_key)` is the same operation.
-
-Note that a cursor already held on the *value* of `old_key` is
-key-addressed, so it stops resolving after the rename — re-navigate
-through `new_key`.
-
-```lua
-doc["metadata"]:rename_key("name", "app_name")
-```
-
-## `cursor:add`
-
-Add a new entry/item after the last one.
-
-**Signature:** mapping — `cursor:add(key: string, value: any)`;
-sequence — `cursor:add(value: any)`; stream — `cursor:add(value: any)`
-
-**Parameters:**
-- `key` (mapping only) — the new entry's key.
-- `value` — a scalar or a table (array/map, nested arbitrarily); tables
-  are serialized and spliced so the result always reparses. `null` (or an
-  explicit `nil`) is a value. The argument count is checked: too few or
-  too many raise.
-- On a **stream**, `value` becomes a new document appended after the last
-  one (the first one, for an empty stream such as `yaml.edit("")`). The
-  tree is re-parsed; existing comments survive.
-
-**Returns:** nothing. The cursor's path still names this collection, so
-the same handle keeps working — the next call resolves it to the
-rebuilt node.
-
-**Errors:** (mapping) `key` already exists — a YAML mapping cannot
-repeat a key, use `upsert` instead; wrong argument count; called on a
-scalar cursor; the path does not resolve.
-
-```lua
-meta:add("namespace", "prod")     -- mapping
-ports:add(8443)                    -- sequence
-```
-
-## `cursor:add_at`
-
-Insert a new entry/item before a given position.
-
-**Signature:** mapping — `cursor:add_at(index: number, key: string,
-value: any)`; sequence — `cursor:add_at(index: number, value: any)`
-
-**Parameters:**
-- `index` — 1-based position to insert before; an index past the end
-  clamps to append.
-- `key` (mapping only) — the new entry's key.
-- `value` — a scalar or table, as for `:add`.
-
-**Returns:** nothing. The cursor keeps working, as for `:add`.
-
-**Errors:** `index < 1`; (mapping) `key` already exists; called on a
-Scalar/Stream cursor; the path does not resolve.
-
-Inserting shifts the position of every later element, so any
-**index-addressed** cursor into this collection (from `s[i]`, or from
-`:mappings()`/`:sequences()`/`:scalars()`) now names its neighbour.
-
-```lua
-ports:add_at(1, 80)
-meta:add_at(1, "namespace", "prod")
-```
-
-## `cursor:update`
-
-Read-modify-write a scalar in place.
-
-**Signature:** self — `cursor:update(update_fn: (value) -> value?)`;
-mapping — `cursor:update(key: string, update_fn)`; by position —
-`cursor:update(index: number, update_fn)`
-
-**Parameters:**
-- `key` (mapping) — the entry to update.
-- `index` — 1-based position; works for a sequence element *or* a
-  mapping entry, the container settled the same way bracket indexing
-  settles it.
-- `update_fn` — called with the entry's current decoded value (as
-  `:read()` would return it); its return value is written back, or the
-  entry is **removed** if it returns `nil`.
-
-**Returns:** nothing.
-
-**Errors:** the target (self, or the named/positioned entry) does not
-resolve to a **scalar** — a mapping/sequence/stream target raises,
-`update` only operates on scalars; called with no arguments; the first
-argument is neither an index nor a key.
-
-```lua
-doc["spec"]["replicas"]:update(function(v) return v + 1 end)
-doc:update("replicas", function(v) return v + 1 end)
-doc:update(2, function(v) return v + 1 end)
-```
-
-## `cursor:update_at`
-
-Read-modify-write a sequence element or mapping entry by position.
-
-**Signature:** `cursor:update_at(index: number, update_fn: (value) -> value?)`
-
-**Parameters:**
-- `index` — 1-based position.
-- `update_fn` — as for `:update`.
-
-**Returns:** nothing.
-
-**Errors:** as for `:update`'s by-position form; `index` out of range.
-
-```lua
-ports:update_at(1, function(v) return v + 1 end)
-```
-
-## `cursor:update_all`
-
-Read-modify-write every value of a mapping, or every element of a
-sequence, in place.
-
-**Signature:** `cursor:update_all(update_fn: (value) -> value?)`
-
-**Parameters:**
-- `update_fn` — called once per entry/element, in document order, with
-  its current decoded value; a `nil` return removes that entry/element,
-  any other return replaces it.
-
-**Returns:** nothing.
-
-**Errors:** called on a Scalar/Stream cursor; the path does not
-resolve; an entry/element is not itself a scalar (`update_all` shares
-`update`'s scalar-only restriction).
-
-```lua
-doc["env"]:update_all(function(v)
-  if v == "unset" then return nil end
-  return v
-end)
-```
-
-## `cursor:upsert`
-
-Update a mapping entry in place if present, or add the function's
-result if not.
-
-**Signature:** `cursor:upsert(key: string, upsert_fn: (value?) -> value?)`
-
-**Parameters:**
-- `key` — the entry's key.
-- `upsert_fn` — called with the entry's current decoded value if `key`
-  is present, or `nil` if it is absent. Its return value is written
-  back (if present) or **added** (if absent), unless it returns `nil`
-  while `key` was absent, in which case nothing is added.
-
-**Returns:** nothing. If `key` existed, its position is kept; never
-produces a duplicate key. Returning `nil` **deletes** an existing entry
-(as for `:update`); for an absent key it adds nothing.
-
-**Errors:** called on a non-mapping cursor; the path does not resolve;
-the existing entry (when present) is not a scalar.
-
-```lua
-meta:upsert("name", function(v)
-  if v == nil then return "frontend" end   -- was absent: add it
-  return v                                   -- was present: keep it
-end)
-```
-
-## `cursor:upsert_at`
-
-As `:upsert`, but a newly-added entry lands at a given position instead
-of the end.
-
-**Signature:** `cursor:upsert_at(index: number, key: string, upsert_fn: (value?) -> value?)`
-
-**Parameters:**
-- `index` — 1-based position to insert at, if `key` is absent (ignored
-  if `key` is already present — its existing position is kept).
-- `key`, `upsert_fn` — as for `:upsert`.
-
-**Returns:** nothing.
-
-**Errors:** as for `:upsert`; `index < 1`.
-
-```lua
-meta:upsert_at(1, "namespace", function(v)
-  if v == nil then return "prod" end
-  return v
-end)
-```
-
-## `cursor:remove`
-
-Remove the element this cursor addresses, or a mapping entry by key.
-
-**Signature:** `cursor:remove() -> boolean`, `cursor:remove(key: string) -> boolean`
-
-**Parameters:**
-- *(none)* — removes the element this cursor itself addresses, resolved
-  against its own parent (works whether the cursor was reached by key or
-  by index).
-- `key` — removes that entry from the mapping this cursor points at.
-
-**Returns:** `true` if found and removed, `false` if absent (including a
-position past the end of the collection). The cursor keeps working either
-way.
-
-**Errors:** called on a non-mapping cursor (the `key` form); the path
-does not resolve; the no-arg form on a cursor with no parent (the
-document root). `:try_remove(...)` returns `false` instead of raising.
-
-```lua
-doc["metadata"]["annotations"]:remove()   -- self-removal
-meta:remove("annotations")                 -- by key
-```
-
-## `cursor:remove_at`
-
-Remove a mapping entry or sequence item by position.
-
-**Signature:** `cursor:remove_at(index: number)`
-
-**Parameters:**
-- `index` — 1-based position.
-
-**Returns:** nothing. The cursor keeps working.
-
-**Errors:** `index < 1`; `index` past the end (`index out of range`);
-called on a Scalar/Stream cursor; the path does not resolve.
-
-As with `:add_at`, removing shifts every later position, so an
-**index-addressed** cursor into this collection now names its
-neighbour — and one that named the last element stops resolving.
-
-```lua
-ports:remove_at(3)
-```
-
-## Notes on structural edits
-
-Adding/removing preserves the existing layout: block sequences/mappings
-stay block (dashes/`key:` lines), flow ones stay flow (`[...]`/`{...}`),
-including a multiline flow list's per-item indentation and trailing-comma
-style. Removing the last remaining item of a *block* sequence or entry
-of a *block* mapping collapses it to flow `[]`/`{}` (a block collection
-cannot be empty); the collection's path is unchanged, so the cursor
-resolves to that flow node and a following `:add` grows it again.
-
-Because a cursor resolves its path on every call rather than holding a
-node, edits made through one cursor are immediately visible through
-every other — and a cursor is never left dangling by an edit made
-elsewhere. What *can* change under it is which node its path names:
-positions shift (see `:add_at`/`:remove_at`), while keys do not.
-
-```lua
-local stream = yaml.edit(fs.read("config.yml"))
-local ports = stream:doc()["service"]["ports"]
-ports:add(8443)
-ports:add_at(1, 80)
-ports:remove_at(3)
-fs.write("config.yml", stream:to_string())
-```
-
-## `cursor:try_kind` / `:try_len` / `:try_to_string` / `:try_raw` / `:try_read` / `:try_write` / `:try_remove`
-
-Non-raising siblings of the calls that resolve a path.
-
-**Signature:** as the method they mirror, but returning `nil` (for the
-readers) or `false` (for `:try_write`/`:try_remove`) where the original
-would raise.
-
-**Returns:** the original's result on success; otherwise `nil`/`false`
-for *any* failure — a path that does not resolve, a wrong-kind receiver,
-or an undecodable value. They do not distinguish between those; use
-`:exists()` and `:kind()` when the difference matters.
-
-**Errors:** never.
-
-Only these seven have `try_` forms. The rest either cannot fail once the
-path resolves, or are mutations whose failure a script should not
-swallow silently — this now includes `:add`, `:add_at`, `:update`,
-`:update_at`, `:update_all`, `:upsert`, and `:upsert_at`, none of which
-have a `try_` twin. (The scalar-quoting `unquote`/`single_quote`/
-`double_quote`/`auto_quote` are a different case: their boolean return
-*is* their non-raising form, so they need no separate `try_` twin at
-all — see [Scalar quoting](#scalar-quoting).)
-
-```lua
-local port = doc["service"]["port"]:try_read() or 8080
-```
-
-## `entry:key`
-
-Read a `YamlEntry`'s decoded key.
-
-**Signature:** `entry:key() -> string`
-
-**Returns:** the key as a decoded string. This is the entry's *address*
-rather than a snapshot, so it still answers after the entry is removed
-(at which point `entry:value():exists()` is `false`).
-
-```lua
-for _, entry in ipairs(doc:entries()) do print(entry:key()) end
-```
-
-## `entry:value`
-
-Get a `YamlEntry`'s value cursor.
-
-**Signature:** `entry:value() -> cursor`
-
-**Returns:** the cursor at the entry's value, addressed by **key** — so
-it stays valid when a sibling entry is added or removed.
-
-```lua
-entry:value():write("new value")
-```
-
-## `entry:key_node`
-
-Get a `YamlEntry`'s key as its own scalar cursor.
-
-**Signature:** `entry:key_node() -> cursor` (Scalar)
-
-**Returns:** a Scalar cursor at the key token itself — useful for
-attaching a comment to the key or checking its quote style. Addressed
-by key, like `:value()`.
-
-```lua
-entry:key_node():set_comment("renamed from `hostname`")
-```
+- A view is a **coordinate, not an identity**. It holds the shared text and a
+  path and resolves the path again on every call, so an edit through any view
+  or `c` is seen by all of them. A position shifts when an earlier sibling is
+  removed; `items` therefore hands out views by key wherever the node has
+  one, and by position only for sequence elements and for a key that occurs
+  more than once.
+- `at` and `items` need the place to exist now (`nothing at servers[3]`). A
+  view whose place is gone later fails at its next use with the **absolute**
+  path (`yaml.edit: nothing at servers[2]`); it never follows the node and
+  never reads as missing. Every error of a view names the absolute path.
+- `items(path)` of a scalar (or a missing path) is an error. A child is
+  addressed by its key, `{key = v}` where the key is not a string, or by its
+  position when the key occurs more than once or cannot be spelled.
+- `c:to_string()` exists on the root cursor only: on a view it raises
+  (`to_string is only available on the root cursor; a view addresses a place
+  in the text, not a text of its own`). `tostring(view)` says where the view is.
+- `c:layout(opts)` is a property of the shared text: it changes the layout for
+  the root and for every view.
+- Methods that work on the whole text (`c:fix`, `c:reindent` and the document methods) act on it
+  whichever cursor they are called on.
+- A function you pass to an edit (the comparator of `c:sort`) must not use the
+  cursor or any view of the same text: that raises `the text is being edited`.
+
+- `view:path()` is where the view stands, as an absolute path table
+  (`{}` for the root): `c:at(view:path())` reaches the same place again.
+  `view:key()` is what the place is called in its parent: the key of an
+  entry (a typed key as its value), the 1-based position of an element,
+  `nil` for the root. An entry whose key occurs more than once is addressed
+  by position, so its `key()` is that position.
+- The children of a mapping are its entries by key (`{key = 200}` for `200:`), of a sequence its items by position. The root's children are those of the first document's root, however many documents there are; another document's are `c:document(n):items({})`. `view:path()` is the path within the view's document.
+
+### Trivia: the lines between items
+
+The blank lines and comments between two items are one editable block, read
+and written as an array of lines (verbatim, comment markers and the line's own
+indent kept, no line end; a blank line is `""`). The gap *after* an item and
+the gap *before* the next one are the **same** gap, so there is no double
+ownership: `c:trivia_after({"a"})` and `c:trivia_before({"b"})` read the same
+lines. Before the first item is its header, after the last its footer; a
+container without items has the one gap `c:trivia_inside(path)`. In YAML `c:trivia_inside(path)` is the gap between an item's opener and its content: the one gap of an empty container or empty file, the lines between `key:` / `- ` and a value that starts on a later line, and the lines between `---` and the first node of a document. Gaps are addressed, not owned, so two names can address one gap: for a non-empty block collection on a later line `c:trivia_inside({"a"})` is the same gap as `c:trivia_before({"a", "x"})` (a write through either shows in both), and for a scalar value it is the only name of its gap. A bare document (no `---`) has no opener, so its `c:trivia_inside({})` is `nil`.
+
+| Method | Effect |
+| --- | --- |
+| `c:trivia_before(path)`, `c:trivia_after(path)`, `c:trivia_inside(path)` | The lines of the gap: an array of strings, `{}` for a gap that holds nothing, `nil` where there is no such gap (inside a token, `inside` of a scalar that starts on the key's line, or `inside` of a document without `---`) or nothing at `path`; a key that names several entries is an error (address one by position). |
+| `c:set_trivia_before(path, lines)`, `c:set_trivia_after(path, lines)`, `c:set_trivia_inside(path, lines)` | Replace the gap; `{}` leaves no trivia at all (there is no remove method). A missing or `nil` `lines` is an error. |
+
+`c:comment(path)` is a view on the same layer: the comment run touching the
+item at the end of its before-gap. Setting it rewrites only that run.
+
+A write is refused, and the text left as it was, when a line is not whitespace
+or a comment of the format (`cannot set trivia: line 1 ... is neither white
+space nor a comment`), contains a line break, would change the document's
+value (what looked like trivia would become content, or end it), or has no
+gap to go to. `c:set_trivia_before(path, c:trivia_before(path))` leaves the
+text unchanged. A document is the empty path of its view: `c:document(2):trivia_before({})` is the comment and blank lines in front of the second document's first token (`%`, `---` or the root), `c:document(2):trivia_inside({})` those between its `---` and the first node (`{}` of the root cursor is the first document). `c:trivia_before({"a"})` of the first entry of a mapping is its header gap. The mandatory indent (block nesting, `- `) is not part of a line; a comment line indented differently keeps the difference. Not a gap: the content of block scalars, the inside of multi-line scalars, and the rest of a line after `---` (`--- # c` is no trivia). A blank line after a `|+` scalar is the scalar's own content, so setting one there is refused (`cannot set trivia: ... would become content`).
+
+### Removing
+
+`opts` is `{comment = bool, blank_before = "collapse" | "remove" | false, blank_after = same}`; unknown keys or other values are errors. Defaults: `comment = true` removes the comment run attached to the item (detached comments always stay); `blank_before`/`blank_after` `"collapse"` reduce the blank lines around the removal point to one (`A b b B b b C` becomes `A b C`, never two), `"remove"` deletes that side's blank lines, `false` leaves that side alone. A blank line the removal newly puts at the start or end of a container is dropped.
+
+New text follows the document's own layout (indent width, sequence
+indentation, flow spacing, quote style, line endings) unless `layout` says
+otherwise.
+
+### YAML extras
+
+| Method | Effect |
+| --- | --- |
+| `c:anchor(path)`, `c:set_anchor(path, name)`, `c:remove_anchor(path)` | Read (the name, or `nil`), set or rename, and remove the anchor (removing what is not there succeeds; a missing or `nil` name is an error, it never removes). An edit never checks references: an alias that loses its anchor is reported when the document is decoded. An alias place (`*name`) has no anchor of its own: `c:anchor` of it is `nil`, and `c:set_anchor` of it raises (anchor the node the alias stands for). |
+| `c:style(path)`, `c:set_style(path, style)` | Read the style (`"alias"` for an alias, `nil` when nothing is at `path`), or rewrite a scalar as `"plain"`, `"single"`, `"double"`, `"literal"`, `"folded"`, or a collection as `"block"` or `"flow"`; refused when it would change the value (`'42'` as plain). Comments are carried. |
+| `c:placement(path)`, `c:set_placement(path, p)` | `"same"` or `"next"`: where the value starts relative to its `key:` / `- `. |
+| `c:document(n)`, `c:documents()` | A view of document n (1-based), or of each document. |
+| `c:insert_document(index, data)`, `c:push_document(data)`, `c:remove_document(i)`, `c:move_document(i, to)`, `c:reorder_documents(order)` | Documents of a stream, 1-based. |
+| `c:reorder(parent, order)` | `order[i]` is the current position of the entry that ends at position `i`. |
+| `c:move_to(path, new_parent, at?)` | Move an entry or item into another collection of the same kind (any document), at the 1-based position `at` (default append). A mapping entry keeps its key; rename it with `rename_key`. |
+| `c:reindent(opts?)` | Rewrite the whole document with these widths (default: the cursor's layout). |
+| `c:fix(name)` | A whole-document rewrite, returns `{changed = n, skipped = {{start, stop, reason}, ...}}`. Names: `yaml11_bool_to_yaml12`, `yaml11_octal_to_quoted`, `yaml11_sexagesimal_to_quoted`, `quote_yaml11_bool`, `quote_yaml11_hazards`, `trim_trailing_whitespace`, `unquote_scalars`, `prefer_single_quotes`. |
+
+A method of another format (`restyle`, `insert_item`, ...) is absent: calling it
+gives Luau's `attempt to call a nil value (method 'x')`.
+
+## Changes from the earlier `yaml` module
+
+- `yaml.parse(text, name?, opts?)` is `yaml.parse(text, opts?)`; `parse_multi`
+  and `to_string_multi` are `{documents = true}`. Errors say `at line L,
+  column C`, not `at byte N`.
+- The node cursor (`s:doc()["a"]:add(...)`, `:read`, `:write`, `try_*`) is
+  replaced by the path-addressed cursor above.
+- Layout options are options of `to_string`/`layout`, not a trailing table
+  of each writing method.

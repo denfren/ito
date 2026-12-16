@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"return toml.parse(\"a = 1\\nb = = 2\\n\")\"#)"
+---
+ERR: runtime error: toml.parse: expected a value at line 2, column 5

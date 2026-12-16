@@ -1,0 +1,59 @@
+---
+source: tests/snapshots.rs
+expression: "format!(\"{}\\n{errors:#?}\", dump(&tree))"
+---
+STREAM@0..27
+  DOCUMENT@0..27
+    OBJECT@0..27
+      L_BRACE@0..1 "{"
+      MEMBER@1..7
+        STRING@1..4 "\"a\""
+        COLON@4..5 ":"
+        WHITESPACE@5..6 " "
+        SCALAR@6..7
+          NUMBER@6..7 "1"
+      COMMA@7..8 ","
+      ERROR@8..9 ","
+      WHITESPACE@9..10 " "
+      MEMBER@10..15
+        STRING@10..13 "\"b\""
+        WHITESPACE@13..14 " "
+        SCALAR@14..15
+          NUMBER@14..15 "2"
+      COMMA@15..16 ","
+      WHITESPACE@16..17 " "
+      MEMBER@17..26
+        STRING@17..20 "\"c\""
+        COLON@20..21 ":"
+        WHITESPACE@21..22 " "
+        ARRAY@22..26
+          L_BRACKET@22..23 "["
+          SCALAR@23..24
+            NUMBER@23..24 "1"
+          WHITESPACE@24..25 " "
+          SCALAR@25..26
+            NUMBER@25..26 "2"
+      R_BRACE@26..27 "}"
+
+[
+    ParseError {
+        kind: Syntax,
+        offset: 8,
+        message: "expected a string key, found ','",
+    },
+    ParseError {
+        kind: Syntax,
+        offset: 14,
+        message: "expected ':', found '2'",
+    },
+    ParseError {
+        kind: Syntax,
+        offset: 25,
+        message: "expected ',' or ']', found '2'",
+    },
+    ParseError {
+        kind: Syntax,
+        offset: 26,
+        message: "expected ',' or ']', found '}'",
+    },
+]

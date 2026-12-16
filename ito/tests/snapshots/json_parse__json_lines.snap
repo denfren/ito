@@ -1,0 +1,6 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval(r#\"\n        local rows = json.parse('{\"n\":1}\\n\\n{\"n\":2}\\n', {documents = true})\n        return #rows .. \" \" .. json.to_string(rows, {documents = true})\n        \"#)"
+---
+2 {"n":1}
+{"n":2}

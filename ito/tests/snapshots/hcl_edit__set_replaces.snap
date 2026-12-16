@@ -1,0 +1,24 @@
+---
+source: ito/tests/hcl_edit.rs
+expression: "edit(DOC,\nr#\"c:set({\"count\"}, 3):set({\"resource\", \"aws_instance\", \"web\", \"ami\"}, \"ami-2\")\"#)"
+---
+# the region
+region = "eu"   # where
+count  = 3
+
+tags = {
+  a = 1
+  b = "x"
+}
+
+xs = [1, 2, 3]
+
+# the web host
+resource "aws_instance" "web" {
+  ami = "ami-2"
+  ports = [80]
+}
+
+resource "aws_instance" "db" {
+  ami = "y"
+}

@@ -1,78 +1,38 @@
 [workspace]
-members = ["ito", "crates/yamlito"]
+members = ["ito", "crates/itocore", "crates/yamlito", "crates/jsonito", "crates/hclito", "crates/tomlito", "crates/dotenvito", "crates/ito-testkit"]
 resolver = "3"
 
 [workspace.dependencies]
-aws-config = { version = "1.10.1", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client", "credentials-process", "sso"] }
-aws-sdk-autoscaling = { version = "1.125.0", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
-aws-sdk-cloudtrail = { version = "1.122.0", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
-aws-sdk-cloudwatch = { version = "1.130.0", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
-aws-sdk-ec2 = { version = "1.244.0", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
-aws-sdk-s3 = { version = "1.135.0", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
-aws-smithy-types = "1.6.1"
-# `ansible.vault`'s cipher, key derivation and authentication -- the same
-# RustCrypto family as `hash`'s digests, so `sha2` is shared rather than
-# duplicated.
+aws-config = { version = "1.13.4", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client", "credentials-process", "sso"] }
+aws-sdk-autoscaling = { version = "1.146.0", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
+aws-sdk-cloudtrail = { version = "1.134.0", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
+aws-sdk-cloudwatch = { version = "1.146.0", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
+aws-sdk-dynamodb = { version = "1.144.0", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
+aws-sdk-ec2 = { version = "1.286.0", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
+aws-sdk-s3 = { version = "1.163.0", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
+aws-smithy-types = "1.10.0"
 aes = "0.9"
 ctr = "0.10"
 hmac = "0.13"
 pbkdf2 = "0.13"
-# The vault salt's randomness.
 rand = "0.10"
-clap = { version = "4.6.5", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 clap_complete = "4.6"
-# `tablefmt`'s renderer. Default features (`tty`) bring in `crossterm` for
-# terminal-width auto-detection under `:print()`/`:to_string()` when no width
-# is given. `custom_styling` (`ansi-str` + `console`) makes width measurement
-# and wrapping ANSI-aware, needed because cell content may already carry
-# color codes from ito's own `string:red()` etc.
-comfy-table = { version = "8.0.0", features = ["custom_styling"] }
+comfy-table = { version = "8.0.1", features = ["custom_styling"] }
 unicode-width = "0.2"
-# `ui.prompt.*` -- interactive terminal prompts (confirm/input/password/
-# select/multi_select). Blocking terminal I/O with no async form, so calls
-# are run through `spawn_blocking` the way `hash.*_file` runs its blocking
-# reads. `default-features = false` drops the `editor`/`fuzzy-select`/
-# `history` extras ito's surface doesn't expose; `password` (zeroized input
-# buffers) is kept since `ui.prompt.password` uses it.
 dialoguer = { version = "0.12", default-features = false, features = ["password"] }
-# `ui.progress.*` -- progress bars and spinners. `ProgressBar` is internally
-# synchronized and cheaply `Clone`, so its methods stay plain sync calls; only
-# the spinner's redraw loop needs a background tick, driven through `task`'s
-# own runtime rather than indicatif's built-in thread.
 indicatif = "0.18"
 globset = "0.4"
-# `fs.finder():grep()`'s search engine -- ripgrep's own, and deliberately not a
-# hand-rolled loop over `regex`: it brings line splitting, binary-file detection
-# and mmap, which are the parts of "grep a tree" that are tedious to get right.
-# No second dialect comes with it: `grep-regex` builds a `regex-automata`
-# matcher from `regex-syntax`, so a pattern means exactly what `re` says it
-# means, and both crates were already in the tree under `ignore`.
-grep-regex = "0.1.14"
-grep-searcher = "0.1.17"
-hcl-rs = "0.20"
-# `hash`'s digests, from the RustCrypto family so all four share one `Digest`
-# trait and the module is one generic function per input shape rather than four
-# near-copies. `hex` renders them: the encoding is the whole of what a hash is
-# usually wanted for, and hand-rolling it is the sort of loop that gets an
-# uppercase/lowercase decision wrong somewhere.
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
 md-5 = "0.11"
 sha1 = "0.11"
 sha2 = "0.11"
 hex = "0.4"
 base64 = "0.23"
 humantime = "2.4"
-ignore = "0.4.33"
-# `proc`'s `Child:signal()` and `ito.pid()`. tokio's `Child` exposes only
-# `start_kill` (SIGKILL), so sending any other signal means `kill(2)` by hand;
-# `libc` rather than `nix` because that is the whole of what is needed, and it
-# is already in the tree under tokio.
+ignore = "0.4.35"
 libc = "0.2"
-# `time`'s parser/formatter. The tzdb is *bundled* rather than read from the
-# system (`tzdb-zoneinfo`): a named zone must resolve to the same instant on
-# every machine, or `time.format_tz` would be ambient state and could not live
-# in `ied`. The cost is ~310KB and rules frozen at build time, which a
-# release refreshes. `tz-system` is separate -- it reports the host's own
-# *offset*, for the ito-only local readers.
 jiff = { version = "1", default-features = false, features = [
     "std",
     "perf-inline",
@@ -80,54 +40,43 @@ jiff = { version = "1", default-features = false, features = [
     "tzdb-bundle-always",
 ] }
 minijinja = { version = "3", features = ["serde", "json", "urlencode", "loop_controls"] }
-# `ito.slug()`'s word generator -- an adjective-noun pair, e.g. "rusty-nail".
-# Random, so host-only like `math.random`/`os.getenv`.
 names = { version = "0.14.0", default-features = false }
-num_enum = "0.7"
 openssh = "0.11.6"
 regex = "1"
-# `http`: rustls on aws-lc-rs (already in the tree via the AWS SDK), no native-tls.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "system-proxy", "multipart", "stream"] }
 form_urlencoded = "1"
 mime_guess = "2"
-mlua = { version = "0.12.0", features = ["luau", "vendored", "serde", "async"] }
-rowan = "0.17"
+mlua = { version = "0.12.3", features = ["luau", "vendored", "serde", "async"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-similar = "3.1.2"
-termimad = "0.35.1"
+similar = "3.2.1"
+termimad = "0.35.5"
 thiserror = "2"
-tokio = { version = "1.53.1", features = [
+tokio = { version = "1.54.1", features = [
     "rt",
     "macros",
     "time",
-    # `proc` spawns children on tokio::process; the merged-capture pipe is read
-    # through tokio::net::unix::pipe, which is what "net" is here for.
     "process",
     "net",
     "io-util",
-    # `http` streams a request body from a file (`tokio::fs::File` as a body).
     "fs",
-    # `enable_all` already starts the signal driver (tokio::process needs it),
-    # which is what takes SIGINT off its default disposition in the first place.
-    # "signal" is what lets us handle the signal we thereby started swallowing.
     "signal",
+    "sync",
 ] }
-futures-util = "0.3"
-toml = "1.1.4"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+itocore = { path = "crates/itocore" }
 yamlito = { path = "crates/yamlito" }
+hclito = { path = "crates/hclito" }
+jsonito = { path = "crates/jsonito" }
+tomlito = { path = "crates/tomlito" }
+dotenvito = { path = "crates/dotenvito" }
 insta = { version = "1", features = ["glob"] }
-pretty_assertions = "1"
-proptest = "1"
 assert_cmd = "2"
 predicates = "3"
 tempfile = "3"
 
-# The profile that 'dist' will build with
 [profile.dist]
 inherits = "release"
 lto = "thin"
-

@@ -1,135 +1,4 @@
-//! `time` module: timestamps and deltas as plain numbers.
-//!
-//! Two representations, both ordinary Luau numbers, so `<` compares and `+`
-//! arithmetic works without unwrapping anything and a value survives a trip
-//! through `json`:
-//!
-//! - a **timestamp** is Unix seconds — what `os.time()` returns, but with a
-//!   fractional part when the source had one;
-//! - a **delta** is a number of seconds (written unsigned, see below).
-//!
-//! # Naming: `parse_<format>[_<zone>]` / `format_<format>[_<zone>]`
-//!
-//! Every parser and formatter names its **format** first, then — where the
-//! format leaves the zone open — how the zone is resolved:
-//!
-//! - no zone suffix: the format carries its own zone (RFC 3339's offset, RFC
-//!   2822's zone letters/offset). Nothing to resolve, nothing to choose.
-//! - `_utc`: the value carries **no** zone; read/write it in UTC.
-//! - `_local`: the value carries **no** zone; read/write it in the host's
-//!   time zone, with that zone's DST rules at the instant in question.
-//!   Host-only, since the host zone is ambient state.
-//! - `_tz`: the value carries **no** zone; an extra `zone` argument names an
-//!   IANA zone (`"Europe/Berlin"`) to read/write it in, DST-correct for the
-//!   instant in question.
-//!
-//! A format only gets the suffixes that are *reasonable for it in the wild*.
-//! RFC 3339 and RFC 2822 both carry their own zone syntactically, so each has
-//! exactly one **parser** and needs no zone suffix there — a `_utc` variant
-//! would just be a redundant assertion on a zone the string already names.
-//! Their **formatters** do have to pick a zone: `format_rfc3339_{utc,tz,local}`
-//! (`format_rfc2822`/`format_imf` are always UTC). `civil` (a bare
-//! `"2026-08-10"` or `"2026-08-10T12:00:00"`, no offset in the grammar) and
-//! `fmt` (a caller-supplied strftime pattern) get the full `_utc`/`_local`/
-//! `_tz` family in both directions. When in doubt, a suffix is dropped rather
-//! than added — see the per-format sections below for what's missing and why.
-//! A `parse_fmt_*` pattern that reads an offset (`%z`) is rejected, since the
-//! zone argument would answer for nothing.
-//!
-//! ```lua
-//! time.parse_rfc3339("2026-08-10T12:00:00Z")           -- offset is in the string
-//! time.parse_civil_utc("2026-08-10T12:00:00")          -- read as UTC
-//! time.parse_civil_tz("2026-08-10T12:00:00", "Europe/Berlin")
-//! time.parse_fmt_utc("10.08.2026", "%d.%m.%Y")
-//! ```
-//!
-//! `_local` variants exist only under `ito` (see [`register_host_time`]):
-//! the local offset is ambient state, so `ied` don't have
-//! `parse_civil_local`/`format_fmt_local` at all — `if time.parse_civil_local
-//! then` is a feature test.
-//!
-//! # RFC 2822, and HTTP dates
-//!
-//! Email headers (`Date:`) and HTTP ones (`Date`, `Last-Modified`, `Expires`)
-//! carry the RFC 2822 spelling:
-//!
-//! ```lua
-//! time.parse_rfc2822("Sat, 13 Jul 2024 15:09:59 GMT")  -- accepts obsolete letter zones too
-//! time.format_rfc2822(t)  --> "Sat, 13 Jul 2024 15:09:59 -0000"
-//! time.format_imf(t)      --> "Sat, 13 Jul 2024 15:09:59 GMT"
-//! ```
-//!
-//! `parse_rfc2822` reads **both** zone spellings RFC 2822 allows — a numeric
-//! offset and the obsolete letter zones (`GMT`, `UT`, the military letters)
-//! — in one function rather than two, because a real header may use either
-//! and a receiver has to accept both; splitting would just make the common
-//! case call one parser, catch its failure, and try the other. There is no
-//! matching split on the *format* side either, but for a different reason:
-//! jiff's RFC 2822 printer only ever emits a numeric offset, so there is no
-//! letter-zone printer to pair one with. `format_imf` is the IMF-fixdate of
-//! RFC 9110 — always `GMT`, always a two-digit day, always 29 characters —
-//! which is what an HTTP header must contain and is kept as its own function
-//! rather than a suffix, there being no second IMF spelling to pick between.
-//! There is no `parse_imf`: IMF-fixdate is a *subset* going in, and
-//! `parse_rfc2822` already reads every header `format_imf` emits.
-//!
-//! These are **pure**, and so live in all three binaries: RFC 2822 requires a
-//! zone just as RFC 3339 requires an offset, so neither direction consults
-//! the host.
-//!
-//! # Deltas
-//!
-//! A delta is **a number of seconds**. `parse_delta`/`format_delta` are the
-//! one coercion pair — every function that takes or produces a delta calls
-//! them, so `time.add_utc`, `time.count` and `task.wait` cannot disagree about
-//! what a duration string means. `add_*`/`sub_*` read the same grammar plus
-//! months and years.
-//!
-//! ```lua
-//! time.parse_delta("1h 30min")   -- 5400
-//! time.parse_delta("1h30m")      -- 5400   spaces are optional
-//! time.parse_delta("4d2h5m2s")   -- 353102
-//! time.parse_delta(5400)         -- 5400   already seconds
-//! time.parse_delta("1200")       -- error: a bare number in a string has no unit
-//!
-//! time.format_delta(5400)     -- "1h 30m"
-//! time.format_delta(353102)   -- "4d 2h 5m 2s"
-//! ```
-//!
-//! **Deltas are durations, so they do not carry a sign as input.** The parser
-//! reads magnitudes only. Subtraction can still land below zero, and
-//! [`format_delta`] renders such a value with a leading `-` rather than
-//! refusing it — the arithmetic is the caller's, and printing it is not the
-//! place to argue.
-//!
-//! **A day is a fixed 24 hours everywhere** — `"1d"`, `86400` and
-//! `time.days(1)` are the same delta, including in `add_tz`/`add_local`. Only
-//! months and years are calendar units: a month has no length until you say
-//! which month, so [`parse_delta`] rejects them and `add_*`/`sub_*` accept
-//! them (`"1M"`, `"1month"`, `"2y"`), where the timestamp anchors them and the
-//! result is calendar-correct.
-//!
-//! # Units
-//!
-//! `time.minutes(n)`/`hours(n)`/`days(n)` build a delta from a count —
-//! `time.hours(2)` is `7200`, the same number `parse_delta("2h")` gives, only
-//! without a string in the middle. `time.truncate(secs, unit)` floors a delta
-//! to whole units, in seconds; `time.count(secs, unit)` does the same division
-//! but returns the unit count instead of the seconds it represents.
-//!
-//! ```lua
-//! time.hours(2)                  -- 7200
-//! time.truncate(7500, "h")       -- 7200   (2 whole hours, in seconds)
-//! time.count(7500, "h")          -- 2      (2 whole hours)
-//! ```
-//!
-//! # `till`/`ago`
-//!
-//! `time.till(t)` is `t - time.now()`, `time.ago(t)` is `time.now() - t` —
-//! both host-only, existing purely for readability at the call site: a
-//! reader does not have to recall a subtraction's argument order to know which
-//! direction "3600" means.
-
+use crate::scripting::args::LuaExt;
 use jiff::civil::DateTime;
 use jiff::fmt::rfc2822;
 use jiff::fmt::strtime;
@@ -137,7 +6,6 @@ use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
 use mlua::{Lua, Result as LuaResult, Table, Value};
 
-/// A timestamp argument, in whichever spelling the script used.
 enum TimeArg {
     Unix(f64),
     Text(String),
@@ -164,12 +32,11 @@ impl TimeArg {
         }
     }
 
-    /// Unix seconds, treating a string as already carrying its own zone
-    /// (RFC 3339, or a compact/space-separated variant of it).
+    #[allow(clippy::wrong_self_convention)]
     fn to_secs_zoned(self, what: &str) -> LuaResult<f64> {
         match self {
             TimeArg::Unix(secs) => Ok(secs),
-            // RFC 3339 first, then RFC 2822 (an HTTP/mail header date).
+
             TimeArg::Text(text) => text
                 .parse::<Timestamp>()
                 .or_else(|e| {
@@ -189,13 +56,6 @@ impl TimeArg {
     }
 }
 
-/// Parse a **civil** (offset-less) date or date-time, and place it in `zone`.
-///
-/// A "civil" value is the wall-clock grammar with no zone in it at all: a
-/// full date-time (`"2026-08-10T12:00:00"`) or a bare date
-/// (`"2026-08-10"`, read as midnight). If the text *does* carry an offset,
-/// that is a caller mistake this rejects rather than silently accepts and
-/// ignores -- `zone` would then answer for nothing.
 fn parse_civil(text: &str, zone: &TimeZone, what: &str) -> LuaResult<f64> {
     if text.parse::<Timestamp>().is_ok() {
         return Err(mlua::Error::runtime(format!(
@@ -219,18 +79,14 @@ fn parse_civil(text: &str, zone: &TimeZone, what: &str) -> LuaResult<f64> {
     Ok(timestamp_to_secs(zoned.timestamp()))
 }
 
-/// Unix seconds for an instant, keeping sub-second precision.
 fn timestamp_to_secs(ts: Timestamp) -> f64 {
     ts.as_second() as f64 + f64::from(ts.subsec_nanosecond()) / 1e9
 }
 
-/// An instant from Unix seconds, splitting the fraction off so a negative
-/// timestamp truncates toward the epoch rather than away from it.
 fn secs_to_timestamp(secs: f64, what: &str) -> LuaResult<Timestamp> {
     let mut whole = secs.trunc() as i64;
     let mut nanos = ((secs - secs.trunc()) * 1e9).round() as i32;
-    // Rounding can reach a whole second (0.9999999999); carry it instead of
-    // handing jiff an out-of-range nanosecond part.
+
     if nanos.abs() >= 1_000_000_000 {
         let carry = i64::from(nanos.signum());
         whole += carry;
@@ -240,14 +96,6 @@ fn secs_to_timestamp(secs: f64, what: &str) -> LuaResult<Timestamp> {
         .map_err(|e| mlua::Error::runtime(format!("{what}: {secs} is not a valid timestamp ({e})")))
 }
 
-/// Read a delta from a number of seconds or a duration string.
-///
-/// The *one* delta coercion: every function taking a delta calls this, so
-/// `time.add_utc`, `time.truncate` and `task.wait` cannot disagree about what
-/// a duration string means. A number is seconds; a string goes through
-/// humantime's grammar, which has no notion of a month or year -- units with
-/// no fixed length in seconds. `add_*`/`sub_*` take those separately, having
-/// a timestamp to anchor them.
 pub(crate) fn parse_delta_value(value: &Value, what: &str) -> LuaResult<f64> {
     match value {
         Value::Integer(n) => Ok(*n as f64),
@@ -271,12 +119,24 @@ pub(crate) fn parse_delta_value(value: &Value, what: &str) -> LuaResult<f64> {
     }
 }
 
-/// Name the calendar unit in a duration string, if it has one.
-///
-/// Scans for humantime's month and year spellings as whole tokens, so `1m`
-/// (minutes) and `1mo`-free text pass while `1month`/`1M`/`2years` are caught.
-/// The check is on the *unit letters* following a digit, which is the only
-/// place a unit can appear in that grammar.
+const CALENDAR_UNITS: &[(&str, &str, i64)] = &[
+    ("M", "month", 1),
+    ("month", "month", 1),
+    ("months", "month", 1),
+    ("y", "year", 12),
+    ("year", "year", 12),
+    ("years", "year", 12),
+    ("yr", "year", 12),
+    ("yrs", "year", 12),
+];
+
+fn calendar_unit_of(word: &str) -> Option<(&'static str, i64)> {
+    CALENDAR_UNITS
+        .iter()
+        .find(|(spelling, _, _)| *spelling == word)
+        .map(|&(_, kind, months)| (kind, months))
+}
+
 fn calendar_unit(text: &str) -> Option<&'static str> {
     let mut rest = text;
     while let Some(start) = rest.find(|c: char| c.is_ascii_alphabetic()) {
@@ -285,22 +145,14 @@ fn calendar_unit(text: &str) -> Option<&'static str> {
             .find(|c: char| !c.is_ascii_alphabetic())
             .unwrap_or(tail.len());
         let (word, next) = tail.split_at(end);
-        match word {
-            // `M` is humantime's month; lowercase `m` is minutes.
-            "M" | "month" | "months" => return Some("month"),
-            "y" | "year" | "years" => return Some("year"),
-            _ => {}
+        if let Some((kind, _)) = calendar_unit_of(word) {
+            return Some(kind);
         }
         rest = next;
     }
     None
 }
 
-/// Split a duration string into whole calendar months (years count as 12) and
-/// the remaining fixed-length text, for `add_*`/`sub_*`.
-///
-/// Anything it cannot tokenize comes back untouched with zero months, so the
-/// fixed grammar (humantime) produces the error.
 fn split_calendar(text: &str) -> (i64, String) {
     let mut months = 0i64;
     let mut rest = Vec::new();
@@ -322,35 +174,18 @@ fn split_calendar(text: &str) -> (i64, String) {
                 (0, text.trim().to_string())
             };
         }
-        let per = match unit.as_str() {
-            "M" | "month" | "months" => 1,
-            "y" | "year" | "years" => 12,
-            _ => 0,
-        };
-        if per == 0 {
+        let Some((_, per)) = calendar_unit_of(&unit) else {
             rest.push(format!("{num}{unit}"));
             continue;
-        }
+        };
         match num.parse::<i64>().ok().and_then(|n| n.checked_mul(per)) {
             Some(n) => months = months.saturating_add(n),
-            // A fractional or absurd count: leave it to the fixed grammar,
-            // which rejects the calendar unit with its usual explanation.
+
             None => return (0, text.trim().to_string()),
         }
     }
 }
 
-/// Parse a duration string into seconds.
-///
-/// Durations are unsigned: humantime reads a magnitude, and a leading `-` is
-/// not part of the grammar. A delta that went below zero is a result of
-/// arithmetic, not something anyone writes down.
-///
-/// Months and years are **rejected before humantime sees them**. It accepts
-/// both and resolves them to fixed approximations -- a month is 30.44 days, a
-/// year 365.25 -- which is precisely the answer this module refuses to invent:
-/// neither has a length in seconds until a date anchors it. `add_*`/`sub_*`
-/// take them instead, and say so in the error.
 fn parse_delta_str(text: &str, what: &str) -> LuaResult<f64> {
     if let Some(unit) = calendar_unit(text) {
         return Err(mlua::Error::runtime(format!(
@@ -370,17 +205,13 @@ fn parse_delta_str(text: &str, what: &str) -> LuaResult<f64> {
     humantime::parse_duration(text)
         .map(|d| d.as_secs_f64())
         .map_err(|e| {
-            // A bare number is the one failure worth naming: it is the mistake
-            // a caller makes on purpose, expecting seconds.
             if !text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || c == '.') {
                 let fix = if text.contains('.') {
                     format!("pass the number {text}")
                 } else {
                     format!("write \"{text}s\" for seconds, or pass the number {text}")
                 };
-                return mlua::Error::runtime(format!(
-                    "{what} needs a unit on '{text}' -- {fix}."
-                ));
+                return mlua::Error::runtime(format!("{what} needs a unit on '{text}' -- {fix}."));
             }
             mlua::Error::runtime(format!(
                 "{what} could not read '{text}' as a delta ({e}); expected \
@@ -389,11 +220,6 @@ fn parse_delta_str(text: &str, what: &str) -> LuaResult<f64> {
         })
 }
 
-/// Parse an **IANA time zone name** — `"Europe/Berlin"`, `"UTC"`.
-///
-/// Resolved against the bundled tzdb, so the answer is the same on every
-/// machine (see the `jiff` features in the workspace manifest) — which is what
-/// keeps this a pure value conversion rather than ambient state.
 fn zone_from(text: &str, what: &str) -> LuaResult<TimeZone> {
     let text = text.trim();
     if text.starts_with('+') || text.starts_with('-') {
@@ -410,12 +236,6 @@ fn zone_from(text: &str, what: &str) -> LuaResult<TimeZone> {
     })
 }
 
-/// Reject an offset or zone name passed where a strftime pattern belongs.
-///
-/// Without this the mistake is *silent*: a pattern containing no `%` is
-/// returned verbatim, so `time.format_fmt_tz(t, "+05:30", zone)` (arguments
-/// swapped) would yield the string `"+05:30"` rather than a timestamp. That
-/// reads as a plausible answer, which makes it worse than an error.
 fn check_pattern(pattern: &str, what: &str) -> LuaResult<()> {
     if pattern.contains('%') {
         return Ok(());
@@ -436,7 +256,6 @@ fn check_pattern(pattern: &str, what: &str) -> LuaResult<()> {
     )))
 }
 
-/// Render an instant through a strftime pattern in `zone`.
 fn format_pattern(ts: Timestamp, zone: TimeZone, pattern: &str, what: &str) -> LuaResult<String> {
     check_pattern(pattern, what)?;
     let zoned = ts.to_zoned_datetime(zone);
@@ -448,10 +267,9 @@ fn format_pattern(ts: Timestamp, zone: TimeZone, pattern: &str, what: &str) -> L
     })
 }
 
-/// Render an instant as RFC 3339 in `zone`.
 fn format_rfc3339_in(ts: Timestamp, zone: TimeZone, what: &str) -> LuaResult<String> {
     let zoned = ts.to_zoned_datetime(zone);
-    // `%.f` keeps sub-second precision and prints nothing for a whole second.
+
     let text = strtime::format("%Y-%m-%dT%H:%M:%S%.f%:z", &zoned)
         .map_err(|e| mlua::Error::runtime(format!("{what} could not format: {e}")))?;
     Ok(match text.strip_suffix("+00:00") {
@@ -460,31 +278,12 @@ fn format_rfc3339_in(ts: Timestamp, zone: TimeZone, what: &str) -> LuaResult<Str
     })
 }
 
-/// Render an instant as a civil (offset-less) date-time in `zone`.
 fn format_civil_in(ts: Timestamp, zone: TimeZone, what: &str) -> LuaResult<String> {
     let zoned = ts.to_zoned_datetime(zone);
     strtime::format("%Y-%m-%dT%H:%M:%S%.f", &zoned)
         .map_err(|e| mlua::Error::runtime(format!("{what} could not format: {e}")))
 }
 
-/// Format a delta in seconds as `"4d 2h 5m 2s"`.
-///
-/// **The second is this module's display resolution.** A delta arrives as an
-/// `f64` and a computed one carries a fraction; rendering it to the last digit
-/// gives `173h 44m 24s 737ms 129µs 927ns`, which is not a more precise answer
-/// but an unreadable one. So the fraction is dropped here rather than left to
-/// every call site to remember, and a script wanting a coarser unit than the
-/// second says so with [`truncate`].
-///
-/// The decomposition is written out rather than delegated because neither
-/// candidate renders the wanted spelling: jiff's `SignedDuration` is
-/// calendar-less and stops at the hour (4 days prints as `96h`), and
-/// humantime's formatter spells the large units in full (`4days 2h 5m 2s`) and
-/// approximates years and months. Output stays readable by [`parse_delta_str`].
-///
-/// Durations are unsigned, but subtraction is not: a negative value keeps a
-/// leading `-` on the magnitude rather than being refused, since the arithmetic
-/// was the caller's business and this is only the printer.
 fn format_delta(secs: f64) -> String {
     let secs = secs.trunc();
     let sign = if secs < 0.0 { "-" } else { "" };
@@ -497,19 +296,13 @@ fn format_delta(secs: f64) -> String {
             rest -= n * unit;
         }
     }
-    // Every unit was zero: say so in the finest one rather than returning "".
+
     if parts.is_empty() {
         return format!("{sign}0s");
     }
     format!("{sign}{}", parts.join(" "))
 }
 
-/// The unit named by `time.truncate`/`time.count`, as a number of seconds.
-///
-/// The ceiling is the day -- a week is offered as a shorthand nowhere here
-/// because `minutes`/`hours`/`days` are the only fixed-length builders this
-/// module exposes; a month or year has no length in seconds until a date
-/// anchors it, the same line [`parse_delta_str`] draws.
 fn unit_seconds(name: &str, what: &str) -> LuaResult<f64> {
     match name.trim() {
         "s" | "sec" | "secs" | "second" | "seconds" => Ok(1.0),
@@ -523,31 +316,16 @@ fn unit_seconds(name: &str, what: &str) -> LuaResult<f64> {
     }
 }
 
-/// The host's time zone, so `_local` follows its DST rules at the instant in
-/// question rather than pinning today's offset.
 fn local_zone() -> TimeZone {
     TimeZone::system()
 }
 
-// ---------------------------------------------------------------------------
-// Engine registration
-// ---------------------------------------------------------------------------
-
-/// Register the `time` module on `lua`: the value layer, available everywhere.
-///
-/// Everything here is a pure conversion between values the script already has.
-/// Nothing reads the clock and nothing reads the host's zone, which is why all
-/// three binaries get it — and why the `_local` variants live only in
-/// [`register_host_time`].
 pub fn register(lua: &Lua) -> LuaResult<()> {
     let module = lua.create_table()?;
 
-    // time.parse_rfc3339(str) -> number
-    // The offset is in the string; RFC 3339 requires one, so there is no zone
-    // suffix to choose between.
     module.set(
         "parse_rfc3339",
-        lua.create_function(|_, text: String| {
+        lua.function("time.parse_rfc3339", |_, text: String| {
             let text = text.trim();
             let ts = text.parse::<Timestamp>().map_err(|e| {
                 mlua::Error::runtime(format!(
@@ -560,14 +338,9 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // time.parse_rfc2822(str) -> number
-    // The zone is in the string, either as a numeric offset or one of RFC
-    // 2822's obsolete letter zones (`GMT`, `UT`, the military letters) -- both
-    // in the same function, since a real header may use either and a receiver
-    // must accept both.
     module.set(
         "parse_rfc2822",
-        lua.create_function(|_, text: String| {
+        lua.function("time.parse_rfc2822", |_, text: String| {
             let text = text.trim();
             let ts = rfc2822::DateTimeParser::new()
                 .parse_timestamp(text)
@@ -583,55 +356,48 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // time.parse_civil_utc(str) -> number
-    // A date or date-time with no zone in it, read as UTC.
     module.set(
         "parse_civil_utc",
-        lua.create_function(|_, text: String| {
+        lua.function("time.parse_civil_utc", |_, text: String| {
             parse_civil(text.trim(), &TimeZone::UTC, "time.parse_civil_utc")
         })?,
     )?;
 
-    // time.parse_civil_tz(str, zone) -> number
-    // As `parse_civil_utc`, but in a named IANA zone -- DST edges resolve
-    // rather than raise (jiff's "compatible" strategy): the repeated hour of
-    // a fall-back transition takes its first occurrence, and a time that
-    // never happened (a spring-forward gap) shifts forward past it.
     module.set(
         "parse_civil_tz",
-        lua.create_function(|_, (text, zone): (String, String)| {
-            let zone = zone_from(&zone, "time.parse_civil_tz")?;
-            parse_civil(text.trim(), &zone, "time.parse_civil_tz")
-        })?,
+        lua.function(
+            "time.parse_civil_tz",
+            |_, (text, zone): (String, String)| {
+                let zone = zone_from(&zone, "time.parse_civil_tz")?;
+                parse_civil(text.trim(), &zone, "time.parse_civil_tz")
+            },
+        )?,
     )?;
 
-    // time.parse_fmt_utc(str, pattern) -> number
-    // Reads exactly `pattern`; a pattern with no time component reads as
-    // midnight. If the pattern itself resolves an offset (e.g. `%z`), that
-    // would conflict with "read as UTC" -- rejected, since the two say
-    // different things about the same string.
     module.set(
         "parse_fmt_utc",
-        lua.create_function(|_, (text, pattern): (String, String)| {
-            parse_fmt(text.trim(), &pattern, TimeZone::UTC, "time.parse_fmt_utc")
-        })?,
+        lua.function(
+            "time.parse_fmt_utc",
+            |_, (text, pattern): (String, String)| {
+                parse_fmt(text.trim(), &pattern, TimeZone::UTC, "time.parse_fmt_utc")
+            },
+        )?,
     )?;
 
-    // time.parse_fmt_tz(str, pattern, zone) -> number
-    // As `parse_fmt_utc`, but any offset-less remainder is placed in a named
-    // IANA zone instead of UTC.
     module.set(
         "parse_fmt_tz",
-        lua.create_function(|_, (text, pattern, zone): (String, String, String)| {
-            let zone = zone_from(&zone, "time.parse_fmt_tz")?;
-            parse_fmt(text.trim(), &pattern, zone, "time.parse_fmt_tz")
-        })?,
+        lua.function(
+            "time.parse_fmt_tz",
+            |_, (text, pattern, zone): (String, String, String)| {
+                let zone = zone_from(&zone, "time.parse_fmt_tz")?;
+                parse_fmt(text.trim(), &pattern, zone, "time.parse_fmt_tz")
+            },
+        )?,
     )?;
 
-    // time.format_rfc3339_utc(t) -> string
     module.set(
         "format_rfc3339_utc",
-        lua.create_function(|_, t: Value| {
+        lua.function("time.format_rfc3339_utc", |_, t: Value| {
             let secs = TimeArg::from_value(&t, "time.format_rfc3339_utc")?
                 .to_secs_zoned("time.format_rfc3339_utc")?;
             let ts = secs_to_timestamp(secs, "time.format_rfc3339_utc")?;
@@ -639,12 +405,9 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // time.format_rfc3339_tz(t, zone) -> string
-    // The offset follows `zone`'s DST rules at `t`: Berlin renders +02:00 in
-    // summer and +01:00 in winter.
     module.set(
         "format_rfc3339_tz",
-        lua.create_function(|_, (t, zone): (Value, String)| {
+        lua.function("time.format_rfc3339_tz", |_, (t, zone): (Value, String)| {
             let secs = TimeArg::from_value(&t, "time.format_rfc3339_tz")?
                 .to_secs_zoned("time.format_rfc3339_tz")?;
             let ts = secs_to_timestamp(secs, "time.format_rfc3339_tz")?;
@@ -653,17 +416,9 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // time.format_rfc2822(t) -> string   "Sat, 13 Jul 2024 15:09:59 -0000"
-    // Always UTC, always the numeric `-0000` spelling -- RFC 2822 §3.3 gives
-    // that the meaning "this is UTC, and the sender's own zone is unknown",
-    // which is exactly true of a timestamp here: the offset it was parsed
-    // with was absorbed into the instant and is not recoverable. `+0000`
-    // would claim the sender was *in* UTC. Receivers treat both as the same
-    // instant. jiff's printer has no other zone spelling to offer, so there
-    // is no suffix family here.
     module.set(
         "format_rfc2822",
-        lua.create_function(|_, t: Value| {
+        lua.function("time.format_rfc2822", |_, t: Value| {
             let secs = TimeArg::from_value(&t, "time.format_rfc2822")?
                 .to_secs_zoned("time.format_rfc2822")?;
             let ts = secs_to_timestamp(secs, "time.format_rfc2822")?;
@@ -677,14 +432,9 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // time.format_imf(t) -> string   "Sat, 13 Jul 2024 15:09:59 GMT"
-    // IMF-fixdate: what RFC 9110 requires in an HTTP `Date`, `Expires` or
-    // `If-Modified-Since` header. A narrowing of RFC 2822 rather than a
-    // different format -- always `GMT`, always a two-digit day, always 29
-    // characters.
     module.set(
         "format_imf",
-        lua.create_function(|_, t: Value| {
+        lua.function("time.format_imf", |_, t: Value| {
             let secs =
                 TimeArg::from_value(&t, "time.format_imf")?.to_secs_zoned("time.format_imf")?;
             let ts = secs_to_timestamp(secs, "time.format_imf")?;
@@ -698,10 +448,9 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // time.format_fmt_utc(t, pattern) -> string
     module.set(
         "format_fmt_utc",
-        lua.create_function(|_, (t, pattern): (Value, String)| {
+        lua.function("time.format_fmt_utc", |_, (t, pattern): (Value, String)| {
             let secs = TimeArg::from_value(&t, "time.format_fmt_utc")?
                 .to_secs_zoned("time.format_fmt_utc")?;
             let ts = secs_to_timestamp(secs, "time.format_fmt_utc")?;
@@ -709,35 +458,30 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // time.format_fmt_tz(t, pattern, zone) -> string
     module.set(
         "format_fmt_tz",
-        lua.create_function(|_, (t, pattern, zone): (Value, String, String)| {
-            let secs = TimeArg::from_value(&t, "time.format_fmt_tz")?
-                .to_secs_zoned("time.format_fmt_tz")?;
-            let ts = secs_to_timestamp(secs, "time.format_fmt_tz")?;
-            let zone = zone_from(&zone, "time.format_fmt_tz")?;
-            format_pattern(ts, zone, &pattern, "time.format_fmt_tz")
+        lua.function(
+            "time.format_fmt_tz",
+            |_, (t, pattern, zone): (Value, String, String)| {
+                let secs = TimeArg::from_value(&t, "time.format_fmt_tz")?
+                    .to_secs_zoned("time.format_fmt_tz")?;
+                let ts = secs_to_timestamp(secs, "time.format_fmt_tz")?;
+                let zone = zone_from(&zone, "time.format_fmt_tz")?;
+                format_pattern(ts, zone, &pattern, "time.format_fmt_tz")
+            },
+        )?,
+    )?;
+
+    module.set(
+        "parse_delta",
+        lua.function("time.parse_delta", |_, value: Value| {
+            parse_delta_value(&value, "time.parse_delta")
         })?,
     )?;
 
-    // time.parse_delta(value) -> number
-    // A number is seconds already, a string is read by humantime's grammar --
-    // the same reading every delta-taking function in this module does, so
-    // there is one answer to "what does '1h30m' mean" rather than one per
-    // call site.
-    module.set(
-        "parse_delta",
-        lua.create_function(|_, value: Value| parse_delta_value(&value, "time.parse_delta"))?,
-    )?;
-
-    // time.format_delta(value) -> string   "4d 2h 5m 2s"
-    // The inverse of `time.parse_delta`. Takes the same coercion as
-    // everything else, so formatting a duration *string* is a normalisation
-    // rather than an error.
     module.set(
         "format_delta",
-        lua.create_function(|_, value: Value| {
+        lua.function("time.format_delta", |_, value: Value| {
             Ok(format_delta(parse_delta_value(
                 &value,
                 "time.format_delta",
@@ -745,13 +489,10 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // time.minutes(n) / time.hours(n) / time.days(n) -> number
-    // A count of the unit, as a delta in seconds -- `time.hours(2)` is the
-    // same 7200 as `time.parse_delta("2h")`, without a string in between.
     for (name, secs) in [("minutes", 60.0), ("hours", 3600.0), ("days", 86_400.0)] {
         module.set(
             name,
-            lua.create_function(move |_, n: Value| {
+            lua.function(format!("time.{name}"), move |_, n: Value| {
                 let what = format!("time.{name}");
                 let n = match n {
                     Value::Integer(n) => n as f64,
@@ -768,51 +509,41 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         )?;
     }
 
-    // time.truncate(secs, unit) -> number
-    // Floor a delta to whole units, in seconds: `time.truncate(7500, "h")` is
-    // `7200`, the two whole hours in it. Floors toward zero, matching
-    // `parse_delta`'s magnitude-only reading -- a negative delta floors
-    // toward zero from that side too.
     module.set(
         "truncate",
-        lua.create_function(|_, (value, unit): (Value, String)| {
+        lua.function("time.truncate", |_, (value, unit): (Value, String)| {
             let secs = parse_delta_value(&value, "time.truncate")?;
             let unit = unit_seconds(&unit, "time.truncate")?;
             Ok((secs / unit).trunc() * unit)
         })?,
     )?;
 
-    // time.count(secs, unit) -> number
-    // As `time.truncate`, but returns the unit count instead of the seconds
-    // it represents: `time.count(7500, "h")` is `2`.
     module.set(
         "count",
-        lua.create_function(|_, (value, unit): (Value, String)| {
+        lua.function("time.count", |_, (value, unit): (Value, String)| {
             let secs = parse_delta_value(&value, "time.count")?;
             let unit = unit_seconds(&unit, "time.count")?;
             Ok((secs / unit).trunc())
         })?,
     )?;
 
-    // time.add_utc(t, delta) / time.sub_utc(t, delta) -> number
-    // Calendar-aware: a month or year anchors at `t` in UTC, so adding "1M"
-    // to the 31st lands where the calendar says rather than 30 days later.
     for (name, negate) in [("add_utc", false), ("sub_utc", true)] {
         let what = format!("time.{name}");
         module.set(
             name,
-            lua.create_function(move |_, (t, delta): (Value, Value)| {
-                let secs = TimeArg::from_value(&t, &what)?.to_secs_zoned(&what)?;
-                shift(secs, &delta, TimeZone::UTC, negate, &what)
-            })?,
+            lua.function(
+                format!("time.{name}"),
+                move |_, (t, delta): (Value, Value)| {
+                    let secs = TimeArg::from_value(&t, &what)?.to_secs_zoned(&what)?;
+                    shift(secs, &delta, TimeZone::UTC, negate, &what)
+                },
+            )?,
         )?;
     }
 
-    // time.format_civil_utc(t) / time.format_civil_tz(t, zone) -> string
-    // The inverse of `parse_civil_*`: a wall-clock date-time with no offset.
     module.set(
         "format_civil_utc",
-        lua.create_function(|_, t: Value| {
+        lua.function("time.format_civil_utc", |_, t: Value| {
             let what = "time.format_civil_utc";
             let secs = TimeArg::from_value(&t, what)?.to_secs_zoned(what)?;
             format_civil_in(secs_to_timestamp(secs, what)?, TimeZone::UTC, what)
@@ -820,7 +551,7 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
     )?;
     module.set(
         "format_civil_tz",
-        lua.create_function(|_, (t, zone): (Value, String)| {
+        lua.function("time.format_civil_tz", |_, (t, zone): (Value, String)| {
             let what = "time.format_civil_tz";
             let secs = TimeArg::from_value(&t, what)?.to_secs_zoned(what)?;
             let zone = zone_from(&zone, what)?;
@@ -828,18 +559,18 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         })?,
     )?;
 
-    // time.add_tz(t, delta, zone) / time.sub_tz(t, delta, zone) -> number
-    // As `add_utc`/`sub_utc`, anchoring a calendar-unit delta in `zone`
-    // instead of UTC.
     for (name, negate) in [("add_tz", false), ("sub_tz", true)] {
         let what = format!("time.{name}");
         module.set(
             name,
-            lua.create_function(move |_, (t, delta, zone): (Value, Value, String)| {
-                let secs = TimeArg::from_value(&t, &what)?.to_secs_zoned(&what)?;
-                let zone = zone_from(&zone, &what)?;
-                shift(secs, &delta, zone, negate, &what)
-            })?,
+            lua.function(
+                format!("time.{name}"),
+                move |_, (t, delta, zone): (Value, Value, String)| {
+                    let secs = TimeArg::from_value(&t, &what)?.to_secs_zoned(&what)?;
+                    let zone = zone_from(&zone, &what)?;
+                    shift(secs, &delta, zone, negate, &what)
+                },
+            )?,
         )?;
     }
 
@@ -847,12 +578,6 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
     Ok(())
 }
 
-/// Parse `text` against `pattern`, placing an offset-less result in `zone`.
-///
-/// Shared by `parse_fmt_utc`/`parse_fmt_tz`; the host-only `parse_fmt_local`
-/// calls it with the host zone. A pattern that itself reads an offset (`%z`)
-/// is rejected: the string would name an instant and `zone` would answer for
-/// nothing -- use `parse_rfc3339`/`parse_rfc2822` for those.
 fn parse_fmt(text: &str, pattern: &str, zone: TimeZone, what: &str) -> LuaResult<f64> {
     check_pattern(pattern, what)?;
     let parsed = strtime::parse(pattern, text).map_err(|e| {
@@ -881,20 +606,19 @@ fn parse_fmt(text: &str, pattern: &str, zone: TimeZone, what: &str) -> LuaResult
     Ok(timestamp_to_secs(zoned.timestamp()))
 }
 
-/// Shift a timestamp by a delta, anchoring calendar units at the timestamp
-/// in `zone`.
-///
-/// Shared by `add_*`/`sub_*` everywhere the zone differs, so the calendar
-/// behaviour cannot differ between the UTC, local and named-zone forms.
 fn shift(secs: f64, delta: &Value, zone: TimeZone, negate: bool, what: &str) -> LuaResult<f64> {
-    // A delta is `parse_delta`'s grammar (a day is a fixed 24h) plus months
-    // and years, which only a timestamp can anchor.
     let (months, fixed) = match delta {
         Value::Integer(_) | Value::Number(_) => (0, parse_delta_value(delta, what)?),
         Value::String(s) => {
             let text = s.to_str()?;
             let text = text.trim();
             let (months, rest) = split_calendar(text);
+            if months == 0 && rest == text && calendar_unit(text).is_some() {
+                return Err(mlua::Error::runtime(format!(
+                    "{what} cannot read '{text}': months and years take a whole, \
+                     unsigned count (`2M`, `1y`); use sub_* to go backwards"
+                )));
+            }
             let fixed = if months == 0 || !rest.is_empty() {
                 parse_delta_str(&rest_or(text, months, &rest), what)?
             } else {
@@ -913,8 +637,6 @@ fn shift(secs: f64, delta: &Value, zone: TimeZone, negate: bool, what: &str) -> 
     let sign = if negate { -1.0 } else { 1.0 };
     let mut out = secs;
     if months != 0 {
-        // Anchored at `secs` in `zone`: this is the whole reason `add_*` takes
-        // the calendar units the delta parsers reject.
         let span = Span::new()
             .try_months(if negate { -months } else { months })
             .map_err(|e| mlua::Error::runtime(format!("{what}: {months} months: {e}")))?;
@@ -925,140 +647,101 @@ fn shift(secs: f64, delta: &Value, zone: TimeZone, negate: bool, what: &str) -> 
         out = timestamp_to_secs(shifted.timestamp());
     }
     let out = out + sign * fixed;
-    // Reject a result no timestamp can represent now, not at the next use.
+
     secs_to_timestamp(out, what)?;
     Ok(out)
 }
 
-/// The text to hand the fixed grammar: the calendar-free remainder, or the
-/// original when there was nothing to split (so its error names what was typed).
 fn rest_or(text: &str, months: i64, rest: &str) -> String {
-    if months == 0 { text.to_string() } else { rest.to_string() }
+    if months == 0 {
+        text.to_string()
+    } else {
+        rest.to_string()
+    }
 }
 
-/// Add the clock-reading and local-zone half of `time` (`ito` only).
-///
-/// Host-only for the reason `os.getenv` and `fs.cwd()` are: each answer depends
-/// on ambient state the caller never passed and cannot see, so two runs of one
-/// script can disagree. Where the output is a *preview* of what a run would do
-/// that is a correctness problem rather than a taste one — an `ied --diff` that
-/// read the clock could differ from the `--write` after it.
-///
-/// Three kinds of thing land here:
-///
-/// - `time.now()` — Unix seconds, fractional.
-/// - `time.until(t)`/`time.ago(t)` — `t - time.now()` and `time.now() - t`,
-///   spelled out under a name so the reader doesn't have to recall a
-///   subtraction's argument order to know which direction it measures.
-/// - the `_local` half of the parse/format suffix family
-///   (`parse_civil_local`, `parse_fmt_local`, `format_rfc3339_local`,
-///   `format_fmt_local`) and `add_local`/`sub_local` — every function that
-///   may consult the host's **offset**. `if time.now then` (or any of these
-///   names) tells a script which half it got.
-///
-/// What is *not* here is the named-zone surface — `_tz` variants are in
-/// [`register`], because their zone arrives as an **argument** and resolves
-/// against the *bundled* tzdb: same input, same answer, on every machine and
-/// every run. The line is where the answer comes from, not whether dates are
-/// involved.
-///
-/// Like the other reach-into-the-stdlib steps in `Engine::build`, this must
-/// run before `sandbox(true)` freezes the `time` table.
 pub fn register_host_time(lua: &Lua) -> LuaResult<()> {
     let module: Table = lua.globals().get("time")?;
 
-    // time.now() -> number
     module.set(
         "now",
-        lua.create_function(|_, ()| Ok(timestamp_to_secs(Timestamp::now())))?,
+        lua.function("time.now", |_, ()| Ok(timestamp_to_secs(Timestamp::now())))?,
     )?;
 
-    // time.till(t) -> number
-    // time.ago(t) -> number
-    // Spelled-out subtractions against `now()`, named for the direction each
-    // reads: "how long till t" vs. "how long ago was t". Named `till` rather
-    // than `until` -- `until` is a reserved word in Luau, so `time.until(t)`
-    // could never be written with dot-call syntax at all.
     module.set(
         "till",
-        lua.create_function(|_, t: Value| {
+        lua.function("time.till", |_, t: Value| {
             let secs = TimeArg::from_value(&t, "time.till")?.to_secs_zoned("time.till")?;
             Ok(secs - timestamp_to_secs(Timestamp::now()))
         })?,
     )?;
     module.set(
         "ago",
-        lua.create_function(|_, t: Value| {
+        lua.function("time.ago", |_, t: Value| {
             let secs = TimeArg::from_value(&t, "time.ago")?.to_secs_zoned("time.ago")?;
             Ok(timestamp_to_secs(Timestamp::now()) - secs)
         })?,
     )?;
 
-    // time.parse_civil_local(str) -> number
     module.set(
         "parse_civil_local",
-        lua.create_function(|_, text: String| {
+        lua.function("time.parse_civil_local", |_, text: String| {
             let zone = local_zone();
             parse_civil(text.trim(), &zone, "time.parse_civil_local")
         })?,
     )?;
 
-    // time.parse_fmt_local(str, pattern) -> number
     module.set(
         "parse_fmt_local",
-        lua.create_function(|_, (text, pattern): (String, String)| {
-            let zone = local_zone();
-            parse_fmt(text.trim(), &pattern, zone, "time.parse_fmt_local")
-        })?,
+        lua.function(
+            "time.parse_fmt_local",
+            |_, (text, pattern): (String, String)| {
+                let zone = local_zone();
+                parse_fmt(text.trim(), &pattern, zone, "time.parse_fmt_local")
+            },
+        )?,
     )?;
 
-    // time.format_rfc3339_local(t) -> string
     module.set(
         "format_rfc3339_local",
-        lua.create_function(|_, t: Value| {
+        lua.function("time.format_rfc3339_local", |_, t: Value| {
             let secs = TimeArg::from_value(&t, "time.format_rfc3339_local")?
                 .to_secs_zoned("time.format_rfc3339_local")?;
             let ts = secs_to_timestamp(secs, "time.format_rfc3339_local")?;
-            format_rfc3339_in(
-                ts,
-                local_zone(),
-                "time.format_rfc3339_local",
-            )
+            format_rfc3339_in(ts, local_zone(), "time.format_rfc3339_local")
         })?,
     )?;
 
-    // time.format_fmt_local(t, pattern) -> string
     module.set(
         "format_fmt_local",
-        lua.create_function(|_, (t, pattern): (Value, String)| {
-            let secs = TimeArg::from_value(&t, "time.format_fmt_local")?
-                .to_secs_zoned("time.format_fmt_local")?;
-            let ts = secs_to_timestamp(secs, "time.format_fmt_local")?;
-            format_pattern(
-                ts,
-                local_zone(),
-                &pattern,
-                "time.format_fmt_local",
-            )
-        })?,
+        lua.function(
+            "time.format_fmt_local",
+            |_, (t, pattern): (Value, String)| {
+                let secs = TimeArg::from_value(&t, "time.format_fmt_local")?
+                    .to_secs_zoned("time.format_fmt_local")?;
+                let ts = secs_to_timestamp(secs, "time.format_fmt_local")?;
+                format_pattern(ts, local_zone(), &pattern, "time.format_fmt_local")
+            },
+        )?,
     )?;
 
-    // time.add_local(t, delta) / time.sub_local(t, delta) -> number
     for (name, negate) in [("add_local", false), ("sub_local", true)] {
         let what = format!("time.{name}");
         module.set(
             name,
-            lua.create_function(move |_, (t, delta): (Value, Value)| {
-                let secs = TimeArg::from_value(&t, &what)?.to_secs_zoned(&what)?;
-                shift(secs, &delta, local_zone(), negate, &what)
-            })?,
+            lua.function(
+                format!("time.{name}"),
+                move |_, (t, delta): (Value, Value)| {
+                    let secs = TimeArg::from_value(&t, &what)?.to_secs_zoned(&what)?;
+                    shift(secs, &delta, local_zone(), negate, &what)
+                },
+            )?,
         )?;
     }
 
-    // time.format_civil_local(t) -> string
     module.set(
         "format_civil_local",
-        lua.create_function(|_, t: Value| {
+        lua.function("time.format_civil_local", |_, t: Value| {
             let what = "time.format_civil_local";
             let secs = TimeArg::from_value(&t, what)?.to_secs_zoned(what)?;
             format_civil_in(secs_to_timestamp(secs, what)?, local_zone(), what)
@@ -1072,14 +755,12 @@ pub fn register_host_time(lua: &Lua) -> LuaResult<()> {
 mod tests {
     use super::*;
 
-    /// A `Lua` with the shared layer only, as `ied` see it.
     fn value_only() -> Lua {
         let lua = Lua::new();
         register(&lua).unwrap();
         lua
     }
 
-    /// A `Lua` with both layers, as `ito` see it.
     fn with_host() -> Lua {
         let lua = value_only();
         register_host_time(&lua).unwrap();
@@ -1121,7 +802,7 @@ mod tests {
             )
             .eval()
             .unwrap();
-        // The offset is absorbed: an instant formats as `Z`, not `+02:00`.
+
         assert_eq!(s, "2026-08-10T12:00:00Z");
     }
 
@@ -1132,13 +813,12 @@ mod tests {
             .load(r#"return time.parse_rfc2822("Thu, 29 Feb 2024 05:34:45 -0500")"#)
             .eval()
             .unwrap();
-        // The offset is absorbed, exactly as RFC 3339 parsing absorbs it.
+
         let back: String = lua
             .load(format!("return time.format_rfc2822({t})"))
             .eval()
             .unwrap();
-        // `-0000` is RFC 2822's "UTC, sender's zone unknown" -- which is what a
-        // timestamp that absorbed its offset can honestly claim.
+
         assert_eq!(back, "Thu, 29 Feb 2024 10:34:45 -0000");
         let iso: String = lua
             .load(format!("return time.format_rfc3339_utc({t})"))
@@ -1150,8 +830,7 @@ mod tests {
     #[test]
     fn rfc2822_reads_an_http_date_header() {
         let lua = value_only();
-        // `GMT` is one of RFC 2822's obsolete zone names, which is what lets
-        // this same function read an HTTP `Date`/`Last-Modified`.
+
         let t: f64 = lua
             .load(r#"return time.parse_rfc2822("Sat, 13 Jul 2024 15:09:59 GMT")"#)
             .eval()
@@ -1166,8 +845,7 @@ mod tests {
     #[test]
     fn imf_narrows_rfc2822_for_http() {
         let lua = value_only();
-        // A single-digit day: IMF pads it and names the zone `GMT`, where the
-        // RFC 2822 spelling does neither.
+
         let t: f64 = lua
             .load(r#"return time.parse_rfc3339("2024-02-05T05:34:45Z")"#)
             .eval()
@@ -1183,7 +861,7 @@ mod tests {
             .eval()
             .unwrap();
         assert_eq!(rfc, "Mon, 5 Feb 2024 05:34:45 -0000");
-        // ...and what the printer emits, the parser reads back.
+
         let round: f64 = lua
             .load(format!("return time.parse_rfc2822({imf:?})"))
             .eval()
@@ -1248,8 +926,7 @@ mod tests {
             .eval()
             .unwrap();
         assert_eq!(utc, 1786363200.0);
-        // Berlin is +02:00 in August, so the same wall-clock reading there is
-        // two hours earlier in UTC.
+
         let berlin: f64 = lua
             .load(r#"return time.parse_civil_tz("2026-08-10T12:00:00", "Europe/Berlin")"#)
             .eval()
@@ -1318,8 +995,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("check the argument order"), "{err}");
-        // A real pattern still works, including one with no `%` conversions
-        // that could not be mistaken for an offset or a zone.
+
         let s: String = lua
             .load(r#"return time.format_fmt_utc(1786363200, "%Y")"#)
             .eval()
@@ -1339,9 +1015,6 @@ mod tests {
         }
     }
 
-    /// The delta surface is the *only* one: `add_utc`/`truncate`/
-    /// `format_delta` all read a duration string through `time.parse_delta`,
-    /// so none can disagree.
     #[test]
     fn every_delta_taker_shares_the_one_coercion() {
         let lua = value_only();
@@ -1365,7 +1038,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("needs a unit"), "{err}");
-        // ...while the number itself means seconds.
+
         let secs: f64 = lua.load("return time.parse_delta(1200)").eval().unwrap();
         assert_eq!(secs, 1200.0);
     }
@@ -1378,9 +1051,16 @@ mod tests {
         let week: f64 = lua.load(r#"return time.parse_delta("1w")"#).eval().unwrap();
         assert_eq!(week, 604800.0);
 
-        // A month or year has no length until a date anchors it, so the delta
-        // reader refuses; `add_*`/`sub_*` take them, having a timestamp.
-        for src in [r#""1month""#, r#""1year""#] {
+        for src in [
+            r#""1month""#,
+            r#""2months""#,
+            r#""1M""#,
+            r#""1year""#,
+            r#""1y""#,
+            r#""1yr""#,
+            r#""2yrs""#,
+            r#""1h 1yr""#,
+        ] {
             let err = lua
                 .load(format!("return time.parse_delta({src})"))
                 .eval::<f64>()
@@ -1393,7 +1073,7 @@ mod tests {
     #[test]
     fn add_anchors_calendar_units_at_the_timestamp() {
         let lua = value_only();
-        // January 31 + 1M is the end of February, not 30 days later.
+
         let s: String = lua
             .load(
                 r#"return time.format_rfc3339_utc(time.add_utc(
@@ -1402,6 +1082,43 @@ mod tests {
             .eval()
             .unwrap();
         assert_eq!(s, "2026-02-28T00:00:00Z");
+    }
+
+    #[test]
+    fn add_reads_every_calendar_spelling_as_calendar_units() {
+        let lua = value_only();
+
+        for spelling in ["1y", "1yr", "1year", "12M", "12months"] {
+            let s: String = lua
+                .load(format!(
+                    r#"return time.format_rfc3339_utc(time.add_utc(
+                           time.parse_rfc3339("2024-01-31T00:00:00Z"), "{spelling}"))"#
+                ))
+                .eval()
+                .unwrap();
+            assert_eq!(s, "2025-01-31T00:00:00Z", "{spelling}");
+        }
+        let s: String = lua
+            .load(
+                r#"return time.format_rfc3339_utc(time.sub_utc(
+                       time.parse_rfc3339("2024-03-31T00:00:00Z"), "1yr 1M"))"#,
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(s, "2023-02-28T00:00:00Z");
+    }
+
+    #[test]
+    fn add_refuses_a_fractional_or_signed_calendar_count() {
+        let lua = value_only();
+        for src in [r#""1.5M""#, r#""-1M""#, r#""0.5yr""#] {
+            let err = lua
+                .load(format!("return time.add_utc(0, {src})"))
+                .eval::<f64>()
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("whole, unsigned count"), "{src}: {err}");
+        }
     }
 
     #[test]
@@ -1417,8 +1134,7 @@ mod tests {
     #[test]
     fn add_tz_anchors_in_the_named_zone() {
         let lua = value_only();
-        // Adding one calendar month across a DST boundary should track the
-        // zone's local calendar, not UTC's.
+
         let s: String = lua
             .load(
                 r#"local t = time.parse_rfc3339("2026-01-31T12:00:00Z")
@@ -1490,7 +1206,7 @@ mod tests {
             .eval()
             .unwrap();
         assert!(missing, "the ambient half must not leak into ied");
-        // ...and the value half is all there.
+
         let present: bool = lua
             .load(
                 "return time.parse_rfc3339 ~= nil and time.parse_delta ~= nil \
@@ -1541,7 +1257,7 @@ mod tests {
         let lua = value_only();
         let s: String = lua.load("return time.format_delta(-90)").eval().unwrap();
         assert_eq!(s, "-1m 30s");
-        // ...but it is not a spelling anyone can write.
+
         assert!(
             lua.load(r#"return time.parse_delta("-90s")"#)
                 .eval::<f64>()
@@ -1556,7 +1272,7 @@ mod tests {
             .load(r#"return time.parse_civil_local("2026-08-10T12:00:00")"#)
             .eval()
             .unwrap();
-        // Offset of the host zone *at that instant*, not today's.
+
         let at = Timestamp::from_second(1786363200).unwrap();
         let expected = 1786363200.0 - f64::from(local_zone().to_offset(at).seconds());
         assert_eq!(naive, expected);
@@ -1565,7 +1281,7 @@ mod tests {
     #[test]
     fn a_day_is_24h_in_every_zone() {
         let lua = value_only();
-        // Across the 2026-03-29 spring-forward in Berlin, "1d" == 86400.
+
         let same: bool = lua
             .load(
                 r#"local t = time.parse_rfc3339("2026-03-28T12:00:00Z")
@@ -1593,7 +1309,7 @@ mod tests {
         assert_eq!(a, "2026-03-01T00:00:00Z");
         assert_eq!(b, "2027-01-31T00:00:00Z");
         assert_eq!(c, "2025-12-30T22:00:00Z");
-        // The jiff Span spellings are gone.
+
         for bad in ["PT1H", "-1h", "2h ago"] {
             assert!(
                 lua.load(format!(r#"return time.add_utc(0, "{bad}")"#))
@@ -1728,8 +1444,7 @@ mod tests {
             .load("return time.format_rfc3339_local(1786363200)")
             .eval()
             .unwrap();
-        // Either the `Z` spelling (a UTC host) or a numeric offset, never a
-        // bare local time with no offset at all.
+
         assert!(
             s.ends_with('Z') || s.contains('+') || s[10..].contains('-'),
             "{s}"
@@ -1740,7 +1455,7 @@ mod tests {
     fn now_is_fractional_seconds_near_the_epoch_scale() {
         let lua = with_host();
         let now: f64 = lua.load("return time.now()").eval().unwrap();
-        // Sanity, not a clock test: past 2020 and before 2100.
+
         assert!(now > 1_577_836_800.0 && now < 4_102_444_800.0, "{now}");
     }
 }

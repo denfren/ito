@@ -9,7 +9,7 @@
 | `:path_style([<bool>])` | address S3 buckets in the path (MinIO, LocalStack) |
 | `:timeout(<seconds>)` | set the per-operation timeout; fractional allowed |
 | `:retries(<n>)` | set total attempts, `1` disables retrying |
-| `:build()` | resolve the configuration, returning a client (`.ec2`/`.s3`/`.autoscaling`/`.cloudtrail`/`.cloudwatch`) |
+| `:build()` | resolve the configuration, returning a client (`.ec2`/`.s3`/`.autoscaling`/`.cloudtrail`/`.cloudwatch`/`.dynamodb`) |
 
 ## Example
 
@@ -20,12 +20,13 @@ local r, listing = eu.s3.list_objects("logs"):send()
 local r, instances = eu.ec2.describe_instances():name("web-*"):send()
 ```
 
-`eu.s3`, `eu.ec2`, `eu.autoscaling`, `eu.cloudtrail` and `eu.cloudwatch` are
-the *same* functions, with the same builders and the same `:send()`, as
+`eu.s3`, `eu.ec2`, `eu.autoscaling`, `eu.cloudtrail`, `eu.cloudwatch` and
+`eu.dynamodb` are the *same* functions, with the same builders and the same `:send()`, as
 [`aws.s3`](aws-s3.md), [`aws.ec2`](aws-ec2.md),
 [`aws.autoscaling`](aws-autoscaling.md),
-[`aws.cloudtrail`](aws-cloudtrail.md) and
-[`aws.cloudwatch`](aws-cloudwatch.md). Only the configuration behind them
+[`aws.cloudtrail`](aws-cloudtrail.md),
+[`aws.cloudwatch`](aws-cloudwatch.md) and
+[`aws.dynamodb`](aws-dynamodb.md). Only the configuration behind them
 differs — everything the per-service chapters document applies unchanged.
 Every `:send()` returns `(envelope, data)`, so bind both values.
 
@@ -39,7 +40,7 @@ moment one script has to reach two regions or two accounts at once.
 
 `aws.config()` is the escape hatch: a builder for the configuration itself,
 finalized by `:build()` into a client carrying the same per-service keys
-(`.ec2`, `.s3`, `.autoscaling`, `.cloudtrail`, `.cloudwatch`) as the `aws`
+(`.ec2`, `.s3`, `.autoscaling`, `.cloudtrail`, `.cloudwatch`, `.dynamodb`) as the `aws`
 global.
 
 Every knob on the builder is optional, and every knob left unset falls through
@@ -180,12 +181,12 @@ individual attempt.
 **Signature:** `Config:timeout(seconds: number) -> Config`
 
 **Parameters:**
-- `seconds` — a positive, finite number of seconds; fractional values allowed
-  (e.g. `1.5`).
+- `seconds` — a positive, finite number of seconds below `1e9`; fractional
+  values allowed (e.g. `1.5`).
 
 **Returns:** a new `Config`.
 
-**Errors:** raises on `0`, a negative, `NaN`/`inf` or an absurdly large value:
+**Errors:** raises on `0`, a negative, `NaN`/`inf` or a value of `1e9` or more:
 
 ```
 aws.config:timeout: expected a positive number of seconds, got 0
@@ -210,7 +211,7 @@ profile's retry mode with the SDK's standard one.
 **Returns:** a new `Config`.
 
 **Errors:** raises `aws.config:retries: …` on anything but an integer of at
-least `1` (zero attempts would mean "never call AWS"):
+least `1` (and at most `4294967295`; zero attempts would mean "never call AWS"):
 
 ```
 aws.config:retries: expected an integer of at least 1 (the count includes the first attempt), got 0
@@ -224,14 +225,14 @@ local c = aws.config():retries(5)
 
 Resolve the configuration — credentials (under `:profile()`), region,
 endpoint, timeout, retries — and return a client exposing `.ec2`, `.s3`,
-`.autoscaling`, `.cloudtrail` and `.cloudwatch`.
+`.autoscaling`, `.cloudtrail`, `.cloudwatch` and `.dynamodb`.
 
 **Signature:** `Config:build() -> Client` (async)
 
 **Parameters:** none; consumes the knobs accumulated by the builder calls
 above.
 
-**Returns:** a `Client` with five fields, each the same table as the matching
+**Returns:** a `Client` with six fields, each the same table as the matching
 `aws.<service>` global, over this configuration.
 
 **Errors:** with `:profile()`, raises `aws.config:build: profile '<name>': …`

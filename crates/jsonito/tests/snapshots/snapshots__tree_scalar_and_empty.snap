@@ -1,0 +1,12 @@
+---
+source: tests/snapshots.rs
+expression: "dump(&parse(\"  null // end\\n\").unwrap())"
+---
+STREAM@0..14
+  DOCUMENT@0..14
+    WHITESPACE@0..2 "  "
+    SCALAR@2..6
+      NULL_KW@2..6 "null"
+    WHITESPACE@6..7 " "
+    LINE_COMMENT@7..13 "// end"
+    NEWLINE@13..14 "\n"

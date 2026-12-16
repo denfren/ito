@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"return toml.to_string({}, {indent = 100})\"#)"
+---
+ERR: runtime error: toml.to_string: indent 100 is too wide: the limit is 32

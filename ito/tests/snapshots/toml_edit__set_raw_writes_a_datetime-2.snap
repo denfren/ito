@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"c:set_raw({\"package\", \"x\"}, \"1 2\")\"#)"
+---
+ERR: runtime error: toml.edit: invalid value: expected a newline after the value (at line 1, column 3 of the text) (editing package.x)

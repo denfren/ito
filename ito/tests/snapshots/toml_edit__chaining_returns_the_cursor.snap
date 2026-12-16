@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"return tostring(c:set({\"a\"}, 1) == c) .. tostring(c:remove({\"a\"}) == c)\"#)"
+---
+truetrue

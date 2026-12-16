@@ -1,0 +1,16 @@
+---
+source: ito/tests/json_edit.rs
+expression: "edit(DOC, \"nil\", r#\"c:set({\"limits\"}, {cpu = 2, tags = table.array({\"a\"})})\"#)"
+---
+{
+  // the service
+  "name": "web",
+  "ports": [80, 443],
+  "tls": {"on": true},
+  "limits": {
+    "cpu": 2,
+    "tags": [
+      "a"
+    ]
+  }
+}

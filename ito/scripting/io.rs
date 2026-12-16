@@ -1,23 +1,5 @@
-//! `io` module: the standard streams as file-like handles (`ito` only).
-//!
-//! - `io.stdout`, `io.stderr`, `io.stdin` — handles with `:write(...)`,
-//!   `:flush()`, `:close()` and `:setvbuf(mode)`; `io.stdin` also has
-//!   `:read(fmt)` and `:lines()`. `:write` returns the handle, so calls chain,
-//!   and is strict like vanilla Lua: only strings and numbers, anything else
-//!   raises (use `print` or `tostring` for the rest). `:close()` raises on a
-//!   standard handle; `:setvbuf` is accepted and does nothing, because every
-//!   write is flushed.
-//! - `io.write`, `io.read`, `io.lines`, `io.flush` — the same calls on the
-//!   default handles (`io.stdout` for output, `io.stdin` for input).
-//!
-//! Deliberately absent: `io.open` and the path form of `io.lines` (`fs` owns
-//! files) and the `io.output`/`io.input` setters (a `proc` redirect covers
-//! that). Every write goes through [`super::print::emit`], the same sink as
-//! `print`.
-//!
-//! `ied` has no `io`: `print` is its whole output surface.
-
-use mlua::{AnyUserData, Lua, MetaMethod, UserData, UserDataMethods, Value, Variadic};
+use crate::scripting::args::{LuaExt, Methods};
+use mlua::{AnyUserData, Lua, MetaMethod, MultiValue, UserData, UserDataMethods, Value, Variadic};
 use std::io::{BufRead, Read};
 
 use super::print::{Out, emit, tostring_bytes};
@@ -46,7 +28,6 @@ impl Handle {
     }
 }
 
-/// A read request, parsed from a vanilla format.
 enum Fmt {
     All,
     Line { keep_newline: bool },
@@ -55,14 +36,18 @@ enum Fmt {
 
 fn parse_fmt(v: Value) -> mlua::Result<Fmt> {
     match v {
-        Value::Nil => Ok(Fmt::Line { keep_newline: false }),
+        Value::Nil => Ok(Fmt::Line {
+            keep_newline: false,
+        }),
         Value::Integer(n) if n >= 0 => Ok(Fmt::Count(n as usize)),
         Value::Number(n) if n >= 0.0 => Ok(Fmt::Count(n as usize)),
         Value::String(s) => {
             let s = s.to_str()?;
             match s.strip_prefix('*').unwrap_or(&s) {
                 "a" => Ok(Fmt::All),
-                "l" => Ok(Fmt::Line { keep_newline: false }),
+                "l" => Ok(Fmt::Line {
+                    keep_newline: false,
+                }),
                 "L" => Ok(Fmt::Line { keep_newline: true }),
                 _ => Err(mlua::Error::runtime(format!(
                     "bad argument #1 to 'read' (invalid format '{s}'; expected \"a\", \"l\", \"L\" or a count)"
@@ -76,8 +61,6 @@ fn parse_fmt(v: Value) -> mlua::Result<Fmt> {
     }
 }
 
-/// Read per `fmt` on the blocking pool. `None` is EOF (`"a"` never is: it gives
-/// `""`, like vanilla).
 async fn read(fmt: Fmt) -> mlua::Result<Option<Vec<u8>>> {
     tokio::task::spawn_blocking(move || -> std::io::Result<Option<Vec<u8>>> {
         let mut stdin = std::io::stdin().lock();
@@ -88,7 +71,7 @@ async fn read(fmt: Fmt) -> mlua::Result<Option<Vec<u8>>> {
             }
             Fmt::Count(n) => {
                 stdin.take(n as u64).read_to_end(&mut buf)?;
-                // `read(0)` probes for EOF rather than reading nothing.
+
                 if n == 0 {
                     return Ok(if stdin_at_eof()? { None } else { Some(buf) });
                 }
@@ -155,6 +138,7 @@ fn write_args(
 
 impl UserData for Handle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "stream");
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
             Ok(format!("file (io.{})", this.name()))
         });
@@ -167,10 +151,7 @@ impl UserData for Handle {
                 Ok(ud)
             },
         );
-        methods.add_function("flush", |_, ud: AnyUserData| {
-            // Every write is already flushed.
-            Ok(ud)
-        });
+        methods.add_function("flush", |_, ud: AnyUserData| Ok(ud));
         methods.add_method("close", |_, this, ()| -> mlua::Result<()> {
             Err(mlua::Error::runtime(format!(
                 "cannot close standard file io.{}",
@@ -200,12 +181,17 @@ impl UserData for Handle {
 }
 
 fn lines(lua: &Lua) -> mlua::Result<mlua::Function> {
-    lua.create_async_function(async |lua, ()| {
-        to_value(&lua, read(Fmt::Line { keep_newline: false }).await?)
+    lua.async_function("io.lines", async |lua, _: MultiValue| {
+        to_value(
+            &lua,
+            read(Fmt::Line {
+                keep_newline: false,
+            })
+            .await?,
+        )
     })
 }
 
-/// Register the `io` table (`ito` only).
 pub fn register(lua: &Lua) -> mlua::Result<()> {
     let module = lua.create_table()?;
     let stdout = lua.create_userdata(Handle::Stdout)?;
@@ -217,20 +203,20 @@ pub fn register(lua: &Lua) -> mlua::Result<()> {
 
     module.set(
         "write",
-        lua.create_function(move |lua, args: Variadic<Value>| {
+        lua.function("io.write", move |lua, args: Variadic<Value>| {
             let tostring: mlua::Function = lua.globals().get("tostring")?;
             write_args(&tostring, Handle::Stdout, args)?;
             Ok(stdout.clone())
         })?,
     )?;
-    module.set("flush", lua.create_function(|_, ()| Ok(()))?)?;
+    module.set("flush", lua.function("io.flush", |_, ()| Ok(()))?)?;
     module.set(
         "read",
-        lua.create_async_function(async |lua, fmt: Value| {
+        lua.async_function("io.read", async |lua, fmt: Value| {
             to_value(&lua, read(parse_fmt(fmt)?).await?)
         })?,
     )?;
-    module.set("lines", lua.create_function(|lua, ()| lines(lua))?)?;
+    module.set("lines", lua.function("io.lines", |lua, ()| lines(lua))?)?;
 
     lua.globals().set("io", module)?;
     Ok(())

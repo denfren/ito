@@ -1,0 +1,27 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/stream/bom_multi_line.yml
+---
+STREAM@0..23
+  BOM@0..3 "﻿"
+  COMMENT@3..12 "# comment"
+  NEWLINE@12..13 "\n"
+  DOCUMENT@13..22
+    BLOCK_MAPPING@13..22
+      BLOCK_MAPPING_ENTRY@13..17
+        SCALAR@13..14
+          PLAIN_SCALAR@13..14 "a"
+        COLON@14..15 ":"
+        WHITESPACE@15..16 " "
+        SCALAR@16..17
+          PLAIN_SCALAR@16..17 "1"
+      NEWLINE@17..18 "\n"
+      BLOCK_MAPPING_ENTRY@18..22
+        SCALAR@18..19
+          PLAIN_SCALAR@18..19 "b"
+        COLON@19..20 ":"
+        WHITESPACE@20..21 " "
+        SCALAR@21..22
+          PLAIN_SCALAR@21..22 "2"
+  NEWLINE@22..23 "\n"

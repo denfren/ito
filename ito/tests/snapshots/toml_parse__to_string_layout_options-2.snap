@@ -1,0 +1,8 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"return toml.to_string({a = 1, t = {b = 2}}, {newline = \"crlf\"})\"#).replace(\"\\r\\n\",\n\"<CRLF>\\n\")"
+---
+a = 1<CRLF>
+<CRLF>
+[t]<CRLF>
+b = 2<CRLF>

@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/surrogate_escape.tf
+---
+1:5 Syntax invalid escape sequence
+-- value: Syntax at byte 5: invalid escape sequence

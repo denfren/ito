@@ -1,0 +1,19 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/no_trailing_newline.tf
+---
+== layer 1
+ROOT@0..5
+  BODY@0..5
+    ATTRIBUTE@0..5
+      IDENT@0..1 "a"
+      WHITESPACE@1..2 " "
+      EQ@2..3 "="
+      WHITESPACE@3..4 " "
+      RAW@4..5 "1"
+
+== a (layer 2)
+ROOT@0..1
+  LITERAL_EXPR@0..1
+    NUMBER@0..1 "1"

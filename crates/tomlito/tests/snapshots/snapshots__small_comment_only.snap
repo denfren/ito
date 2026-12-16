@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: "format!(\"{:#?}\", tree.root())"
+---
+DOCUMENT@0..5
+  COMMENT@0..4 "# hi"
+  NEWLINE@4..5 "\n"

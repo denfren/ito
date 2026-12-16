@@ -1,2 +1,13 @@
 /target
 /docs/book
+
+# Local/upstream HCL corpora for crates/hclito/tests/corpus.rs. Never committed.
+/crates/hclito/tests/corpus/
+/crates/hclito/tests/upstream/
+
+# insta pending snapshots
+*.snap.new
+.pending-snap
+# proptest failure seeds
+proptest-regressions/
+/crates/yamlito/docs/book

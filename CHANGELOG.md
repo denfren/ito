@@ -1,5 +1,385 @@
 # Changelog
 
+## [0.9.0] - 2026-12-15
+
+### Breaking
+
+- **The format modules share one API.** `json`, `yaml`, `toml` and `hcl`
+  (and the new `dotenv`) expose `parse(text, [opts])`,
+  `to_string(data, [opts])` and `edit(text, [opts])`. The optional `name`
+  argument is gone, as are `yaml.parse_multi`, `yaml.to_string_multi`,
+  `json.parse_lines` and `json.to_string_lines` — pass `{documents = true}` to
+  `parse` or `to_string`. Unknown options and wrongly typed option values raise
+  and list what is accepted, and parse errors end in `at line L, column C`.
+- **The edit cursors are path-addressed.** A path is an array of string keys
+  and 1-based positions (`{"servers", 1, "host"}`, `{}` for the root); a dotted
+  string is not split. `json.edit` and `toml.edit` are new, and `yaml.edit` /
+  `hcl.edit` replace their previous node cursors: the old `yaml.edit`
+  (`c[key]`, `:read`, `:write`, `:add*`, `:update*`, `:upsert*`, `:remove_at`,
+  `:keys`, `:values`, `:entries`, `:contains`, `:kind`, `:len`, `is_*`,
+  `try_*`) and `hcl.edit` (`h[]`, `:attr`, `:block`, `:read`, `:write`,
+  `:add*`, `:update*`, `:upsert*`, `:remove*`, `:attributes`, `:blocks`,
+  `:kind`, `is_*`, `try_*`) methods are gone. Reads that may find nothing
+  return `nil`; edits raise and leave the text unchanged; there are no
+  `try_*` variants.
+  - `c:get(path)` now returns an immutable value (see Added) and the plain
+    Luau read is `c:parse(path)` (on a view, `v:parse()` or `v:parse(path)`).
+    `c:get` never raises because a value has no Luau form; `c:parse` applies
+    `big_numbers` and raises there.
+  - Comments are three methods per slot: `c:comment(path)`,
+    `c:set_comment(path, text)`, `c:remove_comment(path)` (likewise
+    `trailing_comment` and, where available, `key_comment`). A missing or
+    `nil` text to a setter is an error naming the remove method.
+  - `c:set` and `c:insert` reject `nil` (use `c:remove`, or the `null`
+    sentinel where the format has null). `toml.edit`'s `c:set` no longer
+    creates missing tables on the way: create them first with
+    `c:insert({}, "x", {})`.
+  - `c:remove(path, [opts])` takes `{comment, blank_before, blank_after}`;
+    defaults remove the attached comment and collapse surrounding blank lines
+    to one (`blank_before`/`blank_after` also accept `"remove"` or `false`).
+  - YAML's `{key = v}` path element is gone: a non-string key is addressed
+    with a typed key value such as `yaml.int(200)`, `yaml.bool(true)` or
+    `yaml.null()`. YAML's `{document = n}` path step is gone: use
+    `c:document(n)`.
+  - YAML's `c:anchor`, `c:style` and `c:placement` only read now; write with
+    `c:set_anchor(path, name)`, `c:remove_anchor(path)`,
+    `c:set_style(path, style)` and `c:set_placement(path, "same" | "next")`.
+- **`json` is stricter and keeps exact numbers.**
+  - `json.parse` raises on a repeated object key (unless `duplicate_keys` is
+    `"first"`, `"last"` or `"keep"`), on a number outside the range of a double
+    (`1e999`) and on a string with a lone-surrogate escape. Integers beyond
+    2^53 are no longer rounded: they raise unless `big_numbers = "string"`
+    reads them as text.
+  - `json.parse` accepts `//` and `/* */` comments and drops them.
+  - `json.to_string` keeps its options and gains `newline`, `trailing_newline`
+    and `documents`; numbers that no double holds may be written with
+    `json.number`.
+- **`yaml` was rewritten to follow YAML 1.2 more closely.** `yaml.parse`,
+  `aws.s3` `:parse("yaml")` and `yaml.edit` can behave differently on input
+  they used to accept:
+  - Invalid YAML is rejected with a position: malformed directives, invalid
+    double-quote escapes, content after `...`, document markers inside quoted
+    scalars or flow collections, empty flow entries (`[a, , b]`), implicit keys
+    spanning lines or longer than 1024 characters, under-indented or
+    tab-indented flow/quoted continuations, a plain scalar starting with `%`,
+    `@` or a backtick, and nesting deeper than 128 levels.
+  - Duplicate keys raise by default (`duplicate_keys = "first" | "last"`
+    allows them); integers beyond 2^53 raise unless `big_numbers = "string"`;
+    tags outside the Core schema (or tags that do not fit their node) raise
+    unless `tags = "strip"`; merge keys (`<<: *base`) raise unless
+    `merge_keys = "on" | "literal"`. Mapping keys are canonical text (`1`,
+    `true`, `null`; `0x1F` becomes `31`), and keys that become equal as
+    strings count as duplicates. Core schema tags (`!!int`, `!!float`,
+    `!!bool`, `!!null`) decide a scalar's type.
+  - Anchors and aliases are read (alias expansion is bounded), and flow
+    collections and aliases may be implicit mapping keys.
+  - `yaml.to_string` now takes layout options (`indent`, `seq_indent`,
+    `newline`, `documents`); `pretty` is accepted as a no-op.
+  - `yaml.edit` keeps trailing-comment semantics explicit: a trailing comment
+    is only the comment after the value on the line the value ends on; a
+    nested block/scalar whose value starts below its key raises on
+    `:set_trailing_comment` and points to the key comment or last entry. A
+    path stays in one document; an alias is a leaf (paths through it raise,
+    `has` is `false`, `select` stops there; only `get`/`parse` follow it); a
+    `<<` merge key is not followed. A document with no node reads as empty.
+- **`hcl` is now backed by a new lossless parser/editor and follows HCL's
+  JSON value syntax.** What changes for scripts:
+  - `hcl.parse` decodes literals and templates: an expression that needs
+    evaluation is the template string `"${...}"` holding its source (`var.x`
+    reads as `"${var.x}"`, `f(2)` as `"${f(2)}"`), a quoted template keeps its
+    sequences, literal `${`/`%{` stay escaped (`$${`/`%%{`), and a number a Luau
+    number cannot hold exactly is `"${12345678901234567890}"`. Blocks nest as
+    type → labels → body, with repeated labels/types becoming arrays. An
+    attribute and a block of the same name, a block type used with different
+    label counts, or a repeated attribute raise (the last is relaxed by
+    `duplicate_keys = "first" | "last"`). Options are `max_depth` and
+    `duplicate_keys`; there is no `raw_expressions` or `big_numbers`. The
+    `c:parse` of `hcl.edit` gives the same `"${...}"` string, while `c:get`
+    returns a typed expression value for an expression.
+  - `hcl.to_string` writes one value as an expression; `hcl.to_body_string`
+    writes a table as a body (`.tfvars` attributes). Both accept `indent`,
+    `newline`, `align_equals` and a no-op `pretty`; keys are sorted.
+  - `hcl.builder` validates a block type at `hcl.block()` (not at render time),
+    `with_comment` takes plain text and adds `# ` itself (no longer requiring
+    markers), and typed expressions are accepted wherever a value is.
+  - `hcl.expr` and `hcl.ident` are gone; use the typed expression builders
+    (see Added) or `hcl.parse_expr`.
+- **`hcl.edit` changes.** The text must parse at every layer (structure,
+  expressions, strings); the old `c:diagnostics()` is gone. A path names
+  attributes/object keys with strings and blocks with a block step (a table of
+  the block type and all its labels, e.g. `{{"resource", "aws_instance",
+  "web"}, "ami"}`); a string step that names a block raises and shows the block
+  step. `c:get`/`c:parse` read attribute values only (the document and blocks
+  raise; list them with `c:items`/`c:select`). `c:rename_key` of a block takes
+  a list of its new type and labels (`{"resource", "aws_sg", "t"}`; `{"data"}`
+  drops labels); a string is an error. Positions count every body/block item
+  including blocks, and an object takes positions too. Repeated keys are
+  errors unless `duplicate_keys` names which read (`get`/`parse`/`has`);
+  edits always require a position. Layout of new text follows the new crate
+  (object separators/quotes, array spacing, comment attachment, comma
+  behaviour on removal), and `c:set`/`c:insert` accept typed expressions while
+  `nil` is an error naming `c:remove`/`null`.
+- **`toml` output changes.** `toml.to_string`'s `pretty` is accepted as a
+  no-op (TOML has only one layout; arrays are written inline), and it gains
+  `indent`, `newline` and `blank_lines` options. Integers beyond 2^53 raise
+  instead of being rounded unless `big_numbers = "string"`; `toml.parse` also
+  takes `max_depth` and `duplicate_keys = "error" | "last"`.
+- **`re` functions take the subject text first and the pattern second**:
+  `re.find(text, pattern)`, `re.replace_all(text, pattern, rep)`,
+  `re.split(text, pattern[, n])` and so on (was pattern first). Compiled
+  handles (`re.compile(pattern):find(text)`) and `re.escape(text)` are
+  unchanged.
+- **`time` delta rules.** `time.parse_delta` (and everything that reads a
+  delta) refuses months and years in every spelling, including `yr`/`yrs`
+  (which used to be treated as a fixed 365.25 days): a delta is a fixed number
+  of seconds, so the longest unit is the week. Units are case-sensitive and
+  may appear in any order; the full spellings (`sec`/`second`, `min`/`minute`,
+  `hr`/`hour`, `day`, `wk`/`week`, etc.) are listed in the `time` chapter.
+  `time.add_*`/`time.sub_*` still accept calendar months/years
+  (`M`/`month`/`months`, `y`/`yr`/`yrs`/`year`/`years`) anchored in the
+  function's zone, but only as whole unsigned counts (`"1.5M"`, `"-1M"` are
+  errors).
+- **Extra positional arguments are errors** on every ito function and method
+  (`time.parse_delta("1h", "foo")`: `time.parse_delta: unexpected argument #2
+  (takes at most 1)`); they used to be ignored silently. A trailing `nil`
+  counts as not passed, and variadic functions (`print`, `path.join`, `log.*`,
+  `task.spawn`, …) take any number.
+- **Argument validation is tighter.** Unknown option keys, wrongly typed values
+  and out-of-range numbers raise instead of being ignored or coerced:
+  - `proc.file` and `ssh.connect` reject unknown option keys and non-boolean
+    options; `proc.exit` requires a 32-bit signed integer.
+  - `aws.config`: `:timeout` is below `1e9` seconds and `:retries` at most
+    `4294967295`.
+  - `aws.ec2`, `aws.autoscaling`, `aws.cloudtrail` and `aws.cloudwatch`
+    builders validate their enumerated values because they are passed as AWS
+    filters, not rejected locally by the service: filter names/state values,
+    autoscaling strategies (`"Rolling"` or `"ReplaceRootVolume"`), CloudTrail
+    filter keys, CloudWatch units and the other listed values raise for
+    anything else. Boolean builder methods without an argument default to
+    `true`.
+  - `aws.s3` `:parse("json")` and `:parse("yaml")` use `json.parse` /
+    `yaml.parse` with no options, so strict cases (big numbers, YAML tags,
+    duplicate keys) raise; pass the body to the module directly to give
+    options.
+  - `fmt.table` `:column_width`/`:padding` bounds and `cli` option types are
+    checked as documented; `ui.prompt` option builders require booleans,
+    `:theme` accepts only `"auto"`, `"colorful"` or `"simple"`, and
+    `:max_length` is a non-negative integer.
+
+### Added
+
+- `dotenv` module (`parse`, `to_string`, `edit`) on the new dotenv parser:
+  the grammar is an explicit `dialect` (`"strict"`, `"compose"`, `"node"`,
+  `"systemd"`, `"posix"`), with `duplicates`, `$VAR` expansion via
+  `expand = "earlier" | "any"` and an explicit `env` + `precedence` for
+  external variables. `dotenv.edit` is a lossless cursor
+  (`get`/`get_all`/`has`/`keys`/`entries`/`parse`/`set`/`set_raw`/`remove`/
+  `to_string`) that keeps comments, quoting, `export`, spacing, line endings, a
+  BOM and a missing final newline; `c:set` picks `{line, quote}` when a key
+  repeats. Options errors use the uniform `bad option` wording.
+- `chan` module (`ito` only, absent under `ied`): `chan.mpsc([capacity])` and
+  `chan.oneshot()` return `(sender, receiver)`. Senders have `send`,
+  `try_send` (returning `false, "full"`/`"closed"`), `clone`, `close` and
+  `is_closed`; receivers have `recv`, `try_recv` (`nil, "empty"`/`"closed"`)
+  and `close`. Closed channels answer `false`/`nil` rather than raising;
+  `nil` cannot be sent.
+- `aws.dynamodb` module (`ito` only): tables and TTL
+  (`describe_table`, `list_tables`, `create_table` with `:gsi`/`:lsi`/`:wait`,
+  `delete_table`, `update_ttl`/`disable_ttl`/`describe_ttl`), single items
+  (`get_item`, `put_item`, `update_item` with `:set`/`:remove`/`:add`/`:delete`
+  clauses, `delete_item`, `:condition`), `query` and `scan` (bounded by
+  `:max_items(n)` or `:all()`, with `envelope.last_key` and `scan:segment`),
+  `batch_get`/`batch_write`, and `transact_get`/`transact_write`. Items are
+  plain Luau tables with the DynamoDB type inferred;
+  `aws.dynamodb.set{...}` and `aws.dynamodb.binary(s)` cover sets and binary.
+  Missing tables, existing tables, failed conditions and cancelled
+  transactions are answers (`envelope.ok == false` with `code`), not errors;
+  numbers that do not fit a double raise unless the read builder is given
+  `:big_numbers("string")` or `("float")`. `aws.config():build()` clients
+  gain a `.dynamodb` key.
+- `json.edit(text, [opts])` and `toml.edit(text, [opts])`: new
+  format-preserving cursors with the shared methods below. `json.edit` keeps
+  comments (writing them needs `{comments = true}`), key order, number
+  spelling and layout, supports `trailing_commas = true` (and keeps the
+  document's style on append), and lays new items out like their neighbours.
+  `toml.edit` keeps comments, quoting, order and spacing, supports
+  `c:restyle(path, "section" | "inline" | "dotted")` and has no key comments.
+- Shared edit-cursor features in `json`, `yaml`, `toml` and `hcl`:
+  - **Match steps and `any`:** a path element can be a table with `where`,
+    `where_not`, `has`, `has_not` and `nth` to pick children by their fields;
+    `json.any`, `yaml.any` and `toml.any` (the same value as `hcl.any`) pick
+    any child. A path names every place it reaches; methods that address one
+    place need exactly one match, and `c:select(path)` returns views of all
+    matches.
+  - **Views:** `c:at(path)` returns a cursor standing at `path` (paths
+    relative to it, edits return the view, reads/writes shared with the root)
+    and `c:items(path)` lists children as views. `view:path()` and
+    `view:key()` return the place's address/key; a view whose place is gone
+    fails with the absolute path; `to_string()` exists on the root only; a
+    callback passed to `sort` that uses the cursor raises
+    `the text is being edited`.
+  - **Raw source and layout:** `c:get_raw(path)` returns the source text of a
+    value (`nil` when absent), `c:set_raw(path, text)` and
+    `c:insert_raw(path, key_or_index, text, [at])` splice source text, and
+    `c:layout(opts?)` sets widths/line endings for later writes (an optional
+    table; `nil`/`{}` resets to the document's layout). Every cursor is
+    `typeof(c) == "Cursor"`.
+  - **Trivia:** `c:trivia_before/after/inside(path)` read the blank lines and
+    comments between items as an array of lines (`{}` for empty, `nil` where
+    there is no gap), and `c:set_trivia_before/after/inside(path, lines)`
+    replace them (only whitespace/comments, no line breaks inside a line, and
+    nothing that changes the document's value). JSON additionally has
+    `c:trivia_comma(path)` / `c:set_trivia_comma(path, lines)` for the gap
+    between an item and its comma.
+  - **Comments** on items: the three-method read/set/remove API for leading,
+    trailing and key comments (`json` has no key-comment slot for every item
+    but supports it after an opener on a line of its own; `toml` has no key
+    comments). Replacing a comment keeps its marker style (`#`, `//`, `/* */`)
+    and whitespace, so writing back what was read is byte-identical;
+    `""` writes a bare marker.
+  - **Insertion and structure:** `c:insert(path, key_or_index, data, [at])`
+    works on mappings, objects and arrays; `c:move`, `c:sort`, `c:rename_key`
+    work across the formats, with `rename_key` on a view moving the view with
+    its key where applicable.
+  - **YAML extras:** anchors (`c:anchor`, `c:set_anchor`, `c:remove_anchor`),
+    style and placement, `c:move_to`, `c:reorder`, `c:reindent`, document
+    views/methods (`c:document(n)`, `c:documents()`, `c:insert_document`,
+    `c:push_document`, `c:remove_document`, `c:move_document`,
+    `c:reorder_documents`), and `c:fix(name)` fixers returning
+    `{changed, skipped}`.
+  - **HCL extras:** block-step filters (`where`, `where_not`, `has`,
+    `has_not`, `nth`), `view:labels()` for block views, `c:select`, and
+    writers that create a missing nested block when an exact block step names
+    it (top-level blocks are never created implicitly; use
+    `c:insert_item`).
+- **Values from `c:get`.** `c:get(path)` of every edit cursor returns an
+  immutable value userdata wrapping what is at the place (or `nil` when
+  absent), with `typeof(v)` naming format and kind (`yaml.int`, `json.map`,
+  `toml.date`, `hcl.traversal`, ...). Values have `v:kind()`, the
+  `v:is_*()` predicates, `v:parse()`, `v:parse_as_<kind>()`, the strict
+  `v:as_bool/int/float/number/string/seq/map()`, and container
+  `v:len()`/`v:get()`/`v:keys()`/iteration. `==` compares kind and payload
+  and ignores the format; `tostring` gives canonical text; `c:set`, `c:insert`
+  and `to_string` accept values at any depth, so `c:set(q, c:get(p))` copies
+  losslessly. Format-specific values are refused by another format, naming the
+  path. `c:get` never raises for an unrepresentable value (a big integer, a
+  date, an expression); `c:parse`/`v:parse()` applies `big_numbers` and raises
+  there.
+- Typed value constructors:
+  - `yaml.int`, `yaml.float`, `yaml.bool`, `yaml.null`, `yaml.string`,
+    `yaml.tagged(tag, value)`, `yaml.binary(bytes)`, `yaml.seq{...}` and
+    `yaml.map{ {k, v}, ... }` build YAML values that `set`, `insert` and
+    `yaml.to_string` take at any depth. `yaml.tagged`/`yaml.binary` and
+    `yaml.map` with non-string keys are YAML-only; `c:get` returns them for
+    such nodes, and values read with `get` write back unchanged.
+    Layout requests (`:flow()`, `:block()`, `:plain()`, `:single()`,
+    `:double()`, `:literal()`, `:folded()`) change a value in place and are
+    honoured by the writers and `yaml.to_string`; impossible requests fail
+    naming the path.
+  - `json.number(x)` makes an exact number from a Luau number or a JSON number
+    spelling (`"1.0"`, `"1.10"`, `"1e2"`, `"12345678901234567890"`); it is an
+    `int` or `float` value by spelling and is written verbatim by
+    `json.to_string` and every `json.edit` writer. `c:get` keeps a number's
+    spelling when a writer would not choose it (`1.10`, `1e2`, `-0`).
+  - `toml.date{year, month, day}`, `toml.time{hour, minute, second?, nano?}`
+    and `toml.datetime{year, month, day, hour, minute, second?, nano?,
+    offset?}` (also each accepting its TOML text) build validated typed dates,
+    times and date-times written as real TOML literals at any depth
+    (`second` defaults to `0`; offset date-times are not ordered, and comparing
+    a local with an offset date-time raises). `toml.parse` still returns
+    datetimes as strings; `c:get` returns the typed value.
+  - HCL typed expressions: `hcl.traversal`, `hcl.call`, `hcl.template`,
+    `hcl.conditional`, `hcl.unop`, `hcl.binop`, `hcl.paren`, `hcl.tuple`,
+    `hcl.object`, `hcl.for_tuple`, `hcl.for_object` build expressions from
+    parts; `hcl.parse_expr(text)` parses one expression. Builders validate at
+    construction, change in place and return the same object, are copied when
+    written, and are accepted by `set`, `insert`, the builder and
+    `hcl.to_string` at any depth. `hcl.parse_expr` returns a plain core value
+    for a literal and a typed expression otherwise.
+- `yaml.parse` options `max_depth`, `duplicate_keys`, `big_numbers`,
+  `merge_keys`, `tags` and `documents`; `yaml.to_string` options `indent`
+  (1–9), `seq_indent` (0–9), `newline` (`"lf"`/`"crlf"`), `documents` and no-op
+  `pretty`.
+- `j2`'s `to_yaml` filter accepts `indent` and `seq_indent` keyword arguments
+  for `yaml.to_string`'s layout widths.
+- `yaml.edit` layout options (`c:layout`, `c:reindent`), document views and
+  stream edits, `c:fix` fixers (`yaml11_bool_to_yaml12`,
+  `yaml11_octal_to_quoted`, `yaml11_sexagesimal_to_quoted`,
+  `quote_yaml11_bool`, `quote_yaml11_hazards`, `trim_trailing_whitespace`,
+  `unquote_scalars`, `prefer_single_quotes`), and `c:set_style` for
+  `"literal"`/`"folded"`.
+
+### Changed
+
+- **Comment reads and writers preserve whitespace**: a read strips the marker
+  (`#`, `//`, `/* */`) and at most one ASCII space after it (`/* */` also one
+  before `*/`), leaving other whitespace in the text. A write preserves
+  marker style, padding before a trailing/key comment and spacing after the
+  marker, so `set_comment(path, comment(path))` is byte-identical; a new
+  comment is written as `# text` / `// text` (or `/* text */`), and text
+  containing `*/` is refused inside a block comment. `""` writes a bare marker.
+- **`yaml.to_string` (and `j2`'s `to_yaml`) writes multi-line strings as
+  literal block scalars**, quotes strings a YAML 1.1 reader would re-type
+  (`yes`, `010`, `1:30`), writes floats in their shortest exact form, and
+  escapes non-printable characters.
+- **`ui.progress` draws to the controlling terminal (`/dev/tty`) instead of
+  stderr**, so redirecting stdout/stderr (`ito s.luau > out.log 2>&1`) still
+  shows bars and keeps log files free of them. Writes to a redirected stream no
+  longer pause bars; without a controlling terminal nothing is drawn (Windows
+  draws to stderr).
+- **Error messages are composed from structure and no longer leak Rust crate
+  names, option names or function names.** Visible changes include positions
+  reading `at line L, column C of the text` (were `at byte N of the input`),
+  layout refusals reading `not possible here: ...` with a neutral reason,
+  typed-key messages naming the typed value, trivia/comment refusals worded by
+  kind (a `*/` in a block comment, a line comment that would swallow the
+  comma, a comment in a document read without comments), and dotenv controls
+  named as `control character U+0000`. Internal errors say `please report it`.
+- **AWS SDK errors carry the call as a prefix** (`list_objects_v2: ...`,
+  `describe_images: ...`); `s3`, `ec2`, `cloudwatch` and `cloudtrail` used to
+  raise the bare SDK message. DynamoDB errors use the operation prefix
+  (`dynamodb.get_item: ...`).
+- `--doc` styling follows the same colour detection as `fmt` (including
+  `CLICOLOR_FORCE`, `CLICOLOR=0` and empty `NO_COLOR` rules).
+
+### Removed
+
+- The old format APIs: `json.parse_lines`/`json.to_string_lines`,
+  `yaml.parse_multi`/`yaml.to_string_multi`, the optional `name` argument of
+  format `parse`/`edit`, the `yaml.edit` node-cursor methods and the
+  `hcl.edit` node-cursor methods (see Breaking).
+- `hcl.expr` and `hcl.ident` (replaced by the typed expression builders and
+  `hcl.parse_expr`).
+- The `{key = v}` path element (all formats) and the YAML `{document = n}`
+  path step.
+
+### Fixed
+
+- An empty list a function returns now stays `[]` when encoded with
+  `json`/`toml`/`yaml`/`hcl.to_string`; it used to come out as `{}`, because
+  only parsers attached the `table.array` marker. Every list-returning
+  function now carries it: `argv`, `fs.list`/`glob`/`walk` (including each
+  step's `dirs`/`files`), the `fs.finder` terminals,
+  `re.find_all`/`captures_all`/`split`, `fmt.lines`, the `path` list forms,
+  `cli` repeated options, `dotenv` cursor lists, the `yaml` `fix` result's
+  `skipped`, and the `aws.autoscaling`/`cloudwatch`/`cloudtrail`/`ec2` result
+  lists.
+- `yaml.parse`/`yaml.edit`: valid YAML that was rejected is accepted, and
+  strings that were lost or changed (block scalars with an indentation
+  indicator, keep-chomped block scalars, surrogate-pair escapes, some top-level
+  strings) are read and written correctly.
+- `yaml.edit`: replacing or clearing a leading comment no longer joins the
+  entry to the previous line; structural edits no longer write wrong or
+  unparseable documents, and keep more of the surrounding layout, comments
+  and quoting; inserting into a flow collection continues a
+  one-entry-per-line layout, places the entry of an empty padded collection
+  (`[ ]`) right after the bracket, and appends after a commented last flow
+  item without putting the comma at column 0.
+- `hcl.edit`: a path into a value that is not a list or object (a call
+  argument, a reference) now raises for `get`/`get_raw`/`at` instead of
+  reading as absent; new members written into a single-line object keep the
+  object's separators, and removing a first/last member leaves a valid object.
+
 ## [0.8.0] - 2026-11-16
 
 ### Breaking
@@ -57,7 +437,6 @@
 
 - `aws.s3`'s "expected a body target" error named `proc.null()`, which does
   not exist; it now names `proc.NULL`.
-
 
 ## [0.7.0] - 2026-11-10
 
@@ -329,7 +708,6 @@ New scripting modules/globals:
 
 Also substantially reworked: `fs` (host filesystem, finder, grep), `path`,
 `proc` (async child processes), `io`.
-
 
 ## [0.5.0] - 2026-06-29
 

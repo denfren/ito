@@ -1,0 +1,10 @@
+disallowed-methods = [
+    { path = "mlua::Lua::create_function", reason = "use scripting::args::LuaExt::function (checks extra arguments)" },
+    { path = "mlua::Lua::create_async_function", reason = "use scripting::args::LuaExt::async_function (checks extra arguments)" },
+    { path = "mlua::UserDataMethods::add_method", reason = "wrap methods in scripting::args::Methods (checks extra arguments)" },
+    { path = "mlua::UserDataMethods::add_method_mut", reason = "wrap methods in scripting::args::Methods (checks extra arguments)" },
+    { path = "mlua::UserDataMethods::add_async_method", reason = "wrap methods in scripting::args::Methods (checks extra arguments)" },
+    { path = "mlua::UserDataMethods::add_function", reason = "wrap methods in scripting::args::Methods (checks extra arguments)" },
+    { path = "mlua::UserDataMethods::add_async_function", reason = "wrap methods in scripting::args::Methods (checks extra arguments)" },
+    { path = "mlua::UserDataMethods::add_meta_method", reason = "wrap methods in scripting::args::Methods (checks extra arguments)" },
+]

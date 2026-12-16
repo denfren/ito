@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval_err(\"return json.parse('{\\\"a\\\":[1e999]}')\")"
+---
+runtime error: json.parse: number 1e999 is outside the range of a double at `a[1]` (the option `big_numbers = "string"` keeps it as a string)

@@ -1,0 +1,158 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/crlf_mixed.tf
+---
+=== insert_member (end)
+a = 1
+b {
+  c = [1,
+    2]
+}
+d = <<EOT
+line
+EOT
+added = "v"
+
+=== insert_member (front)
+added = [1, 2]
+a = 1
+b {
+  c = [1,
+    2]
+}
+d = <<EOT
+line
+EOT
+
+=== insert_item (block)
+a = 1
+b {
+  c = [1,
+    2]
+}
+d = <<EOT
+line
+EOT
+added_block "l" {
+  k = 1
+}
+
+=== set (first)
+a = { x = 1 }
+b {
+  c = [1,
+    2]
+}
+d = <<EOT
+line
+EOT
+
+=== remove (first)
+b {
+  c = [1,
+    2]
+}
+d = <<EOT
+line
+EOT
+
+=== rename (first)
+renamed = 1
+b {
+  c = [1,
+    2]
+}
+d = <<EOT
+line
+EOT
+
+=== leading comment (first)
+# a note
+a = 1
+b {
+  c = [1,
+    2]
+}
+d = <<EOT
+line
+EOT
+
+=== trailing comment (first)
+a = 1 # a note
+b {
+  c = [1,
+    2]
+}
+d = <<EOT
+line
+EOT
+
+=== move (first to end)
+b {
+  c = [1,
+    2]
+}
+d = <<EOT
+line
+EOT
+a = 1
+
+=== remove (middle)
+a = 1
+d = <<EOT
+line
+EOT
+
+=== remove, keeping comments (middle)
+a = 1
+d = <<EOT
+line
+EOT
+
+=== move (middle to front)
+b {
+  c = [1,
+    2]
+}
+a = 1
+d = <<EOT
+line
+EOT
+
+=== leading comment (middle)
+a = 1
+# a note
+b {
+  c = [1,
+    2]
+}
+d = <<EOT
+line
+EOT
+
+=== clear leading comment (middle)
+a = 1
+b {
+  c = [1,
+    2]
+}
+d = <<EOT
+line
+EOT
+
+=== remove (last)
+a = 1
+b {
+  c = [1,
+    2]
+}
+
+=== insert after last, then set last
+a = 1
+b {
+  c = [1,
+    2]
+}
+d = 0
+added = 1

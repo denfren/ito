@@ -1,0 +1,8 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/unclosed_heredoc.tf
+---
+1:4 Syntax unterminated heredoc
+3:0 Syntax unterminated heredoc
+-- value: Syntax at byte 4: unterminated heredoc

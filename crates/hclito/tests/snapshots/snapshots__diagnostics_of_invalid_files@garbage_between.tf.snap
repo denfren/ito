@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/garbage_between.tf
+---
+2:0 Syntax expected an attribute or block
+-- value: Syntax at byte 6: expected an attribute or block

@@ -1,0 +1,8 @@
+---
+source: tests/snapshots.rs
+expression: text
+input_file: tests/hcl/unicode.tf
+---
+ünï = "ç"
+日本語 = ["✓", "😀"]
+combining = "é"

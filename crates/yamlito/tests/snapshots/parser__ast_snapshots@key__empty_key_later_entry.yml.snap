@@ -1,0 +1,40 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::ast_string(&tree)"
+input_file: crates/yamlito/tests/yaml/key/empty_key_later_entry.yml
+---
+Stream
+  Document
+    BlockMapping (5 entries)
+      Entry
+        Key
+          Scalar [plain] "key"
+            decoded="key" value=String("key")
+        Value
+          Scalar [plain] "value"
+            decoded="value" value=String("value")
+      Entry
+        Key
+          Null
+        Value
+          Scalar [plain] "empty key"
+            decoded="empty key" value=String("empty key")
+      Entry
+        Key
+          Null
+            NodeProperties
+              tag Secondary("null")
+        Value
+          Scalar [plain] "tagged"
+            decoded="tagged" value=String("tagged")
+      Entry
+        Key
+          Scalar [double] "\"quoted\""
+            decoded="quoted" value=String("quoted")
+        Value
+          Null
+      Entry
+        Key
+          Null
+        Value
+          Null

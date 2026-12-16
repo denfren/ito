@@ -1,0 +1,13 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"c:set({\"package\", \"version\"}, \"1.1\"):set({\"package\", \"edition\"}, \"2024\"):set({\"deps\", \"b\"}, 10)\n        return c:to_string()\"#)"
+---
+# build config
+[package]
+name = "x"   # the name
+version = "1.1"
+edition = "2024"
+
+[deps]
+b = 10
+a = 2

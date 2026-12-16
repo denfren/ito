@@ -1,0 +1,670 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/expressions.tf
+---
+== layer 1
+ROOT@0..651
+  BODY@0..651
+    ATTRIBUTE@0..45
+      IDENT@0..7 "numbers"
+      WHITESPACE@7..10 "   "
+      EQ@10..11 "="
+      WHITESPACE@11..12 " "
+      RAW@12..45 "[0, 1, -1, 1.5, 1e3,  ..."
+    NEWLINE@45..46 "\n"
+    ATTRIBUTE@46..77
+      IDENT@46..54 "literals"
+      WHITESPACE@54..56 "  "
+      EQ@56..57 "="
+      WHITESPACE@57..58 " "
+      RAW@58..77 "[true, false, null]"
+    NEWLINE@77..78 "\n"
+    ATTRIBUTE@78..119
+      IDENT@78..83 "tuple"
+      WHITESPACE@83..88 "     "
+      EQ@88..89 "="
+      WHITESPACE@89..90 " "
+      RAW@90..119 "[1, \"two\", [3], { fou ..."
+    NEWLINE@119..120 "\n"
+    ATTRIBUTE@120..170
+      IDENT@120..126 "object"
+      WHITESPACE@126..130 "    "
+      EQ@130..131 "="
+      WHITESPACE@131..132 " "
+      RAW@132..170 "{ a = 1, \"b c\" = 2, ( ..."
+    NEWLINE@170..171 "\n"
+    ATTRIBUTE@171..220
+      IDENT@171..180 "multiline"
+      WHITESPACE@180..181 " "
+      EQ@181..182 "="
+      WHITESPACE@182..183 " "
+      RAW@183..220 "{\n  a = 1\n  b = [\n    ..."
+    NEWLINE@220..221 "\n"
+    ATTRIBUTE@221..254
+      IDENT@221..226 "arith"
+      WHITESPACE@226..231 "     "
+      EQ@231..232 "="
+      WHITESPACE@232..233 " "
+      RAW@233..254 "1 + 2 * 3 - 4 / 5 % 6"
+    NEWLINE@254..255 "\n"
+    ATTRIBUTE@255..279
+      IDENT@255..260 "logic"
+      WHITESPACE@260..265 "     "
+      EQ@265..266 "="
+      WHITESPACE@266..267 " "
+      RAW@267..279 "a && b || !c"
+    NEWLINE@279..280 "\n"
+    ATTRIBUTE@280..327
+      IDENT@280..287 "compare"
+      WHITESPACE@287..290 "   "
+      EQ@290..291 "="
+      WHITESPACE@291..292 " "
+      RAW@292..327 "a == b && c != d && e ..."
+    NEWLINE@327..328 "\n"
+    ATTRIBUTE@328..349
+      IDENT@328..332 "cond"
+      WHITESPACE@332..338 "      "
+      EQ@338..339 "="
+      WHITESPACE@339..340 " "
+      RAW@340..349 "x ? y : z"
+    NEWLINE@349..350 "\n"
+    ATTRIBUTE@350..379
+      IDENT@350..357 "nestedc"
+      WHITESPACE@357..360 "   "
+      EQ@360..361 "="
+      WHITESPACE@361..362 " "
+      RAW@362..379 "a ? b : c ? d : e"
+    NEWLINE@379..380 "\n"
+    ATTRIBUTE@380..412
+      IDENT@380..384 "call"
+      WHITESPACE@384..390 "      "
+      EQ@390..391 "="
+      WHITESPACE@391..392 " "
+      RAW@392..412 "max(1, 2, [3, 4]...)"
+    NEWLINE@412..413 "\n"
+    ATTRIBUTE@413..446
+      IDENT@413..415 "ns"
+      WHITESPACE@415..423 "        "
+      EQ@423..424 "="
+      WHITESPACE@424..425 " "
+      RAW@425..446 "provider::fn::name(1)"
+    NEWLINE@446..447 "\n"
+    ATTRIBUTE@447..481
+      IDENT@447..452 "index"
+      WHITESPACE@452..457 "     "
+      EQ@457..458 "="
+      WHITESPACE@458..459 " "
+      RAW@459..481 "a.b[0].c[\"k\"].*.d[*].e"
+    NEWLINE@481..482 "\n"
+    ATTRIBUTE@482..500
+      IDENT@482..488 "legacy"
+      WHITESPACE@488..492 "    "
+      EQ@492..493 "="
+      WHITESPACE@493..494 " "
+      RAW@494..500 "a.0[1]"
+    NEWLINE@500..501 "\n"
+    ATTRIBUTE@501..524
+      IDENT@501..506 "paren"
+      WHITESPACE@506..511 "     "
+      EQ@511..512 "="
+      WHITESPACE@512..513 " "
+      RAW@513..524 "(1 + 2) * 3"
+    NEWLINE@524..525 "\n"
+    ATTRIBUTE@525..572
+      IDENT@525..532 "forlist"
+      WHITESPACE@532..535 "   "
+      EQ@535..536 "="
+      WHITESPACE@536..537 " "
+      RAW@537..572 "[for x in xs : upper( ..."
+    NEWLINE@572..573 "\n"
+    ATTRIBUTE@573..627
+      IDENT@573..579 "forobj"
+      WHITESPACE@579..583 "    "
+      EQ@583..584 "="
+      WHITESPACE@584..585 " "
+      RAW@585..627 "{ for k, v in m : k = ..."
+    NEWLINE@627..628 "\n"
+    ATTRIBUTE@628..650
+      IDENT@628..633 "splat"
+      WHITESPACE@633..638 "     "
+      EQ@638..639 "="
+      WHITESPACE@639..640 " "
+      RAW@640..650 "xs[*].name"
+    NEWLINE@650..651 "\n"
+
+== numbers (layer 2)
+ROOT@0..33
+  TUPLE_EXPR@0..33
+    L_BRACKET@0..1 "["
+    LITERAL_EXPR@1..2
+      NUMBER@1..2 "0"
+    COMMA@2..3 ","
+    WHITESPACE@3..4 " "
+    LITERAL_EXPR@4..5
+      NUMBER@4..5 "1"
+    COMMA@5..6 ","
+    WHITESPACE@6..7 " "
+    UNARY_EXPR@7..9
+      MINUS@7..8 "-"
+      LITERAL_EXPR@8..9
+        NUMBER@8..9 "1"
+    COMMA@9..10 ","
+    WHITESPACE@10..11 " "
+    LITERAL_EXPR@11..14
+      NUMBER@11..14 "1.5"
+    COMMA@14..15 ","
+    WHITESPACE@15..16 " "
+    LITERAL_EXPR@16..19
+      NUMBER@16..19 "1e3"
+    COMMA@19..20 ","
+    WHITESPACE@20..21 " "
+    LITERAL_EXPR@21..27
+      NUMBER@21..27 "2.5E-2"
+    COMMA@27..28 ","
+    WHITESPACE@28..29 " "
+    LITERAL_EXPR@29..32
+      NUMBER@29..32 "007"
+    R_BRACKET@32..33 "]"
+
+== literals (layer 2)
+ROOT@0..19
+  TUPLE_EXPR@0..19
+    L_BRACKET@0..1 "["
+    LITERAL_EXPR@1..5
+      IDENT@1..5 "true"
+    COMMA@5..6 ","
+    WHITESPACE@6..7 " "
+    LITERAL_EXPR@7..12
+      IDENT@7..12 "false"
+    COMMA@12..13 ","
+    WHITESPACE@13..14 " "
+    LITERAL_EXPR@14..18
+      IDENT@14..18 "null"
+    R_BRACKET@18..19 "]"
+
+== tuple (layer 2)
+ROOT@0..29
+  TUPLE_EXPR@0..29
+    L_BRACKET@0..1 "["
+    LITERAL_EXPR@1..2
+      NUMBER@1..2 "1"
+    COMMA@2..3 ","
+    WHITESPACE@3..4 " "
+    STRING_EXPR@4..9
+      STRING@4..9 "\"two\""
+    COMMA@9..10 ","
+    WHITESPACE@10..11 " "
+    TUPLE_EXPR@11..14
+      L_BRACKET@11..12 "["
+      LITERAL_EXPR@12..13
+        NUMBER@12..13 "3"
+      R_BRACKET@13..14 "]"
+    COMMA@14..15 ","
+    WHITESPACE@15..16 " "
+    OBJECT_EXPR@16..28
+      L_BRACE@16..17 "{"
+      WHITESPACE@17..18 " "
+      OBJECT_ITEM@18..26
+        VARIABLE_EXPR@18..22
+          IDENT@18..22 "four"
+        WHITESPACE@22..23 " "
+        EQ@23..24 "="
+        WHITESPACE@24..25 " "
+        LITERAL_EXPR@25..26
+          NUMBER@25..26 "4"
+      WHITESPACE@26..27 " "
+      R_BRACE@27..28 "}"
+    R_BRACKET@28..29 "]"
+
+-- tuple (layer 3)
+ROOT@0..5
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..4 "two"
+  QUOTE@4..5 "\""
+
+== object (layer 2)
+ROOT@0..38
+  OBJECT_EXPR@0..38
+    L_BRACE@0..1 "{"
+    WHITESPACE@1..2 " "
+    OBJECT_ITEM@2..7
+      VARIABLE_EXPR@2..3
+        IDENT@2..3 "a"
+      WHITESPACE@3..4 " "
+      EQ@4..5 "="
+      WHITESPACE@5..6 " "
+      LITERAL_EXPR@6..7
+        NUMBER@6..7 "1"
+    COMMA@7..8 ","
+    WHITESPACE@8..9 " "
+    OBJECT_ITEM@9..18
+      STRING_EXPR@9..14
+        STRING@9..14 "\"b c\""
+      WHITESPACE@14..15 " "
+      EQ@15..16 "="
+      WHITESPACE@16..17 " "
+      LITERAL_EXPR@17..18
+        NUMBER@17..18 "2"
+    COMMA@18..19 ","
+    WHITESPACE@19..20 " "
+    OBJECT_ITEM@20..29
+      PAREN_EXPR@20..25
+        L_PAREN@20..21 "("
+        VARIABLE_EXPR@21..24
+          IDENT@21..24 "key"
+        R_PAREN@24..25 ")"
+      WHITESPACE@25..26 " "
+      EQ@26..27 "="
+      WHITESPACE@27..28 " "
+      LITERAL_EXPR@28..29
+        NUMBER@28..29 "3"
+    COMMA@29..30 ","
+    WHITESPACE@30..31 " "
+    OBJECT_ITEM@31..36
+      VARIABLE_EXPR@31..32
+        IDENT@31..32 "d"
+      WHITESPACE@32..33 " "
+      COLON@33..34 ":"
+      WHITESPACE@34..35 " "
+      LITERAL_EXPR@35..36
+        NUMBER@35..36 "4"
+    WHITESPACE@36..37 " "
+    R_BRACE@37..38 "}"
+
+-- object (layer 3)
+ROOT@0..5
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..4 "b c"
+  QUOTE@4..5 "\""
+
+== multiline (layer 2)
+ROOT@0..37
+  OBJECT_EXPR@0..37
+    L_BRACE@0..1 "{"
+    NEWLINE@1..2 "\n"
+    WHITESPACE@2..4 "  "
+    OBJECT_ITEM@4..9
+      VARIABLE_EXPR@4..5
+        IDENT@4..5 "a"
+      WHITESPACE@5..6 " "
+      EQ@6..7 "="
+      WHITESPACE@7..8 " "
+      LITERAL_EXPR@8..9
+        NUMBER@8..9 "1"
+    NEWLINE@9..10 "\n"
+    WHITESPACE@10..12 "  "
+    OBJECT_ITEM@12..35
+      VARIABLE_EXPR@12..13
+        IDENT@12..13 "b"
+      WHITESPACE@13..14 " "
+      EQ@14..15 "="
+      WHITESPACE@15..16 " "
+      TUPLE_EXPR@16..35
+        L_BRACKET@16..17 "["
+        NEWLINE@17..18 "\n"
+        WHITESPACE@18..22 "    "
+        LITERAL_EXPR@22..23
+          NUMBER@22..23 "1"
+        COMMA@23..24 ","
+        NEWLINE@24..25 "\n"
+        WHITESPACE@25..29 "    "
+        LITERAL_EXPR@29..30
+          NUMBER@29..30 "2"
+        COMMA@30..31 ","
+        NEWLINE@31..32 "\n"
+        WHITESPACE@32..34 "  "
+        R_BRACKET@34..35 "]"
+    NEWLINE@35..36 "\n"
+    R_BRACE@36..37 "}"
+
+== arith (layer 2)
+ROOT@0..21
+  BINARY_EXPR@0..21
+    BINARY_EXPR@0..9
+      LITERAL_EXPR@0..1
+        NUMBER@0..1 "1"
+      WHITESPACE@1..2 " "
+      PLUS@2..3 "+"
+      WHITESPACE@3..4 " "
+      BINARY_EXPR@4..9
+        LITERAL_EXPR@4..5
+          NUMBER@4..5 "2"
+        WHITESPACE@5..6 " "
+        STAR@6..7 "*"
+        WHITESPACE@7..8 " "
+        LITERAL_EXPR@8..9
+          NUMBER@8..9 "3"
+    WHITESPACE@9..10 " "
+    MINUS@10..11 "-"
+    WHITESPACE@11..12 " "
+    BINARY_EXPR@12..21
+      BINARY_EXPR@12..17
+        LITERAL_EXPR@12..13
+          NUMBER@12..13 "4"
+        WHITESPACE@13..14 " "
+        SLASH@14..15 "/"
+        WHITESPACE@15..16 " "
+        LITERAL_EXPR@16..17
+          NUMBER@16..17 "5"
+      WHITESPACE@17..18 " "
+      PERCENT@18..19 "%"
+      WHITESPACE@19..20 " "
+      LITERAL_EXPR@20..21
+        NUMBER@20..21 "6"
+
+== logic (layer 2)
+ROOT@0..12
+  BINARY_EXPR@0..12
+    BINARY_EXPR@0..6
+      VARIABLE_EXPR@0..1
+        IDENT@0..1 "a"
+      WHITESPACE@1..2 " "
+      AMP_AMP@2..4 "&&"
+      WHITESPACE@4..5 " "
+      VARIABLE_EXPR@5..6
+        IDENT@5..6 "b"
+    WHITESPACE@6..7 " "
+    PIPE_PIPE@7..9 "||"
+    WHITESPACE@9..10 " "
+    UNARY_EXPR@10..12
+      BANG@10..11 "!"
+      VARIABLE_EXPR@11..12
+        IDENT@11..12 "c"
+
+== compare (layer 2)
+ROOT@0..35
+  BINARY_EXPR@0..35
+    BINARY_EXPR@0..25
+      BINARY_EXPR@0..16
+        BINARY_EXPR@0..6
+          VARIABLE_EXPR@0..1
+            IDENT@0..1 "a"
+          WHITESPACE@1..2 " "
+          EQ_EQ@2..4 "=="
+          WHITESPACE@4..5 " "
+          VARIABLE_EXPR@5..6
+            IDENT@5..6 "b"
+        WHITESPACE@6..7 " "
+        AMP_AMP@7..9 "&&"
+        WHITESPACE@9..10 " "
+        BINARY_EXPR@10..16
+          VARIABLE_EXPR@10..11
+            IDENT@10..11 "c"
+          WHITESPACE@11..12 " "
+          BANG_EQ@12..14 "!="
+          WHITESPACE@14..15 " "
+          VARIABLE_EXPR@15..16
+            IDENT@15..16 "d"
+      WHITESPACE@16..17 " "
+      AMP_AMP@17..19 "&&"
+      WHITESPACE@19..20 " "
+      BINARY_EXPR@20..25
+        VARIABLE_EXPR@20..21
+          IDENT@20..21 "e"
+        WHITESPACE@21..22 " "
+        LT@22..23 "<"
+        WHITESPACE@23..24 " "
+        VARIABLE_EXPR@24..25
+          IDENT@24..25 "f"
+    WHITESPACE@25..26 " "
+    AMP_AMP@26..28 "&&"
+    WHITESPACE@28..29 " "
+    BINARY_EXPR@29..35
+      VARIABLE_EXPR@29..30
+        IDENT@29..30 "g"
+      WHITESPACE@30..31 " "
+      GT_EQ@31..33 ">="
+      WHITESPACE@33..34 " "
+      VARIABLE_EXPR@34..35
+        IDENT@34..35 "h"
+
+== cond (layer 2)
+ROOT@0..9
+  CONDITIONAL_EXPR@0..9
+    VARIABLE_EXPR@0..1
+      IDENT@0..1 "x"
+    WHITESPACE@1..2 " "
+    QUESTION@2..3 "?"
+    WHITESPACE@3..4 " "
+    VARIABLE_EXPR@4..5
+      IDENT@4..5 "y"
+    WHITESPACE@5..6 " "
+    COLON@6..7 ":"
+    WHITESPACE@7..8 " "
+    VARIABLE_EXPR@8..9
+      IDENT@8..9 "z"
+
+== nestedc (layer 2)
+ROOT@0..17
+  CONDITIONAL_EXPR@0..17
+    VARIABLE_EXPR@0..1
+      IDENT@0..1 "a"
+    WHITESPACE@1..2 " "
+    QUESTION@2..3 "?"
+    WHITESPACE@3..4 " "
+    VARIABLE_EXPR@4..5
+      IDENT@4..5 "b"
+    WHITESPACE@5..6 " "
+    COLON@6..7 ":"
+    WHITESPACE@7..8 " "
+    CONDITIONAL_EXPR@8..17
+      VARIABLE_EXPR@8..9
+        IDENT@8..9 "c"
+      WHITESPACE@9..10 " "
+      QUESTION@10..11 "?"
+      WHITESPACE@11..12 " "
+      VARIABLE_EXPR@12..13
+        IDENT@12..13 "d"
+      WHITESPACE@13..14 " "
+      COLON@14..15 ":"
+      WHITESPACE@15..16 " "
+      VARIABLE_EXPR@16..17
+        IDENT@16..17 "e"
+
+== call (layer 2)
+ROOT@0..20
+  CALL_EXPR@0..20
+    IDENT@0..3 "max"
+    L_PAREN@3..4 "("
+    LITERAL_EXPR@4..5
+      NUMBER@4..5 "1"
+    COMMA@5..6 ","
+    WHITESPACE@6..7 " "
+    LITERAL_EXPR@7..8
+      NUMBER@7..8 "2"
+    COMMA@8..9 ","
+    WHITESPACE@9..10 " "
+    TUPLE_EXPR@10..16
+      L_BRACKET@10..11 "["
+      LITERAL_EXPR@11..12
+        NUMBER@11..12 "3"
+      COMMA@12..13 ","
+      WHITESPACE@13..14 " "
+      LITERAL_EXPR@14..15
+        NUMBER@14..15 "4"
+      R_BRACKET@15..16 "]"
+    ELLIPSIS@16..19 "..."
+    R_PAREN@19..20 ")"
+
+== ns (layer 2)
+ROOT@0..21
+  CALL_EXPR@0..21
+    IDENT@0..8 "provider"
+    COLON_COLON@8..10 "::"
+    IDENT@10..12 "fn"
+    COLON_COLON@12..14 "::"
+    IDENT@14..18 "name"
+    L_PAREN@18..19 "("
+    LITERAL_EXPR@19..20
+      NUMBER@19..20 "1"
+    R_PAREN@20..21 ")"
+
+== index (layer 2)
+ROOT@0..22
+  ATTR_EXPR@0..22
+    SPLAT_EXPR@0..20
+      ATTR_EXPR@0..17
+        SPLAT_EXPR@0..15
+          INDEX_EXPR@0..13
+            ATTR_EXPR@0..8
+              INDEX_EXPR@0..6
+                ATTR_EXPR@0..3
+                  VARIABLE_EXPR@0..1
+                    IDENT@0..1 "a"
+                  DOT@1..2 "."
+                  IDENT@2..3 "b"
+                L_BRACKET@3..4 "["
+                LITERAL_EXPR@4..5
+                  NUMBER@4..5 "0"
+                R_BRACKET@5..6 "]"
+              DOT@6..7 "."
+              IDENT@7..8 "c"
+            L_BRACKET@8..9 "["
+            STRING_EXPR@9..12
+              STRING@9..12 "\"k\""
+            R_BRACKET@12..13 "]"
+          DOT@13..14 "."
+          STAR@14..15 "*"
+        DOT@15..16 "."
+        IDENT@16..17 "d"
+      L_BRACKET@17..18 "["
+      STAR@18..19 "*"
+      R_BRACKET@19..20 "]"
+    DOT@20..21 "."
+    IDENT@21..22 "e"
+
+-- index (layer 3)
+ROOT@0..3
+  QUOTE@0..1 "\""
+  TEMPLATE_LITERAL@1..2 "k"
+  QUOTE@2..3 "\""
+
+== legacy (layer 2)
+ROOT@0..6
+  INDEX_EXPR@0..6
+    LEGACY_INDEX_EXPR@0..3
+      VARIABLE_EXPR@0..1
+        IDENT@0..1 "a"
+      DOT@1..2 "."
+      NUMBER@2..3 "0"
+    L_BRACKET@3..4 "["
+    LITERAL_EXPR@4..5
+      NUMBER@4..5 "1"
+    R_BRACKET@5..6 "]"
+
+== paren (layer 2)
+ROOT@0..11
+  BINARY_EXPR@0..11
+    PAREN_EXPR@0..7
+      L_PAREN@0..1 "("
+      BINARY_EXPR@1..6
+        LITERAL_EXPR@1..2
+          NUMBER@1..2 "1"
+        WHITESPACE@2..3 " "
+        PLUS@3..4 "+"
+        WHITESPACE@4..5 " "
+        LITERAL_EXPR@5..6
+          NUMBER@5..6 "2"
+      R_PAREN@6..7 ")"
+    WHITESPACE@7..8 " "
+    STAR@8..9 "*"
+    WHITESPACE@9..10 " "
+    LITERAL_EXPR@10..11
+      NUMBER@10..11 "3"
+
+== forlist (layer 2)
+ROOT@0..35
+  FOR_EXPR@0..35
+    L_BRACKET@0..1 "["
+    FOR_INTRO@1..14
+      IDENT@1..4 "for"
+      WHITESPACE@4..5 " "
+      IDENT@5..6 "x"
+      WHITESPACE@6..7 " "
+      IDENT@7..9 "in"
+      WHITESPACE@9..10 " "
+      VARIABLE_EXPR@10..12
+        IDENT@10..12 "xs"
+      WHITESPACE@12..13 " "
+      COLON@13..14 ":"
+    WHITESPACE@14..15 " "
+    CALL_EXPR@15..23
+      IDENT@15..20 "upper"
+      L_PAREN@20..21 "("
+      VARIABLE_EXPR@21..22
+        IDENT@21..22 "x"
+      R_PAREN@22..23 ")"
+    WHITESPACE@23..24 " "
+    FOR_COND@24..34
+      IDENT@24..26 "if"
+      WHITESPACE@26..27 " "
+      BINARY_EXPR@27..34
+        VARIABLE_EXPR@27..28
+          IDENT@27..28 "x"
+        WHITESPACE@28..29 " "
+        BANG_EQ@29..31 "!="
+        WHITESPACE@31..32 " "
+        STRING_EXPR@32..34
+          STRING@32..34 "\"\""
+    R_BRACKET@34..35 "]"
+
+-- forlist (layer 3)
+ROOT@0..2
+  QUOTE@0..1 "\""
+  QUOTE@1..2 "\""
+
+== forobj (layer 2)
+ROOT@0..42
+  FOR_EXPR@0..42
+    L_BRACE@0..1 "{"
+    WHITESPACE@1..2 " "
+    FOR_INTRO@2..17
+      IDENT@2..5 "for"
+      WHITESPACE@5..6 " "
+      IDENT@6..7 "k"
+      COMMA@7..8 ","
+      WHITESPACE@8..9 " "
+      IDENT@9..10 "v"
+      WHITESPACE@10..11 " "
+      IDENT@11..13 "in"
+      WHITESPACE@13..14 " "
+      VARIABLE_EXPR@14..15
+        IDENT@14..15 "m"
+      WHITESPACE@15..16 " "
+      COLON@16..17 ":"
+    WHITESPACE@17..18 " "
+    VARIABLE_EXPR@18..19
+      IDENT@18..19 "k"
+    WHITESPACE@19..20 " "
+    FAT_ARROW@20..22 "=>"
+    WHITESPACE@22..23 " "
+    VARIABLE_EXPR@23..24
+      IDENT@23..24 "v"
+    ELLIPSIS@24..27 "..."
+    WHITESPACE@27..28 " "
+    FOR_COND@28..40
+      IDENT@28..30 "if"
+      WHITESPACE@30..31 " "
+      BINARY_EXPR@31..40
+        VARIABLE_EXPR@31..32
+          IDENT@31..32 "v"
+        WHITESPACE@32..33 " "
+        BANG_EQ@33..35 "!="
+        WHITESPACE@35..36 " "
+        LITERAL_EXPR@36..40
+          IDENT@36..40 "null"
+    WHITESPACE@40..41 " "
+    R_BRACE@41..42 "}"
+
+== splat (layer 2)
+ROOT@0..10
+  ATTR_EXPR@0..10
+    SPLAT_EXPR@0..5
+      VARIABLE_EXPR@0..2
+        IDENT@0..2 "xs"
+      L_BRACKET@2..3 "["
+      STAR@3..4 "*"
+      R_BRACKET@4..5 "]"
+    DOT@5..6 "."
+    IDENT@6..10 "name"

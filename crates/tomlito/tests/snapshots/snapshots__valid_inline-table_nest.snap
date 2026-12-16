@@ -1,0 +1,229 @@
+---
+source: tests/snapshots.rs
+expression: "format!(\"{:#?}\", tree.root())"
+---
+DOCUMENT@0..372
+  ENTRY@0..30
+    KEY@0..13
+      BARE_KEY@0..13 "tbl_tbl_empty"
+    WHITESPACE@13..14 " "
+    EQ@14..15 "="
+    WHITESPACE@15..16 " "
+    INLINE_TABLE@16..30
+      L_BRACE@16..17 "{"
+      WHITESPACE@17..18 " "
+      ENTRY@18..28
+        KEY@18..23
+          BARE_KEY@18..23 "tbl_0"
+        WHITESPACE@23..24 " "
+        EQ@24..25 "="
+        WHITESPACE@25..26 " "
+        INLINE_TABLE@26..28
+          L_BRACE@26..27 "{"
+          R_BRACE@27..28 "}"
+      WHITESPACE@28..29 " "
+      R_BRACE@29..30 "}"
+  NEWLINE@30..31 "\n"
+  ENTRY@31..70
+    KEY@31..42
+      BARE_KEY@31..42 "tbl_tbl_val"
+    WHITESPACE@42..45 "   "
+    EQ@45..46 "="
+    WHITESPACE@46..47 " "
+    INLINE_TABLE@47..70
+      L_BRACE@47..48 "{"
+      WHITESPACE@48..49 " "
+      ENTRY@49..68
+        KEY@49..54
+          BARE_KEY@49..54 "tbl_1"
+        WHITESPACE@54..55 " "
+        EQ@55..56 "="
+        WHITESPACE@56..57 " "
+        INLINE_TABLE@57..68
+          L_BRACE@57..58 "{"
+          WHITESPACE@58..59 " "
+          ENTRY@59..66
+            KEY@59..62
+              BARE_KEY@59..62 "one"
+            WHITESPACE@62..63 " "
+            EQ@63..64 "="
+            WHITESPACE@64..65 " "
+            SCALAR@65..66
+              INTEGER@65..66 "1"
+          WHITESPACE@66..67 " "
+          R_BRACE@67..68 "}"
+      WHITESPACE@68..69 " "
+      R_BRACE@69..70 "}"
+  NEWLINE@70..71 "\n"
+  ENTRY@71..116
+    KEY@71..82
+      BARE_KEY@71..82 "tbl_arr_tbl"
+    WHITESPACE@82..85 "   "
+    EQ@85..86 "="
+    WHITESPACE@86..87 " "
+    INLINE_TABLE@87..116
+      L_BRACE@87..88 "{"
+      WHITESPACE@88..89 " "
+      ENTRY@89..114
+        KEY@89..96
+          BARE_KEY@89..96 "arr_tbl"
+        WHITESPACE@96..97 " "
+        EQ@97..98 "="
+        WHITESPACE@98..99 " "
+        ARRAY@99..114
+          L_BRACKET@99..100 "["
+          WHITESPACE@100..101 " "
+          INLINE_TABLE@101..112
+            L_BRACE@101..102 "{"
+            WHITESPACE@102..103 " "
+            ENTRY@103..110
+              KEY@103..106
+                BARE_KEY@103..106 "one"
+              WHITESPACE@106..107 " "
+              EQ@107..108 "="
+              WHITESPACE@108..109 " "
+              SCALAR@109..110
+                INTEGER@109..110 "1"
+            WHITESPACE@110..111 " "
+            R_BRACE@111..112 "}"
+          WHITESPACE@112..113 " "
+          R_BRACKET@113..114 "]"
+      WHITESPACE@114..115 " "
+      R_BRACE@115..116 "}"
+  NEWLINE@116..117 "\n"
+  ENTRY@117..158
+    KEY@117..128
+      BARE_KEY@117..128 "arr_tbl_tbl"
+    WHITESPACE@128..131 "   "
+    EQ@131..132 "="
+    WHITESPACE@132..133 " "
+    ARRAY@133..158
+      L_BRACKET@133..134 "["
+      WHITESPACE@134..135 " "
+      INLINE_TABLE@135..156
+        L_BRACE@135..136 "{"
+        WHITESPACE@136..137 " "
+        ENTRY@137..154
+          KEY@137..140
+            BARE_KEY@137..140 "tbl"
+          WHITESPACE@140..141 " "
+          EQ@141..142 "="
+          WHITESPACE@142..143 " "
+          INLINE_TABLE@143..154
+            L_BRACE@143..144 "{"
+            WHITESPACE@144..145 " "
+            ENTRY@145..152
+              KEY@145..148
+                BARE_KEY@145..148 "one"
+              WHITESPACE@148..149 " "
+              EQ@149..150 "="
+              WHITESPACE@150..151 " "
+              SCALAR@151..152
+                INTEGER@151..152 "1"
+            WHITESPACE@152..153 " "
+            R_BRACE@153..154 "}"
+        WHITESPACE@154..155 " "
+        R_BRACE@155..156 "}"
+      WHITESPACE@156..157 " "
+      R_BRACKET@157..158 "]"
+  NEWLINE@158..159 "\n"
+  NEWLINE@159..160 "\n"
+  COMMENT@160..220 "# Array-of-array-of-t ..."
+  NEWLINE@220..221 "\n"
+  COMMENT@221..253 "# be represented in i ..."
+  NEWLINE@253..254 "\n"
+  ENTRY@254..284
+    KEY@254..271
+      BARE_KEY@254..271 "arr_arr_tbl_empty"
+    WHITESPACE@271..272 " "
+    EQ@272..273 "="
+    WHITESPACE@273..274 " "
+    ARRAY@274..284
+      L_BRACKET@274..275 "["
+      WHITESPACE@275..276 " "
+      ARRAY@276..282
+        L_BRACKET@276..277 "["
+        WHITESPACE@277..278 " "
+        INLINE_TABLE@278..280
+          L_BRACE@278..279 "{"
+          R_BRACE@279..280 "}"
+        WHITESPACE@280..281 " "
+        R_BRACKET@281..282 "]"
+      WHITESPACE@282..283 " "
+      R_BRACKET@283..284 "]"
+  NEWLINE@284..285 "\n"
+  ENTRY@285..322
+    KEY@285..300
+      BARE_KEY@285..300 "arr_arr_tbl_val"
+    WHITESPACE@300..301 " "
+    EQ@301..302 "="
+    WHITESPACE@302..303 " "
+    ARRAY@303..322
+      L_BRACKET@303..304 "["
+      WHITESPACE@304..305 " "
+      ARRAY@305..320
+        L_BRACKET@305..306 "["
+        WHITESPACE@306..307 " "
+        INLINE_TABLE@307..318
+          L_BRACE@307..308 "{"
+          WHITESPACE@308..309 " "
+          ENTRY@309..316
+            KEY@309..312
+              BARE_KEY@309..312 "one"
+            WHITESPACE@312..313 " "
+            EQ@313..314 "="
+            WHITESPACE@314..315 " "
+            SCALAR@315..316
+              INTEGER@315..316 "1"
+          WHITESPACE@316..317 " "
+          R_BRACE@317..318 "}"
+        WHITESPACE@318..319 " "
+        R_BRACKET@319..320 "]"
+      WHITESPACE@320..321 " "
+      R_BRACKET@321..322 "]"
+  NEWLINE@322..323 "\n"
+  ENTRY@323..371
+    KEY@323..335
+      BARE_KEY@323..335 "arr_arr_tbls"
+    WHITESPACE@335..337 "  "
+    EQ@337..338 "="
+    WHITESPACE@338..339 " "
+    ARRAY@339..371
+      L_BRACKET@339..340 "["
+      WHITESPACE@340..341 " "
+      ARRAY@341..369
+        L_BRACKET@341..342 "["
+        WHITESPACE@342..343 " "
+        INLINE_TABLE@343..354
+          L_BRACE@343..344 "{"
+          WHITESPACE@344..345 " "
+          ENTRY@345..352
+            KEY@345..348
+              BARE_KEY@345..348 "one"
+            WHITESPACE@348..349 " "
+            EQ@349..350 "="
+            WHITESPACE@350..351 " "
+            SCALAR@351..352
+              INTEGER@351..352 "1"
+          WHITESPACE@352..353 " "
+          R_BRACE@353..354 "}"
+        COMMA@354..355 ","
+        WHITESPACE@355..356 " "
+        INLINE_TABLE@356..367
+          L_BRACE@356..357 "{"
+          WHITESPACE@357..358 " "
+          ENTRY@358..365
+            KEY@358..361
+              BARE_KEY@358..361 "two"
+            WHITESPACE@361..362 " "
+            EQ@362..363 "="
+            WHITESPACE@363..364 " "
+            SCALAR@364..365
+              INTEGER@364..365 "2"
+          WHITESPACE@365..366 " "
+          R_BRACE@366..367 "}"
+        WHITESPACE@367..368 " "
+        R_BRACKET@368..369 "]"
+      WHITESPACE@369..370 " "
+      R_BRACKET@370..371 "]"
+  NEWLINE@371..372 "\n"

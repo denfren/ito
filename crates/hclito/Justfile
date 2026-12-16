@@ -1,0 +1,34 @@
+import '../common.just'
+
+crate := "hclito"
+
+bench *args:
+    cargo bench --bench hclito -- {{args}}
+
+bench-check:
+    cargo bench --bench hclito -- --test
+
+snapshots:
+    INSTA_UPDATE=always cargo test -p {{crate}} --test snapshots
+
+bless:
+    HCLITO_BLESS=1 cargo test -p {{crate}} --test conformance
+
+corpus:
+    sh tests/conformance/fetch-real-world.sh
+    cargo test -p {{crate}} --release --test conformance real_world_corpora -- --nocapture
+
+reference: image
+    mkdir -p {{root}}/target
+    HCLITO_DUMP_CASES="{{root}}/target/reference-cases.jsonl" cargo test -p {{crate}} --test conformance dump_reference_cases -- --ignored
+    {{container}} run --rm --platform {{platform}} {{secopt}} -v "{{root}}":/work -w /work/crates/hclito/tests/conformance/reference \
+        {{img}} sh -c 'go mod tidy && go run . < /work/target/reference-cases.jsonl > ../reference-verdicts.txt'
+
+corpus-reference: image
+    mkdir -p {{root}}/target
+    {{container}} run --rm --platform {{platform}} {{secopt}} -v "{{root}}":/work \
+        -v {{img}}-cargo:/cache/cargo -v {{img}}-target:/cache/target \
+        -e HCLITO_DUMP_CASES=/work/target/corpus-cases.jsonl {{img}} \
+        cargo test -p {{crate}} --release --test conformance dump_corpus_cases -- --ignored
+    {{container}} run --rm --platform {{platform}} {{secopt}} -v "{{root}}":/work -w /work/crates/hclito/tests/conformance/reference \
+        {{img}} sh -c 'go mod tidy && go run . < /work/target/corpus-cases.jsonl > ../corpus-verdicts.txt'

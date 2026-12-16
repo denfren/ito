@@ -1,0 +1,5 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval(\"return json.to_string(json.parse('// head\\\\n{\\\"a\\\": /* x */ 1}'))\")"
+---
+{"a":1}

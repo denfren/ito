@@ -1,0 +1,7 @@
+---
+source: ito/tests/toml_parse.rs
+expression: "run(r#\"return toml.to_string({a = 1, t = {b = 2}}, {indent = 4, blank_lines = false, pretty = true})\"#)"
+---
+a = 1
+[t]
+    b = 2

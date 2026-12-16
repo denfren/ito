@@ -1,41 +1,17 @@
-//! Luau bindings for binary-to-text encodings, registered as the global
-//! `encoding`. Only base64 for now, as `encoding.base64`.
-//!
-//! ```lua
-//! encoding.base64.encode("hi")                  --> "aGk=" (STANDARD, padded)
-//! encoding.base64.decode("aGk=")                --> "hi"
-//! encoding.base64.engine():alphabet("url_safe"):padding(false):encode(data)
-//! ```
-//!
-//! The defaults are the `base64` crate's STANDARD engine: standard alphabet,
-//! padded on encode, **canonical padding required** on decode. The `engine()`
-//! builder mirrors that crate's engine configuration — `alphabet`, `padding`
-//! (encode-side), `decode_padding` (`"indifferent"` | `"required"` | `"none"`)
-//! — and each step returns a *new* immutable builder, so a half-configured one
-//! can be shared. Inputs are strings or buffers (bytes, nothing is UTF-8
-//! validated); `decode` returns a string, which is 8-bit clean in Luau.
-//!
-//! **Pure**: bytes in, text out, registered on every binary.
-//!
-//! Hex is deliberately *not* a public module (D7): [`hex_encode`]/[`hex_decode`]
-//! are the one internal helper `hash`, `ansible` and friends share.
-
+use crate::scripting::args::{LuaExt, Methods};
+use base64::Engine as _;
 use base64::alphabet::{self, Alphabet};
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-use base64::Engine as _;
 use mlua::{Lua, MetaMethod, Result as LuaResult, UserData, UserDataMethods, Value};
 
-/// Lowercase hex of `bytes`; the shared spelling for digests and vault bodies.
 pub(crate) fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
     hex::encode(bytes)
 }
 
-/// Decode hex (either case); `None` when it is odd-length or not hex.
 pub(crate) fn hex_decode(text: &str) -> Option<Vec<u8>> {
     hex::decode(text).ok()
 }
 
-/// The bytes behind a string or buffer argument.
 fn bytes_of(value: &Value, what: &str) -> LuaResult<Vec<u8>> {
     match value {
         Value::String(s) => Ok(s.as_bytes().to_vec()),
@@ -47,7 +23,6 @@ fn bytes_of(value: &Value, what: &str) -> LuaResult<Vec<u8>> {
     }
 }
 
-/// One engine configuration; the builder's userdata.
 #[derive(Clone)]
 struct Base64 {
     alphabet: &'static Alphabet,
@@ -117,20 +92,33 @@ fn decode(lua: &Lua, engine: &Base64, text: &Value) -> LuaResult<mlua::LuaString
 }
 
 fn encode(engine: &Base64, data: &Value) -> LuaResult<String> {
-    Ok(engine.engine().encode(bytes_of(data, "encoding.base64.encode")?))
+    Ok(engine
+        .engine()
+        .encode(bytes_of(data, "encoding.base64.encode")?))
 }
 
 impl UserData for Base64 {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        let methods = &mut Methods::new(methods, "engine");
         methods.add_method("alphabet", |lua, this, name: String| {
             let (alphabet, alphabet_name) = alphabet_named(&name)?;
-            lua.create_userdata(Self { alphabet, alphabet_name, ..this.clone() })
+            lua.create_userdata(Self {
+                alphabet,
+                alphabet_name,
+                ..this.clone()
+            })
         });
         methods.add_method("padding", |lua, this, on: bool| {
-            lua.create_userdata(Self { padding: on, ..this.clone() })
+            lua.create_userdata(Self {
+                padding: on,
+                ..this.clone()
+            })
         });
         methods.add_method("decode_padding", |lua, this, mode: String| {
-            lua.create_userdata(Self { decode_padding: decode_padding_named(&mode)?, ..this.clone() })
+            lua.create_userdata(Self {
+                decode_padding: decode_padding_named(&mode)?,
+                ..this.clone()
+            })
         });
         methods.add_method("encode", |_, this, data: Value| encode(this, &data));
         methods.add_method("decode", |lua, this, text: Value| decode(lua, this, &text));
@@ -143,20 +131,23 @@ impl UserData for Base64 {
     }
 }
 
-/// Register the `encoding` global on every binary.
 pub fn register(lua: &Lua) -> LuaResult<()> {
     let base64 = lua.create_table()?;
     base64.raw_set(
         "encode",
-        lua.create_function(|_, data: Value| encode(&Base64::standard(), &data))?,
+        lua.function("encoding.base64.encode", |_, data: Value| {
+            encode(&Base64::standard(), &data)
+        })?,
     )?;
     base64.raw_set(
         "decode",
-        lua.create_function(|lua, text: Value| decode(lua, &Base64::standard(), &text))?,
+        lua.function("encoding.base64.decode", |lua, text: Value| {
+            decode(lua, &Base64::standard(), &text)
+        })?,
     )?;
     base64.raw_set(
         "engine",
-        lua.create_function(|_, ()| Ok(Base64::standard()))?,
+        lua.function("encoding.base64.engine", |_, ()| Ok(Base64::standard()))?,
     )?;
     let exports = lua.create_table()?;
     exports.raw_set("base64", base64)?;

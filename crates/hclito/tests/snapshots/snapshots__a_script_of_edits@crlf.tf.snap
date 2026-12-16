@@ -1,0 +1,94 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl/crlf.tf
+---
+=== insert_member (end)
+a = 1
+b {
+  c = "x"
+}
+added = "v"
+
+=== insert_member (front)
+added = [1, 2]
+a = 1
+b {
+  c = "x"
+}
+
+=== insert_item (block)
+a = 1
+b {
+  c = "x"
+}
+added_block "l" {
+  k = 1
+}
+
+=== set (first)
+a = { x = 1 }
+b {
+  c = "x"
+}
+
+=== remove (first)
+b {
+  c = "x"
+}
+
+=== rename (first)
+renamed = 1
+b {
+  c = "x"
+}
+
+=== leading comment (first)
+# a note
+a = 1
+b {
+  c = "x"
+}
+
+=== trailing comment (first)
+a = 1 # a note
+b {
+  c = "x"
+}
+
+=== move (first to end)
+b {
+  c = "x"
+}
+a = 1
+
+=== remove (middle)
+a = 1
+
+=== remove, keeping comments (middle)
+a = 1
+
+=== move (middle to front)
+b {
+  c = "x"
+}
+a = 1
+
+=== leading comment (middle)
+a = 1
+# a note
+b {
+  c = "x"
+}
+
+=== clear leading comment (middle)
+a = 1
+b {
+  c = "x"
+}
+
+=== remove (last)
+a = 1
+
+=== insert after last, then set last
+refused: $."b": expected an entry or an expression, found a block

@@ -1,0 +1,13 @@
+---
+source: ito/tests/hcl_parse.rs
+expression: "eval(\"\",\nr#\"return hcl.to_string({b = 1, a = {x = \"y\", [\"a b\"] = 2}, l = table.array({1, 2}), s = \"q\\\"${\"})\"#)"
+---
+{
+  a = {
+    "a b" = 2
+    x = "y"
+  }
+  b = 1
+  l = [1, 2]
+  s = "q\"$${"
+}

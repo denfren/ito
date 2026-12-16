@@ -1,0 +1,12 @@
+[package]
+name = "dotenvito"
+version = "0.1.0"
+edition = "2024"
+description = "A dotenv parser with an explicit dialect, a lossless editor and an opt-in variable resolver"
+readme = "README.md"
+repository = "https://github.com/denfren/ito"
+keywords = ["dotenv", "env", "parser", "editor", "lossless"]
+categories = ["parser-implementations", "text-processing"]
+license = "MIT"
+
+[dependencies]

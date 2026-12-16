@@ -1,0 +1,5 @@
+---
+source: ito/tests/toml_edit.rs
+expression: "run(r#\"local ok, e = pcall(function() c:sort({\"deps\"}, function() error(\"boom\") end) end)\n        return tostring(ok) .. \" \" .. tostring(c:to_string() == [=[{DOC}]=])\"#.replace(\"{DOC}\",\nDOC).as_str())"
+---
+false true

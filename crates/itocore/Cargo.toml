@@ -1,0 +1,14 @@
+[package]
+name = "itocore"
+version = "0.1.0"
+edition = "2024"
+description = "Shared vocabulary of the ito format crates (hclito, jsonito, tomlito, yamlito): paths, typed keys, error building blocks, comment slots, edit fragments and the edit commit check"
+readme = "README.md"
+license = "MIT"
+keywords = ["parser", "cst", "editor", "lossless"]
+categories = ["parser-implementations", "text-processing"]
+repository = "https://github.com/denfren/ito"
+
+[dependencies]
+text-size = "1.1"
+thiserror = "2"

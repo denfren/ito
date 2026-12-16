@@ -1,0 +1,52 @@
+---
+source: crates/yamlito/tests/parser.rs
+expression: "yamlito::debug::cst_string(&tree)"
+input_file: crates/yamlito/tests/yaml/block_scalar/header_comment.yml
+---
+STREAM@0..98
+  DOCUMENT@0..98
+    BLOCK_MAPPING@0..98
+      BLOCK_MAPPING_ENTRY@0..25
+        SCALAR@0..7
+          PLAIN_SCALAR@0..7 "literal"
+        COLON@7..8 ":"
+        WHITESPACE@8..9 " "
+        SCALAR@9..25
+          LITERAL_SCALAR@9..10 "|"
+          WHITESPACE@10..11 " "
+          COMMENT@11..17 "# keep"
+          LITERAL_SCALAR@17..25 "\n  text\n"
+      BLOCK_MAPPING_ENTRY@25..52
+        SCALAR@25..31
+          PLAIN_SCALAR@25..31 "folded"
+        COLON@31..32 ":"
+        WHITESPACE@32..33 " "
+        SCALAR@33..52
+          FOLDED_SCALAR@33..35 ">-"
+          WHITESPACE@35..36 " "
+          COMMENT@36..43 "# strip"
+          FOLDED_SCALAR@43..52 "\n  a\n  b\n"
+      BLOCK_MAPPING_ENTRY@52..71
+        SCALAR@52..57
+          PLAIN_SCALAR@52..57 "empty"
+        COLON@57..58 ":"
+        WHITESPACE@58..59 " "
+        SCALAR@59..71
+          LITERAL_SCALAR@59..61 "|+"
+          WHITESPACE@61..62 " "
+          COMMENT@62..71 "# nothing"
+      NEWLINE@71..72 "\n"
+      BLOCK_MAPPING_ENTRY@72..98
+        SCALAR@72..75
+          PLAIN_SCALAR@72..75 "seq"
+        COLON@75..76 ":"
+        NEWLINE@76..77 "\n"
+        BLOCK_SEQUENCE@77..98
+          BLOCK_SEQUENCE_ENTRY@77..98
+            DASH@77..78 "-"
+            WHITESPACE@78..79 " "
+            SCALAR@79..98
+              LITERAL_SCALAR@79..81 "|2"
+              WHITESPACE@81..82 " "
+              COMMENT@82..92 "# indented"
+              LITERAL_SCALAR@92..98 "\n   x\n"

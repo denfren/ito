@@ -1,0 +1,7 @@
+---
+source: tests/snapshots.rs
+expression: out
+input_file: tests/hcl-errors/interpolated_label.tf
+---
+1:4 Syntax a block label cannot contain `${…}` or `%{…}`
+-- value: Malformed at byte 4: block label is not a plain string

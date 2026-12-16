@@ -1,0 +1,41 @@
+---
+source: tests/snapshots.rs
+expression: "format!(\"{:#?}\", tree.root())"
+---
+DOCUMENT@0..24
+  TABLE@0..12
+    HEADER@0..5
+      L_BRACKET@0..1 "["
+      L_BRACKET@1..2 "["
+      KEY@2..3
+        BARE_KEY@2..3 "a"
+      R_BRACKET@3..4 "]"
+      R_BRACKET@4..5 "]"
+    NEWLINE@5..6 "\n"
+    ENTRY@6..11
+      KEY@6..7
+        BARE_KEY@6..7 "x"
+      WHITESPACE@7..8 " "
+      EQ@8..9 "="
+      WHITESPACE@9..10 " "
+      SCALAR@10..11
+        INTEGER@10..11 "1"
+    NEWLINE@11..12 "\n"
+  TABLE@12..24
+    HEADER@12..17
+      L_BRACKET@12..13 "["
+      L_BRACKET@13..14 "["
+      KEY@14..15
+        BARE_KEY@14..15 "a"
+      R_BRACKET@15..16 "]"
+      R_BRACKET@16..17 "]"
+    NEWLINE@17..18 "\n"
+    ENTRY@18..23
+      KEY@18..19
+        BARE_KEY@18..19 "x"
+      WHITESPACE@19..20 " "
+      EQ@20..21 "="
+      WHITESPACE@21..22 " "
+      SCALAR@22..23
+        INTEGER@22..23 "2"
+    NEWLINE@23..24 "\n"

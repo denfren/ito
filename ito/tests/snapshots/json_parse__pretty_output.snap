@@ -1,0 +1,12 @@
+---
+source: ito/tests/json_parse.rs
+expression: "eval(r#\"return json.to_string({name = \"web\", ports = {80, 443}, tls = {}}, {pretty = true})\"#)"
+---
+{
+  "name": "web",
+  "ports": [
+    80,
+    443
+  ],
+  "tls": {}
+}

@@ -222,7 +222,8 @@ for line in io.lines() do print(line) end
 ```
 
 `:close()` raises and `:setvbuf()` is a no-op. There is no `-q` flag:
-`-v` and `-vv` are the only verbosity controls, and they affect logs only.
+`-v` (debug) and `-vv` (trace; the default is info) are the only verbosity
+controls, and they affect logs only.
 
 ## Modules
 
@@ -239,11 +240,13 @@ for line in io.lines() do print(line) end
 | [`aws.s3`](../modules/aws-s3.md) | read buckets and objects from AWS S3 |
 | [`aws.autoscaling`](../modules/aws-autoscaling.md) | read and drive Auto Scaling groups, including instance refreshes |
 | [`task`](../modules/task.md) | overlap any of the above concurrently |
+| [`chan`](../modules/chan.md) | pass values between tasks: `mpsc` and `oneshot` channels |
 | [`hash`](../modules/hash.md) | MD5/SHA-1/SHA-224/SHA-256/SHA-384/SHA-512 of a string, a buffer or a file |
 | [`encoding`](../modules/encoding.md) | base64 (standard, plus an engine builder for other alphabets) |
 | [`ansible`](../modules/ansible.md) | Ansible Vault: encrypt, decrypt, load a password file |
-| [`json`](../modules/json.md) | parse and emit JSON |
-| [`toml`](../modules/toml.md) | parse and emit TOML |
+| [`json`](../modules/json.md) | parse and emit JSON, including format-preserving edits |
+| [`toml`](../modules/toml.md) | parse and emit TOML, including format-preserving edits |
+| [`dotenv`](../modules/dotenv.md) | parse and emit dotenv files, including format-preserving edits |
 | [`yaml`](../modules/yaml.md) | parse and emit YAML, including format-preserving edits |
 | [`hcl`](../modules/hcl.md) | parse and emit HCL, including format-preserving edits |
 | [`j2`](../modules/j2.md) | render Jinja2 templates |
@@ -257,6 +260,7 @@ for line in io.lines() do print(line) end
 | [`ui`](../modules/ui-prompt.md) | interactive prompts ([`ui.prompt`](../modules/ui-prompt.md)) and progress ([`ui.progress`](../modules/ui-progress.md)) |
 | [`aws.cloudtrail`](../modules/aws-cloudtrail.md) | look up CloudTrail API call history |
 | [`aws.cloudwatch`](../modules/aws-cloudwatch.md) | read CloudWatch metrics |
+| [`aws.dynamodb`](../modules/aws-dynamodb.md) | manage DynamoDB tables and TTL; read, write, query, batch and transact over items |
 | [`cli`](../modules/cli.md) | declare the script's own options and arguments, with a generated `--help` |
 
 Print any of them with `--doc <topic>`, e.g. `ito --doc proc`.

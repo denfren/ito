@@ -1,0 +1,10 @@
+import '../common.just'
+
+crate := "tomlito"
+
+bench *args:
+    cargo bench --bench tomlito {{args}}
+
+bless:
+    TOMLITO_BLESS=1 cargo test -p {{crate}} --test conformance
+    INSTA_UPDATE=always cargo test -p {{crate}} --test snapshots

@@ -1,0 +1,98 @@
+---
+source: tests/snapshots.rs
+expression: "format!(\"{:#?}\", tree.root())"
+---
+DOCUMENT@0..596
+  COMMENT@0..55 "# NOTE: this file inc ..."
+  NEWLINE@55..56 "\n"
+  NEWLINE@56..57 "\n"
+  ENTRY@57..120
+    KEY@57..71
+      BARE_KEY@57..71 "equivalent_one"
+    WHITESPACE@71..72 " "
+    EQ@72..73 "="
+    WHITESPACE@73..74 " "
+    SCALAR@74..120
+      BASIC_STRING@74..120 "\"The quick brown fox  ..."
+  NEWLINE@120..121 "\n"
+  ENTRY@121..201
+    KEY@121..135
+      BARE_KEY@121..135 "equivalent_two"
+    WHITESPACE@135..136 " "
+    EQ@136..137 "="
+    WHITESPACE@137..138 " "
+    SCALAR@138..201
+      ML_BASIC_STRING@138..201 "\"\"\"\nThe quick brown \\ ..."
+  NEWLINE@201..202 "\n"
+  NEWLINE@202..203 "\n"
+  ENTRY@203..308
+    KEY@203..219
+      BARE_KEY@203..219 "equivalent_three"
+    WHITESPACE@219..220 " "
+    EQ@220..221 "="
+    WHITESPACE@221..222 " "
+    SCALAR@222..308
+      ML_BASIC_STRING@222..308 "\"\"\"\\\n       The quick ..."
+  NEWLINE@308..309 "\n"
+  NEWLINE@309..310 "\n"
+  ENTRY@310..422
+    KEY@310..329
+      BARE_KEY@310..329 "whitespace-after-bs"
+    WHITESPACE@329..330 " "
+    EQ@330..331 "="
+    WHITESPACE@331..332 " "
+    SCALAR@332..422
+      ML_BASIC_STRING@332..422 "\"\"\"\\\n       The quick ..."
+  NEWLINE@422..423 "\n"
+  NEWLINE@423..424 "\n"
+  ENTRY@424..449
+    KEY@424..432
+      BARE_KEY@424..432 "no-space"
+    WHITESPACE@432..433 " "
+    EQ@433..434 "="
+    WHITESPACE@434..435 " "
+    SCALAR@435..449
+      ML_BASIC_STRING@435..449 "\"\"\"a\\\n    b\"\"\""
+  NEWLINE@449..450 "\n"
+  NEWLINE@450..451 "\n"
+  COMMENT@451..471 "# Has tab character."
+  NEWLINE@471..472 "\n"
+  ENTRY@472..506
+    KEY@472..486
+      BARE_KEY@472..486 "keep-ws-before"
+    WHITESPACE@486..487 " "
+    EQ@487..488 "="
+    WHITESPACE@488..489 " "
+    SCALAR@489..506
+      ML_BASIC_STRING@489..506 "\"\"\"a   \t\\\n   b\"\"\""
+  NEWLINE@506..507 "\n"
+  NEWLINE@507..508 "\n"
+  ENTRY@508..534
+    KEY@508..519
+      BARE_KEY@508..519 "escape-bs-1"
+    WHITESPACE@519..520 " "
+    EQ@520..521 "="
+    WHITESPACE@521..522 " "
+    SCALAR@522..534
+      ML_BASIC_STRING@522..534 "\"\"\"a \\\\\nb\"\"\""
+  NEWLINE@534..535 "\n"
+  NEWLINE@535..536 "\n"
+  ENTRY@536..563
+    KEY@536..547
+      BARE_KEY@536..547 "escape-bs-2"
+    WHITESPACE@547..548 " "
+    EQ@548..549 "="
+    WHITESPACE@549..550 " "
+    SCALAR@550..563
+      ML_BASIC_STRING@550..563 "\"\"\"a \\\\\\\nb\"\"\""
+  NEWLINE@563..564 "\n"
+  NEWLINE@564..565 "\n"
+  ENTRY@565..595
+    KEY@565..576
+      BARE_KEY@565..576 "escape-bs-3"
+    WHITESPACE@576..577 " "
+    EQ@577..578 "="
+    WHITESPACE@578..579 " "
+    SCALAR@579..595
+      ML_BASIC_STRING@579..595 "\"\"\"a \\\\\\\\\n  b\"\"\""
+  NEWLINE@595..596 "\n"
