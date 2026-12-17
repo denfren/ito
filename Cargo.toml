@@ -66,12 +66,12 @@ tokio = { version = "1.54.1", features = [
 ] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-itocore = { path = "crates/itocore" }
-yamlito = { path = "crates/yamlito" }
-hclito = { path = "crates/hclito" }
-jsonito = { path = "crates/jsonito" }
-tomlito = { path = "crates/tomlito" }
-dotenvito = { path = "crates/dotenvito" }
+itocore = { version = "0.1.0", path = "crates/itocore" }
+yamlito = { version = "0.1.0", path = "crates/yamlito" }
+hclito = { version = "0.1.0", path = "crates/hclito" }
+jsonito = { version = "0.1.0", path = "crates/jsonito" }
+tomlito = { version = "0.1.0", path = "crates/tomlito" }
+dotenvito = { version = "0.1.0", path = "crates/dotenvito" }
 insta = { version = "1", features = ["glob"] }
 assert_cmd = "2"
 predicates = "3"
