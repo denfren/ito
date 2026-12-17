@@ -3,7 +3,9 @@ mod inputs;
 
 use crate::ast::{AstNode, Stream};
 use crate::edit::{self, CollectionStyle};
-use crate::{ParseOptions, SyntaxNode, SyntaxTree, Value};
+use std::fmt::Write as _;
+
+use crate::{DecodeOptions, DuplicateKeys, MergeKeys, ParseOptions, SyntaxNode, SyntaxTree, Value};
 
 const RUNS: usize = 7;
 
@@ -261,5 +263,134 @@ fn set_collection_style_is_linear_in_the_size_of_its_collection() {
         "set_collection_style, flow to block",
         || convert(&small, CollectionStyle::Block),
         || convert(&large, CollectionStyle::Block),
+    );
+}
+
+fn alias_document(n: usize) -> String {
+    let mut out = String::from("base: &b {x: 1, y: 2, z: 3}\nlist: [");
+    for i in 0..n {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str("*b");
+    }
+    out.push_str("]\n");
+    out
+}
+
+#[test]
+fn alias_expansion_is_linear() {
+    let small = crate::parse(&alias_document(2_000)).unwrap();
+    let large = crate::parse(&alias_document(8_000)).unwrap();
+    assert_linear(
+        "decode of aliased mappings",
+        || Value::from_tree(&small).unwrap(),
+        || Value::from_tree(&large).unwrap(),
+    );
+}
+
+fn merge_document(mappings: usize) -> String {
+    let mut out = String::from("base: &b\n  k0: 0\n  k1: 1\n  k2: 2\n");
+    for i in 0..mappings {
+        writeln!(out, "m{i}: {{<<: *b, x: {i}}}").unwrap();
+    }
+    out
+}
+
+#[test]
+fn merge_expansion_is_linear() {
+    let options = DecodeOptions::default().with_merge_keys(MergeKeys::On);
+    let small = crate::parse(&merge_document(2_000)).unwrap();
+    let large = crate::parse(&merge_document(8_000)).unwrap();
+    assert_linear(
+        "decode of mappings merged from an alias",
+        || Value::from_tree_with(&small, &options).unwrap(),
+        || Value::from_tree_with(&large, &options).unwrap(),
+    );
+}
+
+fn explicit_complex_key_document(n: usize) -> String {
+    let mut out = String::with_capacity(n * 20);
+    for i in 0..n {
+        writeln!(out, "? [k{i}, {i}]\n: v").unwrap();
+    }
+    out
+}
+
+#[test]
+fn duplicate_key_error_is_linear() {
+    let options = DecodeOptions::default().with_duplicate_keys(DuplicateKeys::Error);
+    let small = crate::parse(&inputs::flat_map(2_000)).unwrap();
+    let large = crate::parse(&inputs::flat_map(8_000)).unwrap();
+    assert_linear(
+        "DuplicateKeys::Error over unique scalar keys",
+        || Value::from_tree_with(&small, &options).unwrap(),
+        || Value::from_tree_with(&large, &options).unwrap(),
+    );
+
+    let small = crate::parse(&explicit_complex_key_document(500)).unwrap();
+    let large = crate::parse(&explicit_complex_key_document(2_000)).unwrap();
+    assert_linear(
+        "DuplicateKeys::Error over unique collection keys",
+        || Value::from_tree_with(&small, &options).unwrap(),
+        || Value::from_tree_with(&large, &options).unwrap(),
+    );
+}
+
+fn writable_value(n: usize) -> Value {
+    Value::Object(
+        (0..n)
+            .map(|i| {
+                (
+                    Value::String(format!("key{i}")),
+                    Value::Object(vec![
+                        (Value::String("n".into()), Value::Integer(i as i64)),
+                        (
+                            Value::String("tags".into()),
+                            Value::Array(vec![
+                                Value::String("a".into()),
+                                Value::String("b".into()),
+                            ]),
+                        ),
+                    ]),
+                )
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn to_yaml_string_is_linear() {
+    let small = writable_value(2_000);
+    let large = writable_value(8_000);
+    assert_linear(
+        "to_yaml_string of a mapping",
+        || small.to_yaml_string().unwrap(),
+        || large.to_yaml_string().unwrap(),
+    );
+}
+
+fn folded_document(lines: usize) -> String {
+    let mut out = String::from("k: >-\n");
+    for i in 0..lines {
+        writeln!(out, "  line {i}").unwrap();
+    }
+    out
+}
+
+#[test]
+fn long_folded_scalars_are_linear() {
+    let (small_source, large_source) = (folded_document(2_000), folded_document(8_000));
+    let small = crate::parse(&small_source).unwrap();
+    let large = crate::parse(&large_source).unwrap();
+    assert_linear(
+        "decode of a long folded scalar",
+        || Value::from_tree(&small).unwrap(),
+        || Value::from_tree(&large).unwrap(),
+    );
+    assert_linear(
+        "parse of a long folded scalar",
+        || crate::parse(&small_source).unwrap(),
+        || crate::parse(&large_source).unwrap(),
     );
 }

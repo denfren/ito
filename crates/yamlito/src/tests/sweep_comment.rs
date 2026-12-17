@@ -73,7 +73,6 @@ impl Op {
 enum Check {
     Value,
     ReadBack,
-    Shape,
 }
 
 fn as_entry(node: &SyntaxNode) -> Option<Box<dyn Entry>> {
@@ -86,6 +85,7 @@ fn as_entry(node: &SyntaxNode) -> Option<Box<dyn Entry>> {
 
 fn sweep(op: Op, check: Check) {
     let mut report = Report::default();
+    let mut refused = 0usize;
     for doc in crate::tests::common::decodable_corpus() {
         let entries: Vec<SyntaxNode> = doc
             .tree
@@ -99,7 +99,10 @@ fn sweep(op: Op, check: Check) {
             let mut tree = doc.tree.clone();
             let output = match crate::tests::common::catch(|| op.apply(entry.as_ref(), &mut tree)) {
                 Ok(Ok(())) => tree.emit(),
-                Ok(Err(_refused)) => continue,
+                Ok(Err(_refused)) => {
+                    refused += 1;
+                    continue;
+                }
                 Err(panic) => {
                     if check == Check::Value {
                         report.checked();
@@ -130,18 +133,31 @@ fn sweep(op: Op, check: Check) {
                     report.fail(category(&what), example);
                     continue;
                 }
-
-                (_, Err(_)) => continue,
-                (_, Ok(reparsed)) => reparsed,
+                (Check::ReadBack, Err(what)) => {
+                    report.checked();
+                    report.fail(category(&what), example);
+                    continue;
+                }
+                (Check::ReadBack, Ok(reparsed)) => reparsed,
             };
 
             report.checked();
-            match check {
-                Check::Shape => {
-                    if !crate::tests::common::same_shape(&tree, &reparsed) {
-                        report.fail(category("edited tree != reparse of its output"), example);
+            let new_entry = tree
+                .root()
+                .descendants()
+                .filter(|n| as_entry(n).is_some())
+                .nth(ordinal);
+            match new_entry {
+                Some(new_entry) => {
+                    if let Err(what) =
+                        crate::tests::common::check_locality(&doc.tree, node, &tree, &new_entry)
+                    {
+                        report.fail(category(&what), &example);
                     }
                 }
+                None => report.fail(category("the edited entry disappeared"), &example),
+            }
+            match check {
                 Check::ReadBack => {
                     let read = reparsed
                         .root()
@@ -175,6 +191,17 @@ fn sweep(op: Op, check: Check) {
             }
         }
     }
+    let floor = match op {
+        Op::SetKey => 901,
+        Op::SetLeading => 300,
+        Op::SetTrailing => 383,
+        Op::ClearLeading | Op::ClearTrailing | Op::ClearKey => 0,
+    };
+    assert!(
+        refused >= floor,
+        "{} refused only {refused} times (floor {floor})",
+        op.name()
+    );
     report.finish();
 }
 
@@ -270,26 +297,6 @@ fn clear_trailing_comment_read_back() {
 }
 
 #[test]
-fn set_leading_comment_shape() {
-    sweep(Op::SetLeading, Check::Shape);
-}
-
-#[test]
-fn clear_leading_comment_shape() {
-    sweep(Op::ClearLeading, Check::Shape);
-}
-
-#[test]
-fn set_trailing_comment_shape() {
-    sweep(Op::SetTrailing, Check::Shape);
-}
-
-#[test]
-fn clear_trailing_comment_shape() {
-    sweep(Op::ClearTrailing, Check::Shape);
-}
-
-#[test]
 fn set_key_comment_value() {
     sweep(Op::SetKey, Check::Value);
 }
@@ -307,16 +314,6 @@ fn set_key_comment_read_back() {
 #[test]
 fn clear_key_comment_read_back() {
     sweep(Op::ClearKey, Check::ReadBack);
-}
-
-#[test]
-fn set_key_comment_shape() {
-    sweep(Op::SetKey, Check::Shape);
-}
-
-#[test]
-fn clear_key_comment_shape() {
-    sweep(Op::ClearKey, Check::Shape);
 }
 
 fn has_block_scalar_value(entry: &dyn Entry) -> bool {
@@ -400,12 +397,21 @@ fn block_scalar_entries_take_a_key_comment() {
                 fail("clear leaves a comment", format!("{set:?} -> {cleared:?}"));
             }
             match crate::tests::common::reparse(&cleared) {
-                Ok((reparsed, value)) if crate::tests::common::same_value(&value, &doc.value) => {
-                    if !crate::tests::common::same_shape(&tree, &reparsed) {
-                        fail(
-                            "cleared tree != reparse of its output",
-                            format!("{cleared:?}"),
-                        );
+                Ok((_, value)) if crate::tests::common::same_value(&value, &doc.value) => {
+                    let new_entry = tree
+                        .root()
+                        .descendants()
+                        .filter(|n| as_entry(n).is_some())
+                        .nth(ordinal);
+                    match new_entry {
+                        Some(new_entry) => {
+                            if let Err(what) = crate::tests::common::check_locality(
+                                &doc.tree, node, &tree, &new_entry,
+                            ) {
+                                fail(&what, format!("{cleared:?}"));
+                            }
+                        }
+                        None => fail("the entry disappeared", format!("{cleared:?}")),
                     }
                 }
                 _ => fail("clear changed the value", format!("{set:?} -> {cleared:?}")),

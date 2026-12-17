@@ -276,12 +276,39 @@ fn yaml_test_suite() {
     let mut hard = Vec::new();
     let mut actual = BTreeSet::new();
     let mut json_differences_seen = BTreeSet::new();
+    let mut invalid_errors = std::collections::BTreeMap::new();
     for case in &cases {
+        if case.invalid {
+            let (_, errors) = yamlito::parse_recover(&case.input);
+            if let Some(error) = errors.first() {
+                let (line, col) = error.line_col(&case.input);
+                invalid_errors.insert(
+                    case.id.clone(),
+                    format!(
+                        "{line}:{col} {}",
+                        super::common::parse_error_kind_name(&error.kind)
+                    ),
+                );
+            }
+        }
         if let Some(kind) = check(case, &mut hard, &mut json_differences_seen) {
             actual.insert(format!("{} {kind}", case.id));
         }
     }
     assert!(hard.is_empty(), "{}", hard.join("\n"));
+    let invalid_count = cases.iter().filter(|case| case.invalid).count();
+    assert_eq!(
+        invalid_errors.len() + REJECTED_AT_DECODE.len(),
+        invalid_count,
+        "every invalid case needs a parse error golden or a REJECTED_AT_DECODE entry"
+    );
+    super::common::check_error_golden(
+        "suite-errors.txt",
+        "# Golden first parse error for every invalid yaml-test-suite case rejected\n\
+         # by the parser (QLJ7 is pinned in REJECTED_AT_DECODE), as\n\
+         # `<id>\\t<line>:<col> <kind>`. Regenerate with YAMLITO_BLESS=1.\n",
+        &invalid_errors,
+    );
     let stale: Vec<&str> = JSON_ORACLE_DIFFERENCES
         .iter()
         .map(|(id, _)| *id)
@@ -355,6 +382,7 @@ fn no_json_cases_have_pinned_values() {
         29,
         "expected 29 valid suite cases without in.json"
     );
+    assert_eq!(expected.len(), 29, "no-json-values.txt has 29 cases");
     let new: Vec<&String> = actual
         .keys()
         .filter(|id| !expected.contains_key(*id))

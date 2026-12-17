@@ -121,9 +121,14 @@ fn recovery_keeps_its_contract_on_badly_broken_input() {
 
 #[test]
 fn decoded_values_survive_the_builder() {
-    fuzz(iterations(20_000), |input| {
+    let parsed = Cell::new(0usize);
+    let decoded = Cell::new(0usize);
+    let iters = iterations(20_000);
+    fuzz(iters, |input| {
         let tree = crate::parse(input).ok()?;
+        parsed.set(parsed.get() + 1);
         let docs = Value::from_stream(&tree).ok()?;
+        decoded.set(decoded.get() + 1);
         for doc in &docs {
             let text = doc.to_yaml_string().unwrap();
             let back = match crate::parse(&text) {
@@ -142,4 +147,14 @@ fn decoded_values_survive_the_builder() {
         }
         None
     });
+    assert!(
+        parsed.get() >= iters * 4 / 10,
+        "only {} of {iters} fuzz inputs parsed (floor 40%)",
+        parsed.get()
+    );
+    assert!(
+        decoded.get() >= iters * 4 / 10,
+        "only {} of {iters} fuzz inputs decoded (floor 40%)",
+        decoded.get()
+    );
 }

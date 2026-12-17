@@ -20,13 +20,6 @@ enum Family {
     RenameKey,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Check {
-    Value,
-
-    Shape,
-}
-
 fn inserted_values() -> Vec<Value> {
     vec![
         Value::Integer(7),
@@ -503,55 +496,44 @@ fn without_comments(mut comments: Vec<String>, removed: &[String]) -> Vec<String
     comments
 }
 
-fn run_op(
-    doc: &Doc,
-    may_refuse: bool,
-    target: &Collection,
-    op: &Op,
-    check: Check,
-    report: &mut Report,
-) -> bool {
+fn run_op(doc: &Doc, may_refuse: bool, target: &Collection, op: &Op, report: &mut Report) -> bool {
     let category = |what: &str| format!("{} {:?}: {what}", op.name, target.node.kind());
     let before_comments = comment_texts(&doc.tree);
     let allowed_comments = removed_comments_for(doc, &target.node, op.removed_comments);
     let expected_comments = without_comments(before_comments.clone(), &allowed_comments);
     let mut tree = doc.tree.clone();
-    let output = match crate::tests::common::catch(|| {
+    let (output, returned) = match crate::tests::common::catch(|| {
         let result = (op.tree)(&mut tree, &target.node);
         (result, tree.emit())
     }) {
         Ok((Ok(live), output)) => {
-            if check == Check::Value && !live.ancestors().any(|n| &n == tree.root()) {
+            if !live.ancestors().any(|n| &n == tree.root()) {
                 report.checked();
                 report.fail(
                     category("returned node is not in the tree"),
                     format!("{:?}", doc.source),
                 );
             }
-            output
+            (output, Some(live.clone()))
         }
 
         Ok((Err(refusal), output)) => {
-            if check == Check::Value {
-                report.checked();
-                let example = format!("{:?}: {refusal}", doc.source);
-                if output != doc.source {
-                    report.fail(category("refused, but the tree changed"), example);
-                } else if !may_refuse {
-                    let what = format!("refused ({})", refusal_kind(&refusal));
-                    report.fail(category(&what), example);
-                }
+            report.checked();
+            let example = format!("{:?}: {refusal}", doc.source);
+            if output != doc.source {
+                report.fail(category("refused, but the tree changed"), example);
+            } else if !may_refuse {
+                let what = format!("refused ({})", refusal_kind(&refusal));
+                report.fail(category(&what), example);
             }
             return true;
         }
         Err(panic) => {
-            if check == Check::Value {
-                report.checked();
-                report.fail(
-                    category(&format!("panic: {panic}")),
-                    format!("{:?}", doc.source),
-                );
-            }
+            report.checked();
+            report.fail(
+                category(&format!("panic: {panic}")),
+                format!("{:?}", doc.source),
+            );
             return false;
         }
     };
@@ -597,20 +579,34 @@ fn run_op(
             Err("output has the wrong value".to_string())
         }
     });
-    match (check, outcome) {
-        (Check::Value, Ok(_)) => report.checked(),
-        (Check::Value, Err(what)) => {
+    match outcome {
+        Ok(_) => {
+            report.checked();
+            let Some(new_target) = crate::tests::common::node_at_path(&tree, &target.path) else {
+                report.fail(
+                    category("edited collection is missing at its expected path"),
+                    example,
+                );
+                return false;
+            };
+            if let Some(live) = &returned
+                && !live.ancestors().any(|n| n == new_target)
+            {
+                report.fail(
+                    category("returned node is not at the expected collection path"),
+                    &example,
+                );
+            }
+            if let Err(what) =
+                crate::tests::common::check_locality(&doc.tree, &target.node, &tree, &new_target)
+            {
+                report.fail(category(&what), example);
+            }
+        }
+        Err(what) => {
             report.checked();
             report.fail(category(&what), example);
         }
-        (Check::Shape, Ok(reparsed)) => {
-            report.checked();
-            if !crate::tests::common::same_shape(&tree, &reparsed) {
-                report.fail(category("edited tree != reparse of its output"), example);
-            }
-        }
-
-        (Check::Shape, Err(_)) => {}
     }
     false
 }
@@ -637,7 +633,7 @@ fn refusal_kind(refusal: &EditError) -> String {
     }
 }
 
-fn sweep(family: Family, check: Check) {
+fn sweep(family: Family) {
     let wants_mapping = matches!(
         family,
         Family::InsertMap | Family::RemoveMap | Family::ReplaceMap | Family::RenameKey
@@ -666,14 +662,14 @@ fn sweep(family: Family, check: Check) {
             };
             for op in ops_for(family, len, target, value) {
                 let may_refuse = gap || invalid.contains(&doc.source);
-                if run_op(&doc, may_refuse, target, &op, check, &mut report) && gap {
+                if run_op(&doc, may_refuse, target, &op, &mut report) && gap {
                     refused_gaps.insert(doc.source.clone());
                 }
             }
         }
     }
     for (_, source, item) in PARSER_GAPS.iter().filter(|(f, ..)| *f == family) {
-        if check == Check::Value && !refused_gaps.contains(*source) {
+        if !refused_gaps.contains(*source) {
             report.fail(
                 format!("PARSER_GAPS lists a document that is no longer refused ({item})"),
                 format!("{source:?}: remove the entry"),
@@ -685,72 +681,37 @@ fn sweep(family: Family, check: Check) {
 
 #[test]
 fn insert_map_entry_value() {
-    sweep(Family::InsertMap, Check::Value);
+    sweep(Family::InsertMap);
 }
 
 #[test]
 fn remove_map_entry_value() {
-    sweep(Family::RemoveMap, Check::Value);
+    sweep(Family::RemoveMap);
 }
 
 #[test]
 fn insert_seq_item_value() {
-    sweep(Family::InsertSeq, Check::Value);
+    sweep(Family::InsertSeq);
 }
 
 #[test]
 fn remove_seq_item_value() {
-    sweep(Family::RemoveSeq, Check::Value);
-}
-
-#[test]
-fn insert_map_entry_shape() {
-    sweep(Family::InsertMap, Check::Shape);
-}
-
-#[test]
-fn remove_map_entry_shape() {
-    sweep(Family::RemoveMap, Check::Shape);
-}
-
-#[test]
-fn insert_seq_item_shape() {
-    sweep(Family::InsertSeq, Check::Shape);
-}
-
-#[test]
-fn remove_seq_item_shape() {
-    sweep(Family::RemoveSeq, Check::Shape);
+    sweep(Family::RemoveSeq);
 }
 
 #[test]
 fn replace_map_value_value() {
-    sweep(Family::ReplaceMap, Check::Value);
+    sweep(Family::ReplaceMap);
 }
 
 #[test]
 fn replace_seq_item_value() {
-    sweep(Family::ReplaceSeq, Check::Value);
+    sweep(Family::ReplaceSeq);
 }
 
 #[test]
 fn rename_key_value() {
-    sweep(Family::RenameKey, Check::Value);
-}
-
-#[test]
-fn replace_map_value_shape() {
-    sweep(Family::ReplaceMap, Check::Shape);
-}
-
-#[test]
-fn replace_seq_item_shape() {
-    sweep(Family::ReplaceSeq, Check::Shape);
-}
-
-#[test]
-fn rename_key_shape() {
-    sweep(Family::RenameKey, Check::Shape);
+    sweep(Family::RenameKey);
 }
 
 #[test]
@@ -782,8 +743,8 @@ fn replace_root_value_and_shape() {
                         replace_value(&mut tree, root, &new, &crate::LayoutOptions::default());
                     (result, tree.emit())
                 });
-                let output = match result {
-                    Ok((Ok(_), output)) => output,
+                let (live, output) = match result {
+                    Ok((Ok(live), output)) => (live, output),
                     Ok((Err(refusal), output)) => {
                         let example = format!("{:?}: {refusal}", doc.source);
                         if output != doc.source {
@@ -806,11 +767,26 @@ fn replace_root_value_and_shape() {
                 let mut expected = doc.value.clone();
                 expected[i] = replaced(&expected[i], &new);
                 match crate::tests::common::reparse(&output) {
-                    Ok((reparsed, value)) => {
+                    Ok((_, value)) => {
                         if !crate::tests::common::same_value(&value, &expected) {
                             report.fail(category("output has the wrong value"), example);
-                        } else if !crate::tests::common::same_shape(&tree, &reparsed) {
-                            report.fail(category("edited tree != reparse of its output"), example);
+                        } else {
+                            let Some(new_root) = crate::tests::common::node_at_path(&tree, &[i])
+                            else {
+                                report.fail(category("root missing at expected path"), example);
+                                continue;
+                            };
+                            if let Err(what) = crate::tests::common::check_locality(
+                                &doc.tree, root, &tree, &new_root,
+                            ) {
+                                report.fail(category(&what), &example);
+                            }
+                            if !live.ancestors().any(|n| n == new_root) {
+                                report.fail(
+                                    category("returned value is not under the replaced root"),
+                                    example,
+                                );
+                            }
                         }
                     }
                     Err(what) => report.fail(category(&what), example),
@@ -1072,14 +1048,24 @@ fn set_collection_style_value_and_shape() {
                     report.fail(category("returned node has the other style"), example);
                 } else {
                     match crate::tests::common::reparse(&output) {
-                        Ok((reparsed, value)) => {
+                        Ok((_, value)) => {
                             if !crate::tests::common::same_value(&value, &doc.value) {
                                 report.fail(category("output has another value"), example);
-                            } else if !crate::tests::common::same_shape(&tree, &reparsed) {
+                            } else if let Some(found) =
+                                crate::tests::common::node_at_path(&tree, &target.path)
+                                && found != live
+                            {
                                 report.fail(
-                                    category("edited tree != reparse of its output"),
+                                    category("returned node is not at the expected path"),
                                     example,
                                 );
+                            } else if let Err(what) = crate::tests::common::check_locality(
+                                &doc.tree,
+                                &target.node,
+                                &tree,
+                                &live,
+                            ) {
+                                report.fail(category(&what), example);
                             } else {
                                 *applied.entry((name, target.is_mapping())).or_insert(0usize) += 1;
                             }
@@ -1233,7 +1219,7 @@ fn set_value_placement_everything() {
                     report.fail(category("returned node has the other placement"), example);
                     continue;
                 }
-                let (reparsed, value) = match crate::tests::common::reparse(&output) {
+                let (_, value) = match crate::tests::common::reparse(&output) {
                     Ok(reparsed) => reparsed,
                     Err(what) => {
                         report.fail(category(&what), example);
@@ -1244,8 +1230,10 @@ fn set_value_placement_everything() {
                     report.fail(category("output has another value"), example);
                     continue;
                 }
-                if !crate::tests::common::same_shape(&tree, &reparsed) {
-                    report.fail(category("edited tree != reparse of its output"), example);
+                if let Err(what) =
+                    crate::tests::common::check_locality(&doc.tree, target, &tree, &live)
+                {
+                    report.fail(category(&what), example);
                     continue;
                 }
                 if content_tokens(&tree) != tokens {
@@ -1522,7 +1510,7 @@ fn check_reorder(
         crate::tests::common::value_at(&mut expected, &target.path),
         order,
     );
-    let reparsed = match crate::tests::common::reparse(&output) {
+    let _reparsed = match crate::tests::common::reparse(&output) {
         Ok((reparsed, value)) if crate::tests::common::same_value(&value, &expected) => reparsed,
         Ok(_) => {
             report.fail(category("output has the wrong value"), example);
@@ -1533,11 +1521,16 @@ fn check_reorder(
             return None;
         }
     };
-    if !crate::tests::common::same_shape(&tree, &reparsed) {
+    if let Some(found) = crate::tests::common::node_at_path(&tree, &target.path)
+        && found != live
+    {
         report.fail(
-            category("edited tree != reparse of its output"),
+            category("returned node is not at the expected path"),
             example.clone(),
         );
+    }
+    if let Err(what) = crate::tests::common::check_locality(&doc.tree, &target.node, &tree, &live) {
+        report.fail(category(&what), example.clone());
     }
 
     let (mut before, mut after) = (comments_of(&doc.tree), comments_of(&tree));
@@ -1726,6 +1719,23 @@ fn document_comments(tree: &SyntaxTree, values: usize) -> Option<Vec<String>> {
     (comments.len() == values).then_some(comments)
 }
 
+fn document_content(node: &SyntaxNode) -> String {
+    crate::ast::Document::cast(node.clone())
+        .and_then(|d| d.root_node())
+        .map(|root| {
+            root.syntax()
+                .descendants_with_tokens()
+                .filter_map(|el| el.into_token())
+                .filter(|token| !token.kind().is_trivia())
+                .map(|token| token.text().to_string())
+                .collect::<Vec<_>>()
+                .join("\u{0}")
+                .trim_end_matches(['\n', '\r', ' ', '\t'])
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 #[test]
 fn document_edits_everything() {
     #[derive(Clone)]
@@ -1821,7 +1831,7 @@ fn document_edits_everything() {
                     };
                 }
             }
-            let reparsed = match crate::tests::common::reparse(&output) {
+            let _reparsed = match crate::tests::common::reparse(&output) {
                 Ok((reparsed, value)) if crate::tests::common::same_value(&value, &expected) => {
                     reparsed
                 }
@@ -1834,11 +1844,66 @@ fn document_edits_everything() {
                     continue;
                 }
             };
-            if !crate::tests::common::same_shape(&tree, &reparsed) {
-                report.fail(
-                    category("edited tree != reparse of its output"),
-                    example.clone(),
-                );
+            match &edit {
+                Edit::SetRoot(index, _) => {
+                    let old_roots: Vec<_> = Stream::cast(doc.tree.root().clone())
+                        .expect("a stream")
+                        .documents()
+                        .map(|d| d.root_node().map(|n| n.syntax().clone()))
+                        .collect();
+                    let new_roots: Vec<_> = Stream::cast(tree.root().clone())
+                        .expect("a stream")
+                        .documents()
+                        .map(|d| d.root_node().map(|n| n.syntax().clone()))
+                        .collect();
+                    if let (Some(Some(old_root)), Some(Some(new_root))) =
+                        (old_roots.get(*index), new_roots.get(*index))
+                        && let Err(what) = crate::tests::common::check_locality(
+                            &doc.tree, old_root, &tree, new_root,
+                        )
+                    {
+                        report.fail(category(&what), example.clone());
+                    }
+                }
+                Edit::Insert(index, _) => {
+                    let contents = |tree: &SyntaxTree| -> Vec<String> {
+                        tree.root()
+                            .children()
+                            .filter(|c| c.kind() == SyntaxKind::DOCUMENT)
+                            .map(|d| document_content(&d))
+                            .collect()
+                    };
+                    let old_docs = contents(&doc.tree);
+                    let mut new_docs = contents(&tree);
+                    if *index < new_docs.len() {
+                        new_docs.remove(*index);
+                    }
+                    if old_docs != new_docs {
+                        report.fail(category("an unrelated document changed"), example.clone());
+                    }
+                }
+                Edit::Remove(index) => {
+                    let contents = |tree: &SyntaxTree| -> Vec<String> {
+                        tree.root()
+                            .children()
+                            .filter(|c| c.kind() == SyntaxKind::DOCUMENT)
+                            .map(|d| document_content(&d))
+                            .collect()
+                    };
+                    let mut remaining = contents(&doc.tree);
+                    let removed = if *index < remaining.len() {
+                        remaining.remove(*index)
+                    } else {
+                        String::new()
+                    };
+                    let new_docs = contents(&tree);
+                    if new_docs != remaining {
+                        report.fail(
+                            category("another document changed when one was removed"),
+                            format!("{example} (removed {removed:?})"),
+                        );
+                    }
+                }
             }
 
             let (before, after) = (comments_of(&doc.tree), comments_of(&tree));
@@ -2286,7 +2351,7 @@ fn check_transfer(
         report.fail(category("returned nodes are not in the tree"), example);
         return None;
     }
-    let reparsed = match crate::tests::common::reparse(&output) {
+    let _reparsed = match crate::tests::common::reparse(&output) {
         Ok((reparsed, value)) if crate::tests::common::same_value(&value, &expected) => reparsed,
         Ok(_) => {
             report.fail(category("output has the wrong value"), example);
@@ -2298,11 +2363,19 @@ fn check_transfer(
         }
     };
     let mut right = true;
-    if !crate::tests::common::same_shape(&tree, &reparsed) {
-        report.fail(
-            category("edited tree != reparse of its output"),
-            example.clone(),
-        );
+    if let Err(what) = crate::tests::common::check_locality_ranges(
+        &doc.tree,
+        &[
+            crate::tests::common::context_range(&source.node),
+            crate::tests::common::context_range(&target.node),
+        ],
+        &tree,
+        &[
+            crate::tests::common::context_range(&moved.source),
+            crate::tests::common::context_range(&moved.target),
+        ],
+    ) {
+        report.fail(category(&what), example.clone());
         right = false;
     }
 
@@ -2430,7 +2503,7 @@ fn move_document_everything() {
                 let expected: Vec<Value> = order.iter().map(|&i| doc.value[i].clone()).collect();
                 let expected_leading: Vec<String> =
                     order.iter().map(|&i| leading[i].clone()).collect();
-                let reparsed = match crate::tests::common::reparse(&output) {
+                let _reparsed = match crate::tests::common::reparse(&output) {
                     Ok((reparsed, value))
                         if crate::tests::common::same_value(&value, &expected) =>
                     {
@@ -2445,12 +2518,12 @@ fn move_document_everything() {
                         continue;
                     }
                 };
-                if !crate::tests::common::same_shape(&tree, &reparsed) {
-                    report.fail(
-                        category("edited tree != reparse of its output"),
-                        example.clone(),
-                    );
-                }
+                let old_documents: Vec<SyntaxNode> = doc
+                    .tree
+                    .root()
+                    .children()
+                    .filter(|c| c.kind() == SyntaxKind::DOCUMENT)
+                    .collect();
                 let documents: Vec<SyntaxNode> = tree
                     .root()
                     .children()
@@ -2461,6 +2534,21 @@ fn move_document_everything() {
                         category("the returned node is not the moved document"),
                         example.clone(),
                     );
+                }
+                let old_others: Vec<String> = old_documents
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != from)
+                    .map(|(_, d)| document_content(d))
+                    .collect();
+                let new_others: Vec<String> = documents
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != to)
+                    .map(|(_, d)| document_content(d))
+                    .collect();
+                if old_others != new_others {
+                    report.fail(category("an unrelated document changed"), example.clone());
                 }
                 let (mut before, mut after) = (comments_of(&doc.tree), comments_of(&tree));
                 before.sort();
@@ -2758,7 +2846,7 @@ fn sweep_widths(
             None => continue,
         };
         let example = format!("{:?} {:?} -> {output:?}", doc.source, asked.options);
-        let reparsed = match crate::tests::common::reparse(&output) {
+        let _reparsed = match crate::tests::common::reparse(&output) {
             Ok((reparsed, value)) if crate::tests::common::same_value(&value, &expected) => {
                 reparsed
             }
@@ -2771,10 +2859,6 @@ fn sweep_widths(
                 continue;
             }
         };
-        if !crate::tests::common::same_shape(&tree, &reparsed) {
-            report.fail(category("edited tree != reparse of its output"), example);
-            continue;
-        }
         if let Err(what) = columns(&tree, &output, asked) {
             report.fail(category(&format!("columns: {what}")), example);
             continue;
@@ -3439,14 +3523,7 @@ fn comment_multiset_check_catches_a_lost_comment() {
         }),
     };
     let mut report = Report::default();
-    assert!(!run_op(
-        &doc,
-        false,
-        &target,
-        &op,
-        Check::Value,
-        &mut report
-    ));
+    assert!(!run_op(&doc, false, &target, &op, &mut report));
     let message = crate::tests::common::catch(|| report.finish())
         .expect_err("a lost comment must be reported");
     assert!(message.contains("comments lost or duplicated"), "{message}");

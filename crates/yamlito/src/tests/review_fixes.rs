@@ -219,7 +219,11 @@ fn edit_may_not_add_errors_to_broken_document() {
         &crate::LayoutOptions::default(),
     )
     .unwrap_err();
-    let _ = err;
+    assert!(
+        matches!(err, edit::EditError::InvalidInput(_)),
+        "the bad fragment is refused before it reaches the commit gate: {err:?}"
+    );
+    assert!(err.to_string().contains("expected ']'"), "{err}");
     assert_eq!(t.emit(), "a: 1\nb: \"\\q\"\n");
 }
 

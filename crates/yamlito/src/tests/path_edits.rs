@@ -320,27 +320,37 @@ fn apply(model: &mut Value, op: &Op) -> Option<()> {
     }
 }
 
+fn layout_of(wide: bool) -> LayoutOptions {
+    if wide {
+        LayoutOptions::default().with_indent(4)
+    } else {
+        LayoutOptions::default()
+    }
+}
+
 fn run(tree: &mut crate::SyntaxTree, before: &Value, op: &Op) -> Result<(), crate::EditError> {
+    let wide = matches!(op, Op::Wide(_));
+    run_with_layout(tree, before, op, &layout_of(wide))
+}
+
+fn run_with_layout(
+    tree: &mut crate::SyntaxTree,
+    before: &Value,
+    op: &Op,
+    layout: &LayoutOptions,
+) -> Result<(), crate::EditError> {
     let mut all = Vec::new();
     paths(before, &mut Vec::new(), &mut all);
     let pick = |i: &prop::sample::Index| all[i.index(all.len())].clone();
-    let layout_of = |wide: bool| {
-        if wide {
-            LayoutOptions::default().with_indent(4)
-        } else {
-            LayoutOptions::default()
-        }
-    };
     fn go(
         tree: &mut crate::SyntaxTree,
         before: &Value,
         op: &Op,
-        wide: bool,
         pick: &dyn Fn(&prop::sample::Index) -> Vec<Step>,
         layout: &LayoutOptions,
     ) -> Result<(), crate::EditError> {
         match op {
-            Op::Wide(inner) => go(tree, before, inner, true, pick, layout),
+            Op::Wide(inner) => go(tree, before, inner, pick, layout),
             Op::SetValue { target, value } => {
                 let path = pick(target);
                 edit::set(tree, &segs(&path), value, layout)
@@ -411,12 +421,46 @@ fn run(tree: &mut crate::SyntaxTree, before: &Value, op: &Op) -> Result<(), crat
                 edit::move_element(tree, &segs(&path), to.index(parent_len.max(1)))
             }
         }
-        .map(|()| {
-            let _ = wide;
-        })
     }
-    let wide = matches!(op, Op::Wide(_));
-    go(tree, before, op, wide, &pick, &layout_of(wide))
+    go(tree, before, op, &pick, layout)
+}
+
+fn leading_spaces(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+fn check_wide_layout(wide: &str, default: &str) -> Result<(), String> {
+    if wide == default {
+        return Ok(());
+    }
+    let wide_lines: Vec<&str> = wide.lines().collect();
+    let default_lines: Vec<&str> = default.lines().collect();
+    if wide_lines.len() != default_lines.len() {
+        return Err(format!(
+            "Op::Wide changed the line count: wide={wide:?} default={default:?}"
+        ));
+    }
+    let mut saw = false;
+    for (wide_line, default_line) in wide_lines.iter().zip(&default_lines) {
+        if wide_line == default_line {
+            continue;
+        }
+        let (wide_indent, default_indent) =
+            (leading_spaces(wide_line), leading_spaces(default_line));
+        if wide_indent <= default_indent
+            || (wide_indent - default_indent) % 2 != 0
+            || wide_line.trim_start_matches(' ') != default_line.trim_start_matches(' ')
+        {
+            return Err(format!(
+                "Op::Wide line {wide_line:?} is not wider than default line {default_line:?} by an even step"
+            ));
+        }
+        saw = true;
+    }
+    if !saw {
+        return Err("Op::Wide was identical to default layout".to_string());
+    }
+    Ok(())
 }
 
 fn pairs_len(value: &Value, path: &[Step]) -> usize {
@@ -513,7 +557,7 @@ fn legitimate_refusal(tree: &crate::SyntaxTree, model: &Value, op: &Op) -> Optio
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(
-        std::env::var("PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(64)
+        std::env::var("PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(256)
     ))]
 
     #[test]
@@ -536,6 +580,7 @@ proptest! {
             let result = run(&mut tree, &model, op);
             match (accepted, result) {
                 (Some(()), Ok(())) => {
+                    let before_model = model.clone();
                     model = next;
                     let after = tree.emit();
                     let reparsed = crate::parse(&after)
@@ -545,6 +590,21 @@ proptest! {
                         .map(|v| plain(&v))
                         .map_err(|e| TestCaseError::fail(format!("{op:?} left {after:?}: {e}")))?;
                     prop_assert_eq!(&decoded, &model, "{:?} on {:?} gave {:?}", op, before_text, after);
+                    if matches!(op, Op::Wide(_)) {
+                        let mut default_tree = before_tree.clone();
+                        if run_with_layout(
+                            &mut default_tree,
+                            &before_model,
+                            op,
+                            &LayoutOptions::default(),
+                        )
+                        .is_ok()
+                        {
+                            let default_after = default_tree.emit();
+                            check_wide_layout(&after, &default_after)
+                                .map_err(|e| TestCaseError::fail(format!("{op:?}: {e}")))?;
+                        }
+                    }
                 }
                 (Some(()), Err(e)) => {
 
@@ -559,13 +619,46 @@ proptest! {
                     prop_assert_eq!(tree.emit(), before_text);
                 }
                 (None, Ok(())) => {
-
-                    prop_assert!(Value::from_tree(&tree).is_ok(), "{op:?} on {before_text:?}");
-                    model = plain(&Value::from_tree(&tree).unwrap());
+                    prop_assert!(
+                        false,
+                        "the model refused {op:?} on {before_text:?} but the editor accepted it as {:?}",
+                        tree.emit()
+                    );
                 }
             }
         }
     }
+}
+
+#[test]
+fn wide_layout_uses_four_spaces() {
+    assert_eq!(
+        layout_of(true),
+        LayoutOptions::default().with_indent(4),
+        "Op::Wide selects the four-space layout"
+    );
+    let mut tree = crate::parse("a:\n  b: 1\n").unwrap();
+    edit::insert_member(
+        &mut tree,
+        &[],
+        "new",
+        &Value::Object(vec![("c".into(), Value::Integer(2))]),
+        None,
+        &layout_of(true),
+    )
+    .unwrap();
+    assert_eq!(tree.emit(), "a:\n  b: 1\nnew:\n    c: 2\n");
+    let mut default_tree = crate::parse("a:\n  b: 1\n").unwrap();
+    edit::insert_member(
+        &mut default_tree,
+        &[],
+        "new",
+        &Value::Object(vec![("c".into(), Value::Integer(2))]),
+        None,
+        &layout_of(false),
+    )
+    .unwrap();
+    assert_eq!(default_tree.emit(), "a:\n  b: 1\nnew:\n  c: 2\n");
 }
 
 #[test]

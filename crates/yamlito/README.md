@@ -135,7 +135,7 @@ Target: YAML 1.2.2. YAML 1.1 behaviour is never the default; opt-in compatibilit
 
 - YAML 1.2 Core schema with deliberate choices: decimal numbers with a leading zero (`0755`) decode as strings; `0o755`/`0x1F` are integers; YAML 1.1 forms (`yes`/`no`, sexagesimal, underscores) are strings. Out-of-range integers and overflowing floats are errors (`BigNumbers::Str` keeps text as string).
 - Any node can be a key and is a value; keys compare by resolved value (`1` != `"1"`). Path keys are typed (`Seg::key("1")` vs `Key::Integer(1)`); a string step never matches a different-typed key — spelling collisions are `KeyTypeMismatch`, not duplicate insertion. Collection/alias/non-Core-tagged keys are reached by `Seg::Index`.
-- Duplicate mapping keys parse and load; keyed lookups fail as ambiguous; `ast::duplicates` reads them without decoding; `DecodeOptions::duplicate_keys = Error` fails at decode; positional access remains. `Value::to_plain` is the explicit reporting conversion to string-keyed plain data.
+- Duplicate mapping keys parse and load; keyed lookups fail as ambiguous; `ast::duplicates` reads them without decoding; `DecodeOptions::duplicate_keys = Error` fails at decode; positional access remains. `Value::to_plain` is the explicit reporting conversion to string-keyed plain data. `ast::duplicates` only compares scalar keys by resolved value: it deliberately does not report collection keys (`[a]: 1`), tagged keys (`!t a: 1`), alias keys (`&x a: 1` / `*x: 2`), or keys made equal only by a merge (`<<`); `DecodeOptions::duplicate_keys = Error` catches those cases at decode time.
 
 ### Recovery
 
@@ -171,7 +171,7 @@ Target: YAML 1.2.2. YAML 1.1 behaviour is never the default; opt-in compatibilit
 | `just bless` | regenerate reviewed expected lists (`YAMLITO_BLESS=1` for suite/corpus/differential); review the diff |
 | `just shell` | interactive shell in the container |
 
-Integration tests cover suite/corpus/differential conformance, parser/roundtrip/duplicates/trivia/comments/path edits/layout/typed keys/errors/unresolved references/hardening/fuzzing/scaling/known bugs; see `tests/` for the full list. `PROPTEST_CASES=<n>` increases property cases. `tests/vendor-suite.sh` and `tests/vendor-corpus.sh` re-create vendored fixtures.
+Integration tests cover suite/corpus/differential/value-differential conformance, parser/roundtrip/duplicates/trivia/comments/path edits/layout/typed keys/errors/unresolved references/hardening/fuzzing/scaling/regressions; see `tests/` for the full list. `PROPTEST_CASES=<n>` increases property cases. `tests/vendor-suite.sh` and `tests/vendor-corpus.sh` re-create vendored fixtures.
 
 ### Fixture provenance
 

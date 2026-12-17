@@ -651,12 +651,6 @@ fn sweep_over(
                 }
             }
         }
-        if !crate::tests::common::same_shape(&tree, &reparsed) {
-            report.fail(
-                format!("{name}: fixed tree != reparse of its output"),
-                &example,
-            );
-        }
         let mut again = reparsed.clone();
         match crate::tests::common::catch(|| fixer(&mut again).changed) {
             Ok(0) => {}

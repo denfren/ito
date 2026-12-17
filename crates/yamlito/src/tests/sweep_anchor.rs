@@ -23,6 +23,7 @@ fn nodes(tree: &SyntaxTree) -> Vec<SyntaxNode> {
 fn set_then_remove_gives_the_text_back() {
     let mut report = Report::default();
     let mut written = 0usize;
+    let mut refused = 0usize;
     for doc in crate::tests::common::decodable_corpus() {
         for (ordinal, node) in nodes(&doc.tree).iter().enumerate() {
             let had_anchor = Node::cast(node.clone()).and_then(|n| n.anchor()).is_some();
@@ -35,7 +36,10 @@ fn set_then_remove_gives_the_text_back() {
                     report.fail("set_anchor panics", example(&panic));
                     continue;
                 }
-                Ok(Err(_refused)) => continue,
+                Ok(Err(_refused)) => {
+                    refused += 1;
+                    continue;
+                }
                 Ok(Ok(())) => {}
             }
             report.checked();
@@ -74,5 +78,9 @@ fn set_then_remove_gives_the_text_back() {
         }
     }
     assert!(written > 100, "the sweep wrote only {written} anchors");
+    assert!(
+        refused >= 100,
+        "set_anchor refused only {refused} times (floor 100)"
+    );
     report.finish();
 }

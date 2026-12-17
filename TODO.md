@@ -29,7 +29,7 @@ The four format crates (`yamlito`, `jsonito`, `tomlito`, `hclito`) share their c
 - Triage remaining reviewed expected lists when touching parser/decoder behaviour:
   - `tests/corpus-expected-failures.txt` (real-world corpus decode/reject gaps)
   - `tests/differential-expected.txt` (differences vs `saphyr`/`serde_yaml_ng`, many intentional/dialect-driven)
-  - `tests/known_bugs.rs` regression coverage for historical bugs.
+  - `src/tests/regressions.rs` regression coverage for historical bugs.
 - `tests/suite-expected-failures.txt` is currently empty; keep it empty or document/review any new entry.
 
 ## jsonito

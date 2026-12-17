@@ -220,9 +220,15 @@ fn random_trivia_never_changes_the_value() {
                                             format!("{example} -> {out:?}"),
                                         );
                                     }
-                                    if !crate::tests::common::same_shape(&t, &reparsed) {
+                                    let kinds = |tree: &SyntaxTree| {
+                                        crate::tests::common::content_tokens(tree)
+                                            .into_iter()
+                                            .map(|(kind, _)| kind)
+                                            .collect::<Vec<_>>()
+                                    };
+                                    if kinds(&t) != kinds(&doc.tree) {
                                         report.fail(
-                                            "edited tree != reparse of its output",
+                                            "a trivia write changed the content-token structure",
                                             format!("{example} -> {out:?}"),
                                         );
                                     }

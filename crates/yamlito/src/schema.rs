@@ -289,6 +289,22 @@ mod tests {
     }
 
     #[test]
+    fn leading_zero_decimal_is_a_string_per_documented_deviation() {
+        // YAML 1.2.2 Core's `[-+]?[0-9]+` would read `0755` as the integer 755.
+        // yamlito deliberately treats a leading-zero decimal as a string; this
+        // test names and pins that deviation.
+        assert_eq!(v("0755\n"), Value::String("0755".into()));
+        assert_eq!(v("0123\n"), Value::String("0123".into()));
+        assert_eq!(v("-0755\n"), Value::String("-0755".into()));
+        assert_eq!(
+            super::infer_plain("0755"),
+            super::Plain::String("0755".into())
+        );
+        assert_eq!(v("0o755\n"), Value::Integer(493));
+        assert_eq!(v("0x1F\n"), Value::Integer(31));
+    }
+
+    #[test]
     fn int_overflow_is_plain_text_and_out_of_range() {
         let text = "99999999999999999999";
         assert_eq!(super::infer_plain(text), super::Plain::String(text.into()));

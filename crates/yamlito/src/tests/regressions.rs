@@ -56,6 +56,7 @@ fn remove_entry(source: &str, nth_mapping: usize, index: usize) -> String {
 fn e1_insert_first_into_compact_mapping() {
     let out = insert_entry("- a: 1\n  b: 2\n- c: 3\n", 0, 0);
     assert_means(&out, "- new: 7\n  a: 1\n  b: 2\n- c: 3\n");
+    assert_eq!(out, "- new: 7\n  a: 1\n  b: 2\n- c: 3\n");
 }
 
 #[test]
@@ -69,19 +70,23 @@ fn e1_insert_first_into_compact_sequence() {
         &crate::LayoutOptions::default(),
     )
     .unwrap();
-    assert_means(&tree.emit(), "- - 7\n  - a\n  - b\n");
+    let out = tree.emit();
+    assert_means(&out, "- - 7\n  - a\n  - b\n");
+    assert_eq!(out, "- - 7\n  - a\n  - b\n");
 }
 
 #[test]
 fn e2_remove_only_entry_of_compact_mapping() {
     let out = remove_entry("- a: 1\n- c: 3\n", 1, 0);
     assert_means(&out, "- a: 1\n- {}\n");
+    assert_eq!(out, "- a: 1\n- {}\n");
 }
 
 #[test]
 fn e2_remove_only_entry_after_document_start() {
     let out = remove_entry("---\na: 1\n", 0, 0);
     assert_means(&out, "--- {}\n");
+    assert_eq!(out, "--- {}\n");
 }
 
 #[test]
@@ -95,11 +100,13 @@ fn e3_append_before_document_marker() {
 fn e4_append_after_keep_chomped_block_scalar() {
     let out = insert_entry("a: |+\n  text\n\n", 0, 1);
     assert_means(&out, "a: \"text\\n\\n\"\nnew: 7\n");
+    assert_eq!(out, "a: |+\n  text\n\nnew: 7\n");
 }
 
 #[test]
 fn e4_append_after_block_scalar_keeps_final_newline() {
     let out = insert_entry("a: |\n  text\n", 0, 1);
+    assert_means(&out, "a: |\n  text\nnew: 7\n");
     assert_eq!(out, "a: |\n  text\nnew: 7\n");
 }
 
@@ -107,12 +114,14 @@ fn e4_append_after_block_scalar_keeps_final_newline() {
 fn e5_insert_after_block_scalar_entry_in_nested_mapping() {
     let out = insert_entry("- aaa: |\n    xxx\n  bbb: |\n    xxx\n", 0, 1);
     assert_means(&out, "- aaa: \"xxx\\n\"\n  new: 7\n  bbb: \"xxx\\n\"\n");
+    assert_eq!(out, "- aaa: |\n    xxx\n  new: 7\n  bbb: |\n    xxx\n");
 }
 
 #[test]
 fn e9_inserted_entry_owns_its_indent() {
     let (mut tree, map) = nth_node("k:\n  k: v\n", SyntaxKind::BLOCK_MAPPING, 1);
-    insert_member(
+    let original = tree.clone();
+    let live = insert_member(
         &mut tree,
         &map,
         0,
@@ -121,11 +130,21 @@ fn e9_inserted_entry_owns_its_indent() {
         &crate::LayoutOptions::default(),
     )
     .unwrap();
-    let reparsed = crate::parse(&tree.emit()).expect("output parses");
+    assert_eq!(tree.emit(), "k:\n  new: 7\n  k: v\n");
+    assert_eq!(live.kind(), SyntaxKind::BLOCK_MAPPING);
+    let new_map = live;
     assert_eq!(
-        crate::debug::cst_string(&tree),
-        crate::debug::cst_string(&reparsed)
+        new_map.parent().map(|parent| parent.kind()),
+        Some(SyntaxKind::BLOCK_MAPPING_ENTRY),
+        "the returned node is the inner mapping at its expected path"
     );
+    crate::tests::common::check_locality(&original, &map, &tree, &new_map)
+        .expect("the inserted entry stays inside the inner mapping");
+    let first_entry = new_map
+        .children()
+        .find(|child| child.kind() == SyntaxKind::BLOCK_MAPPING_ENTRY)
+        .expect("the mapping has an entry");
+    assert_eq!(first_entry.text().to_string(), "  new: 7");
 }
 
 #[test]
@@ -415,9 +434,18 @@ fn c1_clear_existing_leading_comment_nested() {
 #[test]
 fn c2_leading_comment_on_first_entry_of_compact_mapping() {
     let (mut tree, entry) = nth_map_entry("- a: b\n", 0);
-    if entry.set_leading_comment(&mut tree, "x").is_ok() {
-        assert_means(&tree.emit(), "- a: b\n");
-    }
+    let err = entry
+        .set_leading_comment(&mut tree, "x")
+        .expect_err("a compact collection's first entry has no leading slot");
+    assert!(
+        matches!(
+            err.kind,
+            crate::ast::CommentErrorKind::NoSlot { instead: None }
+        ),
+        "{err:?}"
+    );
+    assert!(err.message.contains("does not start its line"), "{err}");
+    assert_eq!(tree.emit(), "- a: b\n");
 }
 
 #[test]
@@ -430,9 +458,18 @@ fn c2_leading_comment_on_first_item_of_compact_sequence() {
         .nth(1)
         .unwrap();
     let mut edited = tree.clone();
-    if entry.set_leading_comment(&mut edited, "x").is_ok() {
-        assert_means(&edited.emit(), "- - foo\n");
-    }
+    let err = entry
+        .set_leading_comment(&mut edited, "x")
+        .expect_err("a compact collection's first item has no leading slot");
+    assert!(
+        matches!(
+            err.kind,
+            crate::ast::CommentErrorKind::NoSlot { instead: None }
+        ),
+        "{err:?}"
+    );
+    assert!(err.message.contains("does not start its line"), "{err}");
+    assert_eq!(edited.emit(), "- - foo\n");
 }
 
 #[test]
@@ -445,14 +482,14 @@ fn c3_trailing_comment_reads_back_on_entry_with_nested_value() {
             .unwrap()
     };
     let mut edited = tree.clone();
-    if outer(&tree)
+    outer(&tree)
         .set_trailing_comment(&mut edited, "note")
-        .is_ok()
-    {
-        assert_means(&edited.emit(), "- - a\n  - b\n- c\n");
-        let reparsed = crate::parse(&edited.emit()).unwrap();
-        assert_eq!(outer(&reparsed).trailing_comment().as_deref(), Some("note"));
-    }
+        .expect("the outer item accepts a trailing comment");
+    let output = edited.emit();
+    assert_means(&output, "- - a\n  - b\n- c\n");
+    assert_eq!(output, "- - a # note\n  - b\n- c\n");
+    let reparsed = crate::parse(&output).unwrap();
+    assert_eq!(outer(&reparsed).trailing_comment().as_deref(), Some("note"));
 }
 
 #[test]
@@ -1039,7 +1076,11 @@ fn r1_child() {
 fn r1_deep_nesting_is_an_error_not_an_abort() {
     for shape in ["flow", "sequence"] {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "tests::known_bugs::r1_child", "--test-threads=1"])
+            .args([
+                "--exact",
+                "tests::regressions::r1_child",
+                "--test-threads=1",
+            ])
             .env(R1_CHILD, shape)
             .output()
             .expect("spawn test binary");
@@ -1244,8 +1285,6 @@ fn v3_a_tag_that_does_not_fit_parses_is_readable_and_survives_edits() {
         "first: 0\na: !!map\n  - 1\n  - 2\n  - 3\nb: !!int abc\nc: !e!undefined x\nd: &x\n  !!seq {}\ne: null\n"
     );
     assert_eq!(tags(&tree), ["!!map", "!!int", "!e!undefined", "!!seq"]);
-    let reparsed = crate::parse(&tree.emit()).unwrap();
-    assert!(crate::tests::common::same_shape(&tree, &reparsed));
 
     let live = root(&tree);
     remove_member(&mut tree, live.syntax(), 2).unwrap();
