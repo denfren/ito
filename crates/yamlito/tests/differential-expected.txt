@@ -1,5 +1,5 @@
 # Inputs where yamlito and a reference parser disagree, as `<input> <kind>`.
-# Generated: YAMLITO_BLESS=1 cargo test --test differential
+# Generated: YAMLITO_BLESS=1 cargo test -p yamlito --test conformance
 # Kinds: accept-vs-saphyr, reject-vs-saphyr, accept-vs-libyaml,
 # reject-vs-libyaml (yamlito accepts / rejects, the reference does the
 # opposite), value-vs-libyaml (both accept, values differ).

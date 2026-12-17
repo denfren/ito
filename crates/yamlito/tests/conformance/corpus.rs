@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 const HEADER: &str = "# Corpus files that fail today, as `<path> <kind>`.\n\
-    # Generated: YAMLITO_BLESS=1 cargo test --test corpus\n\
+    # Generated: YAMLITO_BLESS=1 cargo test -p yamlito --test conformance\n\
     # Kinds: false-reject, decode-error, false-accept.\n";
 
 #[test]

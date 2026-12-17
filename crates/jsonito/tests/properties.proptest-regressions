@@ -1,7 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc d9785013f497663746d322c06057f25b064fe21d74f7dcb0ec728a3fba0bf5ee # shrinks to v = Object {"a": Object {"a": String("")}, "key": Null}, seed = 9586946901641742244, cuts = [(Index(3398084434630706877), '{'), (Index(6886784454184899270), '{')], picks = [Index(6148914691236517206), Index(0), Index(0), Index(15372286728091293014), Index(0), Index(0)]

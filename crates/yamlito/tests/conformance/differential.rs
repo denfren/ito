@@ -4,7 +4,7 @@ use serde_json::Value as Json;
 use yamlito::Value;
 
 const HEADER: &str = "# Inputs where yamlito and a reference parser disagree, as `<input> <kind>`.\n\
-    # Generated: YAMLITO_BLESS=1 cargo test --test differential\n\
+    # Generated: YAMLITO_BLESS=1 cargo test -p yamlito --test conformance\n\
     # Kinds: accept-vs-saphyr, reject-vs-saphyr, accept-vs-libyaml,\n\
     # reject-vs-libyaml (yamlito accepts / rejects, the reference does the\n\
     # opposite), value-vs-libyaml (both accept, values differ).\n";

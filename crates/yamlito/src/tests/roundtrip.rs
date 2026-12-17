@@ -529,3 +529,61 @@ proptest! {
         prop_assert_eq!(tree.emit(), text.clone(), "emit != source for {:?}", text);
     }
 }
+
+fn assert_invalid_tag_refused(result: Result<String, crate::BuildError>) {
+    assert_eq!(
+        result,
+        Err(crate::BuildError::InvalidTag { tag: "x".into() })
+    );
+}
+
+#[test]
+fn regression_seed_cac64_tagged_null_is_refused() {
+    let v = Value::Tagged("x".into(), Box::new(Value::Null));
+    assert_invalid_tag_refused(v.to_yaml_string());
+    assert!(matches!(
+        v.build(),
+        Err(crate::BuildError::InvalidTag { .. })
+    ));
+}
+
+#[test]
+fn regression_seed_9cdf_tagged_null_multi_document_is_refused() {
+    let v = Value::Tagged("x".into(), Box::new(Value::Null));
+    assert_invalid_tag_refused(Value::to_multi_string(&[v]));
+}
+
+#[test]
+fn regression_seed_ebc91_tagged_null_at_default_layout_is_refused() {
+    let v = Value::Tagged("x".into(), Box::new(Value::Null));
+    let layout = LayoutOptions::default();
+    assert_invalid_tag_refused(v.to_yaml_string_with(&layout));
+    assert!(matches!(
+        v.build_with(&layout),
+        Err(crate::BuildError::InvalidTag { .. })
+    ));
+}
+
+#[test]
+fn regression_seed_131ef_array_key_round_trips_at_default_layout() {
+    let v = Value::Object(vec![(
+        Value::Array(vec![Value::String("-[".into())]),
+        Value::Null,
+    )]);
+    let layout = LayoutOptions::default();
+    let text = v.to_yaml_string_with(&layout).unwrap();
+    let tree = crate::parse(&text)
+        .unwrap_or_else(|e| panic!("parse failed for {text:?} ({layout:?}): {e:?}"));
+    assert_eq!(tree.emit(), text, "emit != source");
+    let back = Value::from_tree(&tree)
+        .unwrap_or_else(|e| panic!("from_tree failed for {text:?} ({layout:?}): {e}"));
+    assert_eq!(back, v, "round-trip mismatch via {text:?}");
+    assert_eq!(v.build_with(&layout).unwrap().emit(), text);
+
+    let options = crate::DecodeOptions {
+        expand_aliases: false,
+        ..crate::DecodeOptions::default()
+    };
+    let back = Value::from_tree_with(&tree, &options).unwrap();
+    assert_eq!(back, v);
+}

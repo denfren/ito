@@ -646,7 +646,7 @@ fn load_known() -> Known {
 }
 
 fn blessing() -> bool {
-    std::env::var_os("HCLITO_BLESS").is_some()
+    std::env::var_os("HCLITO_BLESS").is_some_and(|v| v == "1")
 }
 
 fn bless_file(edit: impl FnOnce(&mut Vec<String>)) {
@@ -656,6 +656,11 @@ fn bless_file(edit: impl FnOnce(&mut Vec<String>)) {
     let mut lines: Vec<String> = read(&path).lines().map(String::from).collect();
     edit(&mut lines);
     std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+}
+
+fn bless_and_fail(edit: impl FnOnce(&mut Vec<String>)) -> ! {
+    bless_file(edit);
+    panic!("known-failures.txt rewritten; review the diff and re-run without HCLITO_BLESS");
 }
 
 #[test]
@@ -722,7 +727,7 @@ fn fixtures_match_labels() {
     let new: Vec<_> = actual.difference(&expected).collect();
     let stale: Vec<_> = expected.difference(actual).collect();
     if blessing() {
-        bless_file(|lines| {
+        bless_and_fail(|lines| {
             lines.retain(|l| {
                 !stale
                     .iter()
@@ -732,7 +737,6 @@ fn fixtures_match_labels() {
                 lines.push(format!("{c} {i} -- TODO triage"));
             }
         });
-        return;
     }
     assert!(
         new.is_empty(),
@@ -839,7 +843,7 @@ fn mutants_agree_with_the_reference_parser() {
         }
     }
     if blessing() {
-        bless_file(|lines| {
+        bless_and_fail(|lines| {
             lines.retain(|l| {
                 !stale
                     .iter()
@@ -849,7 +853,6 @@ fn mutants_agree_with_the_reference_parser() {
                 lines.push(format!("{c} {i} -- TODO triage"));
             }
         });
-        return;
     }
     assert!(
         new.is_empty(),
@@ -947,7 +950,7 @@ fn mutants_agree_with_hcl_rs() {
         ("mutant_false_reject", false_reject),
     ];
     if blessing() {
-        bless_file(|lines| {
+        bless_and_fail(|lines| {
             for (name, got) in &counts {
                 let prefix = format!("ratchet {name} ");
                 let line = |reason: &str| format!("{prefix}{got} -- {reason}");
@@ -960,7 +963,6 @@ fn mutants_agree_with_hcl_rs() {
                 }
             }
         });
-        return;
     }
     let limit = |name: &str| *known.ratchets.get(name).unwrap_or(&0);
     for (name, got) in counts {

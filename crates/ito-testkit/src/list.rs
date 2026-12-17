@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 pub fn blessing(env_var: &str) -> bool {
-    std::env::var_os(env_var).is_some()
+    std::env::var_os(env_var).is_some_and(|v| v == "1")
 }
 
 pub fn read_list(path: &Path) -> BTreeSet<String> {
@@ -34,7 +34,10 @@ pub fn check_list_with(
             text.push('\n');
         }
         std::fs::write(path, text).expect("write list");
-        return;
+        panic!(
+            "rewrote {} from {env_var}; review the diff and re-run without {env_var}",
+            path.display()
+        );
     }
     let expected = read_list(path);
     let render = |set: &mut dyn Iterator<Item = &String>| {

@@ -878,3 +878,73 @@ proptest! {
         }
     }
 }
+
+fn regression_index(raw: usize, len: usize) -> usize {
+    (((len as u128) * (raw as u128)) >> usize::BITS) as usize
+}
+
+#[test]
+fn regression_seed_d978_edits_never_worsen_a_broken_tree() {
+    let v: Value = serde_json::from_str(r#"{"a":{"a":""},"key":null}"#).unwrap();
+    let seed = 9586946901641742244u64;
+    let cuts = [
+        (3398084434630706877usize, '{'),
+        (6886784454184899270usize, '{'),
+    ];
+    let picks = [6148914691236517206usize, 0, 0, 15372286728091293014, 0, 0];
+    let mut chars: Vec<char> = styled(&v, seed, true).chars().collect();
+    for (raw, c) in cuts {
+        if chars.is_empty() {
+            break;
+        }
+        let i = regression_index(raw, chars.len());
+        match seed.wrapping_add(i as u64) % 3 {
+            0 => {
+                chars.remove(i);
+            }
+            1 => chars.insert(i, c),
+            _ => chars[i] = c,
+        }
+    }
+    let src: String = chars.into_iter().collect();
+    let (mut tree, errors) = crate::parse_recover(&src);
+    assert_eq!(tree.emit(), src);
+    let mut budget = errors.len();
+    for (n, raw) in picks.iter().enumerate() {
+        let mut paths: Vec<Vec<P>> = Vec::new();
+        let lenient = crate::DecodeOptions::default().with_skip_errors(true);
+        match Jv::from_tree_with(&tree, &lenient) {
+            Ok(val) => jv_paths(&val, &mut Vec::new(), &mut paths),
+            Err(_) => paths.push(Vec::new()),
+        }
+        let p = &paths[regression_index(*raw, paths.len())];
+        let segs = segs(p);
+        let before = tree.emit();
+        let _ = match n % 6 {
+            0 => set(&mut tree, &segs, "[1, {\"k\": null}]", &Default::default()),
+            1 => insert_member(
+                &mut tree,
+                &segs,
+                &format!("n{n}"),
+                "1",
+                None,
+                &Default::default(),
+            ),
+            2 => insert_element(&mut tree, &segs, "2", Some(0), &Default::default()),
+            3 => remove(&mut tree, &segs),
+            4 => crate::edit::sort_members(&mut tree, &segs, crate::edit::SortOrder::Ascending),
+            _ => edit::move_element(&mut tree, &[&segs[..], &[Seg::Index(0)]].concat(), 1),
+        };
+        let _ =
+            crate::tests::common::set_comment(&mut tree, &segs, crate::CommentSlot::Leading, "c");
+        let _ =
+            crate::tests::common::set_comment(&mut tree, &segs, crate::CommentSlot::Trailing, "t");
+        let after = tree.emit();
+        let now = crate::parse_recover(&after).1.len();
+        assert!(
+            now <= budget,
+            "{before:?} -> {after:?}: {now} errors > {budget}"
+        );
+        budget = budget.max(now).min(budget);
+    }
+}

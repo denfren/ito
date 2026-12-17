@@ -212,7 +212,7 @@ pub fn run_corpus(name: &str, decode: impl Fn(&[u8]) -> Outcome) {
         name,
         &format!(
             "# Known failures for `{name}` against toml-test ({SPEC_LIST}).\n\
-             # One corpus-relative path per line. Regenerate: TOMLITO_BLESS=1 cargo test --test {name}\n"
+             # One corpus-relative path per line. Regenerate: TOMLITO_BLESS=1 cargo test --test conformance\n"
         ),
         &failing,
     );

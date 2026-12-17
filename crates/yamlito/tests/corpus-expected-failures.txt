@@ -1,5 +1,5 @@
 # Corpus files that fail today, as `<path> <kind>`.
-# Generated: YAMLITO_BLESS=1 cargo test --test corpus
+# Generated: YAMLITO_BLESS=1 cargo test -p yamlito --test conformance
 # Kinds: false-reject, decode-error, false-accept.
 eemeli-yaml/pr104/billion-laughs.yml decode-error
 eemeli-yaml/pr104/case1.yml decode-error

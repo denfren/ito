@@ -1,2 +1,9 @@
 [profile.default]
 slow-timeout = { period = "120s", terminate-after = 10 }
+
+[test-groups]
+scaling = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'test(/(scaling::|duplicates_scale_linearly)/)'
+test-group = 'scaling'

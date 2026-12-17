@@ -23,7 +23,7 @@ fn differential_accept_reject() {
     }
     check_known_failures(
         "differential",
-        "# tomlito vs `toml` crate disagreements (accept/reject or decoded value).\n# Regenerate: TOMLITO_BLESS=1 cargo test --test oracle\n",
+        "# tomlito vs `toml` crate disagreements (accept/reject or decoded value).\n# Regenerate: TOMLITO_BLESS=1 cargo test --test conformance\n",
         &diff,
     );
 }

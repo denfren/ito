@@ -539,6 +539,44 @@ mod tests {
     }
 
     #[test]
+    fn children_table() {
+        let t =
+            parse(r#"{"a": {"x": 1, "y": 2}, "arr": [1, 2, 3], "s": 1, "d": 1, "d": 2}"#).unwrap();
+        let key = |s: &str| vec![SegBuf::from(s)];
+        let cases: Vec<(Vec<Seg<'_>>, Children)> = vec![
+            (
+                vec![],
+                Children::Paths(vec![
+                    key("a"),
+                    key("arr"),
+                    key("s"),
+                    vec![SegBuf::Index(3)],
+                    vec![SegBuf::Index(4)],
+                ]),
+            ),
+            (
+                vec![Seg::key("a")],
+                Children::Paths(vec![key("x"), key("y")]),
+            ),
+            (
+                vec![Seg::key("arr")],
+                Children::Paths(vec![
+                    vec![SegBuf::Index(0)],
+                    vec![SegBuf::Index(1)],
+                    vec![SegBuf::Index(2)],
+                ]),
+            ),
+            (vec![Seg::key("s")], Children::Leaf(crate::NodeKind::Scalar)),
+            (vec![Seg::key("s"), Seg::key("x")], Children::Missing),
+            (vec![Seg::key("nope")], Children::Missing),
+        ];
+
+        for (path, want) in cases {
+            assert_eq!(children(&t, &path), Ok(want), "{path:?}");
+        }
+    }
+
+    #[test]
     fn typed_views_cast_by_kind() {
         let t = parse("{\"a\": 1}").unwrap();
         let o = documents(&t).next().unwrap().value().unwrap();

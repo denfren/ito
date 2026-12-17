@@ -379,3 +379,69 @@ pub(crate) fn locate(tree: &SyntaxTree, path: &[Seg<'_>]) -> Result<Located, Mis
     }
     Ok(located)
 }
+
+#[cfg(test)]
+mod children_tests {
+    use super::*;
+    use crate::parse;
+
+    #[derive(Debug)]
+    enum Want {
+        Paths(Vec<Vec<SegBuf>>),
+        Leaf(NodeKind),
+        Missing,
+    }
+
+    #[test]
+    fn children_table() {
+        let tree = parse(
+            "a:\n  x: 1\n  y: 2\narr: [1, 2, 3]\ns: 1\nanchored: &anc {b: 2}\naliased: *anc\n",
+        )
+        .unwrap();
+
+        let key = |s: &str| vec![SegBuf::from(s)];
+        let cases: Vec<(Vec<Seg<'_>>, Want)> = vec![
+            (
+                vec![],
+                Want::Paths(vec![
+                    key("a"),
+                    key("arr"),
+                    key("s"),
+                    key("anchored"),
+                    key("aliased"),
+                ]),
+            ),
+            (vec![Seg::key("a")], Want::Paths(vec![key("x"), key("y")])),
+            (vec![Seg::key("anchored")], Want::Paths(vec![key("b")])),
+            (
+                vec![Seg::key("arr")],
+                Want::Paths(vec![
+                    vec![SegBuf::Index(0)],
+                    vec![SegBuf::Index(1)],
+                    vec![SegBuf::Index(2)],
+                ]),
+            ),
+            (vec![Seg::key("s")], Want::Leaf(NodeKind::Scalar)),
+            (vec![Seg::key("aliased")], Want::Leaf(NodeKind::Alias)),
+            (vec![Seg::key("s"), Seg::key("x")], Want::Missing),
+            (vec![Seg::key("aliased"), Seg::key("b")], Want::Missing),
+            (vec![Seg::key("nope")], Want::Missing),
+            (vec![Seg::key("nope"), Seg::key("x")], Want::Missing),
+        ];
+
+        for (path, want) in cases {
+            let got = children(&tree, &path);
+            match want {
+                Want::Paths(want) => assert_eq!(got, Ok(Children::Paths(want)), "{path:?}"),
+                Want::Leaf(kind) => assert_eq!(got, Ok(Children::Leaf(kind)), "{path:?}"),
+                Want::Missing => assert_eq!(got, Ok(Children::Missing), "{path:?}"),
+            }
+        }
+
+        let dup = parse("k: 1\nk: 2\n").unwrap();
+        assert!(matches!(
+            children(&dup, &[Seg::key("k")]),
+            Err(PathError::AmbiguousKey(_))
+        ));
+    }
+}

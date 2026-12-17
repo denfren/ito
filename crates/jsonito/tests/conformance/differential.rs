@@ -49,7 +49,7 @@ fn fixtures_match_serde_json() {
     super::common::check_expected(
         "differential-expected-differences.txt",
         "# Fixtures where jsonito and serde_json disagree, as `<fixture> <kind>`.\n\
-         # Generated: JSONITO_BLESS=1 cargo test --test differential\n\
+         # Generated: JSONITO_BLESS=1 cargo test -p jsonito --test conformance\n\
          # Kinds: accept-vs-reject (jsonito accepts), reject-vs-accept, value.\n",
         actual,
     );

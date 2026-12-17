@@ -485,3 +485,61 @@ pub fn trivia_after(tree: &SyntaxTree, path: &[Seg<'_>]) -> Result<Option<Vec<St
 pub fn trivia_inside(tree: &SyntaxTree, path: &[Seg<'_>]) -> Result<Option<Vec<String>>, KeyError> {
     crate::edit::read_trivia(tree, path, crate::edit::Side::Inside)
 }
+
+#[cfg(test)]
+mod children_tests {
+    use super::*;
+    use crate::{Children, NodeKind, parse};
+
+    #[test]
+    fn children_table() {
+        let tree = parse(
+            "a = 1\narr = [10, 20, 30]\ninline = { x = 1, y = 2 }\n[sec]\nb = 2\n[sec.sub]\nc = 3\n[[aot]]\nn = 1\n[[aot]]\nn = 2\n",
+        )
+        .unwrap();
+        let key = |s: &str| vec![SegBuf::from(s)];
+        let cases: Vec<(Vec<Seg<'_>>, Children)> = vec![
+            (
+                vec![],
+                Children::Paths(vec![
+                    key("a"),
+                    key("arr"),
+                    key("inline"),
+                    key("sec"),
+                    key("aot"),
+                ]),
+            ),
+            (
+                vec![Seg::key("inline")],
+                Children::Paths(vec![key("x"), key("y")]),
+            ),
+            (
+                vec![Seg::key("arr")],
+                Children::Paths(vec![
+                    vec![SegBuf::Index(0)],
+                    vec![SegBuf::Index(1)],
+                    vec![SegBuf::Index(2)],
+                ]),
+            ),
+            (vec![Seg::key("a")], Children::Leaf(NodeKind::Scalar)),
+            (vec![Seg::key("a"), Seg::key("x")], Children::Missing),
+            (vec![Seg::key("nope")], Children::Missing),
+            (
+                vec![Seg::key("sec")],
+                Children::Paths(vec![key("b"), key("sub")]),
+            ),
+            (
+                vec![Seg::key("sec"), Seg::key("sub")],
+                Children::Paths(vec![key("c")]),
+            ),
+            (
+                vec![Seg::key("aot")],
+                Children::Paths(vec![vec![SegBuf::Index(0)], vec![SegBuf::Index(1)]]),
+            ),
+        ];
+
+        for (path, want) in cases {
+            assert_eq!(children(&tree, &path), Ok(want), "{path:?}");
+        }
+    }
+}
