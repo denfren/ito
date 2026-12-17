@@ -41,3 +41,36 @@ macro_rules! syntax_kind_split {
         }
     };
 }
+
+#[macro_export]
+macro_rules! ast_node_trait {
+    () => {
+        pub trait AstNode: Sized {
+            fn cast(node: SyntaxNode) -> Option<Self>;
+
+            fn syntax(&self) -> &SyntaxNode;
+
+            fn text_range(&self) -> ::rowan::TextRange {
+                self.syntax().text_range()
+            }
+        }
+    };
+}
+
+#[macro_export]
+macro_rules! ast_node {
+    ($(#[$m:meta])* $name:ident, $($kind:ident)|+) => {
+        $(#[$m])*
+        pub struct $name(pub(crate) SyntaxNode);
+
+        impl AstNode for $name {
+            fn cast(node: SyntaxNode) -> Option<Self> {
+                matches!(node.kind(), $(SyntaxKind::$kind)|+).then_some(Self(node))
+            }
+
+            fn syntax(&self) -> &SyntaxNode {
+                &self.0
+            }
+        }
+    };
+}

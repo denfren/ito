@@ -9,42 +9,48 @@ use itocore::{AmbiguousKey, IndexOutOfRange, InvalidInput, NotFound, Unsupported
 use crate::path::{Seg, SegBuf};
 use crate::syntax::{SyntaxKind, SyntaxNode, SyntaxToken, SyntaxTree};
 
-pub trait AstNode: Sized {
-    fn cast(node: SyntaxNode) -> Option<Self>;
+itocore::ast_node_trait!();
 
-    fn syntax(&self) -> &SyntaxNode;
-
-    fn text_range(&self) -> TextRange {
-        self.syntax().text_range()
-    }
-}
-
-macro_rules! node {
-    ($(#[$doc:meta])* $name:ident, $kind:ident) => {
-        $(#[$doc])*
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub struct $name(pub(crate) SyntaxNode);
-
-        impl AstNode for $name {
-            fn cast(n: SyntaxNode) -> Option<Self> {
-                (n.kind() == SyntaxKind::$kind).then(|| Self(n))
-            }
-
-            fn syntax(&self) -> &SyntaxNode {
-                &self.0
-            }
-        }
-    };
-}
-
-node!(Document, DOCUMENT);
-node!(Table, TABLE);
-node!(Header, HEADER);
-node!(Entry, ENTRY);
-node!(Key, KEY);
-node!(Scalar, SCALAR);
-node!(Array, ARRAY);
-node!(InlineTable, INLINE_TABLE);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Document,
+    DOCUMENT
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Table,
+    TABLE
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Header,
+    HEADER
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Entry,
+    ENTRY
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Key,
+    KEY
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Scalar,
+    SCALAR
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Array,
+    ARRAY
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    InlineTable,
+    INLINE_TABLE
+);
 
 pub fn root(tree: &SyntaxTree) -> Document {
     Document(tree.root().clone())

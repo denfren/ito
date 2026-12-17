@@ -154,7 +154,7 @@ impl Doc {
             .iter()
             .map(|t| format!("{}{}{}", l.indent, t, self.nl))
             .collect();
-        Ok(vec![(l.range, body)])
+        Ok(vec![splice(l.range, body)])
     }
 
     fn remove_leading(&self, p: &[P]) -> Result<Vec<Splice>, EditError> {
@@ -165,7 +165,7 @@ impl Doc {
         Ok(if l.comments.is_empty() {
             Vec::new()
         } else {
-            vec![(l.range, String::new())]
+            vec![splice(l.range, String::new())]
         })
     }
 
@@ -179,10 +179,10 @@ impl Doc {
         let t = trail(&anchor);
         let comment = comment.to_string();
         if let Some(tok) = &t.comment {
-            return Ok(vec![(erng(&tok.clone().into()), comment)]);
+            return Ok(vec![splice(erng(&tok.clone().into()), comment)]);
         }
         match t.insert {
-            Some(r) => Ok(vec![(r, format!(" {comment}"))]),
+            Some(r) => Ok(vec![splice(r, format!(" {comment}"))]),
             None => Err(no_slot(
                 "set",
                 CommentSlot::Trailing,
@@ -204,6 +204,6 @@ impl Doc {
         let start = t
             .gap
             .map_or(usize::from(tok.text_range().start()), |g| g.start);
-        Ok(vec![(start..end, String::new())])
+        Ok(vec![splice(start..end, String::new())])
     }
 }

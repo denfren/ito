@@ -6,7 +6,8 @@ Open implementation gaps, known differences and ideas. Remove items when resolve
 
 The four format crates (`yamlito`, `jsonito`, `tomlito`, `hclito`) share their core decisions (see `crates/yamlito/README.md#shared-format-crate-decisions`). Remaining accepted/deferred API differences:
 
-- **Path-reader error types:** `ast::get` returns `KeyError` in json/toml/hcl but `PathError` in yaml; json comment/trivia readers return `PathError` while its `ast::get` returns `KeyError`. Align on a shared `PathError` if a cross-format caller needs it.
+- **Path-reader error types:** `ast::get` returns `KeyError` in json/toml/hcl but `PathError` in yaml; json comment/trivia readers return `PathError` while its `ast::get` returns `KeyError`. A canonical shared `PathError`/`KeyError` is a breaking public error-shape decision; keep the per-crate enums until a cross-format caller or deliberate API alignment needs one.
+- **Layout error envelope:** json/toml/hcl wrap only `TooWide`, while yaml adds `IndentZero` and custom `Display`/`source` wording against a format-specific `MAX_WIDTH`; sharing one public `LayoutError` would be a breaking API alignment decision, so each crate owns its layout error for now.
 - **Sources above 4 GiB:** toml and hcl produce `ParseErrorKind::TooLarge` with a marked empty tree; json refuses with a `Syntax` error; yaml has no guard (`rowan` `TextSize` is `u32`). Adopt the toml/hcl shape consistently and add a yaml guard when large sources matter.
 - **`as_u64`:** available only on json/hcl `Number`; yaml/toml offer `as_i64`/`as_f64`. Decide whether to align.
 - **Public quoting helpers:** yaml, json and hcl expose a `quoting` module (`quote_string`, key formatting); toml has none. Add when a caller needs it.

@@ -268,7 +268,7 @@ impl Doc {
     ) -> Result<(), EditError> {
         let options = tree.options().clone();
         let old = tree.diagnostics(|| diagnose(&self.src, &options).1);
-        let (new, map) = commit::apply_splices(&self.src, vec![(range, text)])
+        let (new, map) = commit::apply_edits(&self.src, &[splice(range, text)])
             .map_err(|e| EditError::internal(format!("the trivia's range does not fit: {e}")))?;
         let (nt, diag) = diagnose(&new, &options);
         let check = commit::check(&old.keys, &diag.keys, &map);

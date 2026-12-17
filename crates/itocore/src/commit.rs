@@ -79,6 +79,17 @@ impl Splice {
         Self::replace(range, "")
     }
 
+    pub fn replace_len(range: Range<usize>, new_len: usize) -> Self {
+        Self::new(
+            crate::pos::text_range(range),
+            crate::pos::text_size(new_len),
+        )
+    }
+
+    pub fn insert_len(at: usize, new_len: usize) -> Self {
+        Self::replace_len(at..at, new_len)
+    }
+
     pub fn delta(&self) -> i64 {
         i64::from(u32::from(self.new_len)) - i64::from(u32::from(self.range.len()))
     }
@@ -421,5 +432,10 @@ mod tests {
         let (text, m) = apply_edits("abcd", &edits).unwrap();
         assert_eq!(text, "aXbYY");
         assert_eq!(m.map_offset(4.into()), Some(5.into()));
+        assert_eq!(
+            Splice::replace_len(2..4, 5),
+            Splice::new(crate::pos::text_range(2..4), 5.into())
+        );
+        assert_eq!(Splice::insert_len(3, 2).delta(), 2);
     }
 }

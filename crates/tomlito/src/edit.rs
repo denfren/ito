@@ -365,7 +365,11 @@ fn children_at(doc: &Doc, p: &[P], loc: Loc) -> Result<itocore::Children, EditEr
     })
 }
 
-type Splice = (Range<usize>, String);
+type Splice = itocore::TextEdit;
+
+fn splice(range: Range<usize>, text: impl Into<String>) -> Splice {
+    Splice::replace_range(range, text)
+}
 
 fn describe(path: &[P]) -> String {
     describe_buf(&bufs(path))
@@ -689,7 +693,7 @@ impl Doc {
     fn commit(&self, tree: &mut SyntaxTree, splices: Vec<Splice>) -> Result<(), EditError> {
         let options = tree.options().clone();
         let old = tree.diagnostics(|| diagnose(&self.src, &options).1);
-        let (new, map) = commit::apply_splices(&self.src, splices)
+        let (new, map) = commit::apply_edits(&self.src, &splices)
             .map_err(|e| EditError::internal(format!("the edit's ranges do not fit: {e}")))?;
         let (nt, diag) = diagnose(&new, &options);
         let check = commit::check(&old.keys, &diag.keys, &map);
@@ -951,9 +955,9 @@ impl Doc {
                 let Some(v) = ast::Entry(e).value() else {
                     return Err(EditError::internal("entry without a value"));
                 };
-                Ok(vec![(rng(v.syntax()), new.inline())])
+                Ok(vec![splice(rng(v.syntax()), new.inline())])
             }
-            Ok(Loc::Element(n)) => Ok(vec![(rng(&n), new.inline())]),
+            Ok(Loc::Element(n)) => Ok(vec![splice(rng(&n), new.inline())]),
             Ok(
                 loc @ (Loc::Root
                 | Loc::Section(_)
@@ -964,7 +968,7 @@ impl Doc {
 
             Err(EditError::NotFound(_) | EditError::IndexOutOfRange(_)) => {
                 match self.broken_at(p) {
-                    Some(b) => Ok(vec![(b.value_at..b.range.end, new.inline())]),
+                    Some(b) => Ok(vec![splice(b.value_at..b.range.end, new.inline())]),
                     None => self.upsert(p, new, None),
                 }
             }
@@ -1169,7 +1173,7 @@ impl Doc {
         if self.blank_style && !after.is_empty() && !starts_blank_line(after) {
             text.push_str(nl);
         }
-        (offset..offset, text)
+        splice(offset..offset, text)
     }
 
     fn entry_in(
@@ -1281,7 +1285,7 @@ impl Doc {
         if offset == self.src.len() && !before.is_empty() && !before.ends_with('\n') {
             text = format!("{nl}{}", lines.join(nl));
         }
-        Ok(vec![(offset..offset, text)])
+        Ok(vec![splice(offset..offset, text)])
     }
 
     fn sibling_style(&self) -> (String, String) {
@@ -1343,9 +1347,9 @@ impl Doc {
         let close = node.last_token().expect("brace");
         let inner = usize::from(open.text_range().end())..usize::from(close.text_range().start());
         if self.src[inner.clone()].trim().is_empty() && !self.src[inner.clone()].contains('\n') {
-            Ok(vec![(inner, format!(" {entry} "))])
+            Ok(vec![splice(inner, format!(" {entry} "))])
         } else {
-            Ok(vec![(inner.end..inner.end, format!("{entry} "))])
+            Ok(vec![splice(inner.end..inner.end, format!("{entry} "))])
         }
     }
 
@@ -1466,7 +1470,7 @@ impl Doc {
         if els.is_empty() {
             let open = node.first_token().expect("bracket");
             let at = usize::from(open.text_range().end());
-            return Ok(vec![(at..at, text.to_string())]);
+            return Ok(vec![splice(at..at, text.to_string())]);
         }
         Ok(self.list_insert(node, &els, index, text))
     }
@@ -1481,7 +1485,7 @@ impl Doc {
         let sep = self.list_sep(container, items);
         if index < items.len() {
             let at = comment_start(&items[index]);
-            return vec![(at..at, format!("{text}{sep}"))];
+            return vec![splice(at..at, format!("{text}{sep}"))];
         }
         self.list_append(container, items, items.len() - 1, text)
     }
@@ -1497,7 +1501,7 @@ impl Doc {
         let end = rng(item).end;
         let Some(comment) = crate::comments::trail(item).comment else {
             let sep = self.list_sep(container, items);
-            return vec![(end..end, format!("{sep}{text}"))];
+            return vec![splice(end..end, format!("{sep}{text}"))];
         };
 
         let mut next = item.next_sibling_or_token();
@@ -1515,9 +1519,9 @@ impl Doc {
         let comma = if has_comma { "," } else { "" };
         let mut out = Vec::new();
         if !has_comma {
-            out.push((end..end, ",".to_string()));
+            out.push(splice(end..end, ",".to_string()));
         }
-        out.push((at..at, format!("{}{indent}{text}{comma}", self.nl)));
+        out.push(splice(at..at, format!("{}{indent}{text}{comma}", self.nl)));
         out
     }
 
@@ -1627,7 +1631,7 @@ impl Doc {
                 let blank_before = self.src[start..b.range.start].trim().is_empty();
                 let end = line_end(&self.src, b.range.end);
                 let start = if blank_before { start } else { b.range.start };
-                return Ok(vec![(start..end, String::new())]);
+                return Ok(vec![splice(start..end, String::new())]);
             }
             other => other?,
         };
@@ -1688,7 +1692,7 @@ impl Doc {
             let Some((gb, ga)) = gaps else {
                 let start = line_start(&self.src, flat[a].start);
                 let end = line_end(&self.src, flat[b].end);
-                out.push((start..end, String::new()));
+                out.push(splice(start..end, String::new()));
                 continue;
             };
             let attached = itocore::trivia::attached_run_len(&gb.lines);
@@ -1696,7 +1700,7 @@ impl Doc {
                 &gb.lines, attached, &ga.lines, at_start, at_end, o,
             );
             let text = self.lines_text(&lines, ga.unterminated);
-            out.push((gb.range.start..ga.range.end, text));
+            out.push(splice(gb.range.start..ga.range.end, text));
         }
         out
     }
@@ -1711,23 +1715,23 @@ impl Doc {
             match &item.kind {
                 IKind::Table { node } => {
                     removed_tables.push(i);
-                    out.push((self.table_range(node), String::new()));
+                    out.push(splice(self.table_range(node), String::new()));
                 }
                 IKind::Entry { node, section } => {
                     if section.is_some_and(|s| removed_tables.contains(&s)) {
                         continue;
                     }
-                    out.push((self.line_range(node), String::new()));
+                    out.push(splice(self.line_range(node), String::new()));
                 }
             }
         }
 
-        out.sort_by_key(|s| s.0.start);
+        out.sort_by_key(|s| s.start);
         let mut merged: Vec<Splice> = Vec::new();
-        for (r, t) in out {
+        for edit in out {
             match merged.last_mut() {
-                Some((m, _)) if r.start <= m.end => m.end = m.end.max(r.end),
-                _ => merged.push((r, t)),
+                Some(m) if edit.start <= m.end => m.end = m.end.max(edit.end),
+                _ => merged.push(edit),
             }
         }
         merged
@@ -1808,7 +1812,7 @@ impl Doc {
             o,
         );
         let text = self.lines_text(&lines, false);
-        Some((gb.range.start..ga.range.end, text))
+        Some(splice(gb.range.start..ga.range.end, text))
     }
 
     fn remove_in_list(&self, node: &SyntaxNode, opts: Option<&RemoveOptions>) -> Vec<Splice> {
@@ -1834,7 +1838,7 @@ impl Doc {
                 &self.src[nr.end..inner.end]
             );
             if rest.chars().all(|c| c.is_whitespace() || c == ',') {
-                return vec![(inner, String::new())];
+                return vec![splice(inner, String::new())];
             }
         }
 
@@ -1904,10 +1908,10 @@ impl Doc {
             {
                 return vec![s];
             }
-            return vec![(line_start..after, String::new())];
+            return vec![splice(line_start..after, String::new())];
         }
         if comma {
-            return vec![(nr.start..end, String::new())];
+            return vec![splice(nr.start..end, String::new())];
         }
 
         let mut far = node.next_sibling_or_token();
@@ -1928,8 +1932,8 @@ impl Doc {
                 w = x.next_sibling_or_token();
             }
             return vec![
-                (nr.clone(), String::new()),
-                (erng(&c).start..cend, String::new()),
+                splice(nr.clone(), String::new()),
+                splice(erng(&c).start..cend, String::new()),
             ];
         }
 
@@ -1940,10 +1944,10 @@ impl Doc {
                 e.kind() == COMMENT && erng(&e).start >= prev_end && erng(&e).end <= nr.start
             });
             if !has_comment && between.contains(',') {
-                return vec![(prev_end..nr.end, String::new())];
+                return vec![splice(prev_end..nr.end, String::new())];
             }
         }
-        vec![(nr, String::new())]
+        vec![splice(nr, String::new())]
     }
 }
 

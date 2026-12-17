@@ -1,8 +1,7 @@
 use std::ops::Range;
 
 use itocore::commit::{ErrorKey, Splice, SpliceMap, check};
-use itocore::text_size;
-use rowan::{GreenNode, GreenToken, Language, NodeOrToken, TextRange, TextSize};
+use rowan::{GreenNode, GreenToken, Language, NodeOrToken};
 
 use crate::error::{
     EditError, Internal, InvalidInput, ParseError, ParseErrorKind, Unrepresentable,
@@ -50,12 +49,9 @@ pub(crate) fn rebuild(container: &SyntaxNode, ops: Vec<Op>) -> (GreenNode, Vec<S
         .map(|op| match op {
             Op::Insert(i, els) => {
                 let len: usize = els.iter().map(green_len).sum();
-                Splice::new(TextRange::empty(text_size(at(*i))), text_size(len))
+                Splice::insert_len(at(*i), len)
             }
-            Op::Delete(r) => Splice::new(
-                itocore::text_range(at(r.start)..at(r.end)),
-                TextSize::from(0),
-            ),
+            Op::Delete(r) => Splice::delete(at(r.start)..at(r.end)),
         })
         .collect();
     let mut out: Vec<Green> = Vec::new();

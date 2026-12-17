@@ -20,7 +20,7 @@ fn permute(src: &str, slots: &[Range<usize>], order: &[usize], tidy: bool) -> Ve
         } else {
             src[from.clone()].to_string()
         };
-        out.push((slot.clone(), text));
+        out.push(splice(slot.clone(), text));
     }
     out
 }
@@ -250,14 +250,14 @@ impl Doc {
                 }
             }
             text.push_str(&self.src[rng(&items[i])]);
-            out.push((start..rng(&items[j]).end, text));
+            out.push(splice(start..rng(&items[j]).end, text));
 
             match (&from.trail.comment, &slot.trail.comment) {
                 (Some(c), Some(old)) => {
-                    out.push((erng(&old.clone().into()), c.text().to_string()));
+                    out.push(splice(erng(&old.clone().into()), c.text().to_string()));
                 }
                 (Some(c), None) => match &slot.trail.insert {
-                    Some(r) => out.push((r.clone(), format!(" {}", c.text()))),
+                    Some(r) => out.push(splice(r.clone(), format!(" {}", c.text()))),
                     None => {
                         return Err(unsupported(
                             "an item with a comment after it would land where more content follows on the line",
@@ -271,7 +271,7 @@ impl Doc {
                         .gap
                         .as_ref()
                         .map_or(usize::from(old.text_range().start()), |g| g.start);
-                    out.push((start..end, String::new()));
+                    out.push(splice(start..end, String::new()));
                 }
                 (None, None) => {}
             }
@@ -374,7 +374,7 @@ impl Doc {
         {
             let key = ast::Entry(e.clone()).key().expect("an entry has a key");
             let part = key.parts().last().expect("a key has a part");
-            return Ok(vec![(erng(&part.into()), new_text)]);
+            return Ok(vec![splice(erng(&part.into()), new_text)]);
         }
         if matches!(loc, Loc::Root | Loc::InlineVirtual(..) | Loc::Element(_)) {
             return Err(EditError::unrepresentable(
@@ -393,7 +393,7 @@ impl Doc {
                 IKind::Table { node } => {
                     let key = ast::Table(node.clone()).key().expect("a section has a key");
                     if let Some(part) = key.parts().nth(part_index) {
-                        out.push((erng(&part.into()), new_text.clone()));
+                        out.push(splice(erng(&part.into()), new_text.clone()));
                     }
                 }
                 IKind::Entry { node, section } => {
@@ -409,7 +409,7 @@ impl Doc {
                     }
                     let key = ast::Entry(node.clone()).key().expect("an entry has a key");
                     if let Some(part) = key.parts().nth(part_index - header_parts) {
-                        out.push((erng(&part.into()), new_text.clone()));
+                        out.push(splice(erng(&part.into()), new_text.clone()));
                     }
                 }
             }

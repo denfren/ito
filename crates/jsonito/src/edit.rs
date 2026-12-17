@@ -1051,6 +1051,6 @@ fn permute(
         i64::from(u32::from(green.text_len())) - i64::from(u32::from(container.text_range().len()));
     let new_len = usize::try_from((end - start) as i64 + delta)
         .map_err(|_| Internal::new("a reorder changed the length inconsistently"))?;
-    let splice = Splice::new(itocore::text_range(start..end), itocore::text_size(new_len));
+    let splice = Splice::replace_len(start..end, new_len);
     install(tree, container, (green, vec![splice]), "reorder")
 }

@@ -9,7 +9,7 @@ The cross-format design rules live in [`crates/yamlito/README.md#shared-format-c
 ## Contents
 
 - `comment` — `CommentSlot` (`Leading`/`Key`/`Trailing`), `CommentError`, `CommentErrorKind`, `CommentHint`, `check_comment_text`. Implementations of the shared comment reader/writer contract; format crates supply the placement model.
-- `commit` — `TextEdit` (`replace`/`replace_range`/`insert`/`delete`), `apply_edits`/`apply_splices`, and the edit commit check used after every edit. It compares errors before/after by kind, message hash and splice-adjusted offset (not by count), and maps offsets through non-overlapping sorted splices. A format crate builds candidate text, re-parses under the tree's options, and installs the re-parsed tree only if no new error is introduced.
+- `commit` — `TextEdit` (`replace`/`replace_range`/`insert`/`delete`), `Splice` constructors (including `replace_len`/`insert_len` for tree-based edits), `apply_edits`/`apply_splices`, and the edit commit check used after every edit. It compares errors before/after by kind, message hash and splice-adjusted offset (not by count), and maps offsets through non-overlapping sorted splices. A format crate builds candidate text, re-parses under the tree's options, and installs the re-parsed tree only if no new error is introduced.
 - `error` — format-agnostic error pieces embedded by crate `EditError`/`KeyError` types:
   - `Classify`/`ErrorClass` categorization;
   - `NotFound`, `IndexOutOfRange`, `WrongKind`, `NodeKind`, `InputKind`;
@@ -25,7 +25,7 @@ The cross-format design rules live in [`crates/yamlito/README.md#shared-format-c
 - `pos` — byte positions and ranges: `TextSize`/`TextRange`/`TextLen` (`text-size` types), `line_col`, `text_range`, `text_size`, `word_range`, `LineCol`.
 - `text` — dependency-free text helpers with explicit `LineBreakPolicy` (`LfAndCrLf` for TOML/HCL/JSON edits vs `LfCrLfAndCr` for YAML): `bom_len`/`BOM`, `line_break_len[_at]`, `line_start`, `line_end`, `after_line`, `line_ending`, `lines_with_breaks`, `split_lines[_exact]`, `indent_at[_line_start]`, `column[_from_line_start]`, `shorten`/`excerpt`. Keeps format-specific newline policies local rather than silently normalizing bytes.
 - `trivia` — `RemoveOptions` (`comment`, `blank_before`, `blank_after`) with `BlankPolicy`, `TriviaError`, `TriviaErrorKind` (`NoGap`, `NotTrivia`, `ChangesValue`, `LineBreak`, `StaleHandle`, `Rejected`), `check_trivia_lines`; line-lexer helpers `trivia_line_col`, `not_trivia_in_lines`, `check_trivia_lines_with`; plus shared blank-line tidying helpers used by format removal code. Trivia reads/writes are lines without line ends (`""` is a blank line, `{}` clears); writes must lex as whitespace/comments and leave decoded meaning unchanged.
-- `cst` (macros only) — `rowan_language!`, `emit_tokens!`, `syntax_kind_split!` expand in the format crates so `itocore` itself never depends on `rowan`.
+- `cst` (macros only) — `rowan_language!`, `emit_tokens!`, `syntax_kind_split!`, `ast_node_trait!` and `ast_node!` expand in the format crates so `itocore` itself never depends on `rowan`; HCL's `Ctx`/absolute-offset AST stays local.
 
 ## Contracts and guidance
 
