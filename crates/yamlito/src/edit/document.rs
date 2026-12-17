@@ -81,7 +81,7 @@ pub fn remove_document(tree: &mut SyntaxTree, index: usize) -> Result<(), EditEr
             start = usize::from(newline.text_range().start());
         }
     }
-    let mut patches = vec![Patch::replace(start..end, "")];
+    let mut patches = vec![Patch::replace_range(start..end, "")];
     let nl = stream.nl;
     if let Some(after) = after {
         let open_end = before.is_some_and(|b| !b.explicit_end);
@@ -635,7 +635,7 @@ impl StreamText {
             }
         }
         let end = last.next.unwrap_or(last.end);
-        Ok((Patch::replace(first.lead.start..end, out), trimmed))
+        Ok((Patch::replace_range(first.lead.start..end, out), trimmed))
     }
 
     fn commit_reorder(

@@ -1158,7 +1158,7 @@ impl Site {
             comments.push(gained.to_string());
         }
         comments.sort();
-        let patch = Patch::replace(layout.range.clone(), layout.text.clone());
+        let patch = Patch::replace_range(layout.range.clone(), layout.text.clone());
         replace_text(tree, vec![patch], |old, new| {
             let replaced = Compare::replace(old, new, &self.holder, self.slot, &layout.dropped)?;
             let props: Vec<(SyntaxKind, String)> = prop_tokens(&replaced.props)

@@ -17,6 +17,41 @@ impl<K> ErrorKey<K> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextEdit {
+    pub start: usize,
+
+    pub end: usize,
+
+    pub text: String,
+}
+
+impl TextEdit {
+    pub fn replace(start: usize, end: usize, text: impl Into<String>) -> Self {
+        Self {
+            start,
+            end,
+            text: text.into(),
+        }
+    }
+
+    pub fn replace_range(range: Range<usize>, text: impl Into<String>) -> Self {
+        Self::replace(range.start, range.end, text)
+    }
+
+    pub fn insert(at: usize, text: impl Into<String>) -> Self {
+        Self::replace(at, at, text)
+    }
+
+    pub fn delete(start: usize, end: usize) -> Self {
+        Self::replace(start, end, "")
+    }
+
+    pub fn range(&self) -> Range<usize> {
+        self.start..self.end
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Splice {
     pub range: TextRange,
@@ -114,6 +149,10 @@ impl SpliceMap {
         let new = i64::from(u32::from(old)) + self.cum[idx];
         u32::try_from(new).ok().map(TextSize::new)
     }
+}
+
+pub fn apply_edits(src: &str, edits: &[TextEdit]) -> Result<(String, SpliceMap), SpliceError> {
+    apply_splices(src, edits.iter().map(|e| (e.start..e.end, e.text.as_str())))
 }
 
 pub fn apply_splices<S: AsRef<str>>(
@@ -369,5 +408,18 @@ mod tests {
         let (text, m) = apply_splices(src, [(6..7, "2")]).unwrap();
         assert_eq!(text, "{\"a\": 2, \"b\": 1}");
         assert!(check(&[at("junk", 6)], &[], &m).is_ok());
+    }
+
+    #[test]
+    fn text_edits_apply_and_map() {
+        let edits = [
+            TextEdit::insert(1, "X"),
+            TextEdit::replace_range(3..4, "YY"),
+            TextEdit::delete(2, 3),
+        ];
+        assert_eq!(edits[1].range(), 3..4);
+        let (text, m) = apply_edits("abcd", &edits).unwrap();
+        assert_eq!(text, "aXbYY");
+        assert_eq!(m.map_offset(4.into()), Some(5.into()));
     }
 }

@@ -289,7 +289,7 @@ pub(crate) fn remove(node: &SyntaxNode, index: usize, kind: FlowKind, nl: &str) 
     let entry = positions[index];
 
     if positions.len() == 1 {
-        return vec![Patch::replace(range_of(node), kind.empty)];
+        return vec![Patch::replace_range(range_of(node), kind.empty)];
     }
 
     let is_comma = |i: usize| is_token(children.get(i), SyntaxKind::COMMA);
@@ -306,7 +306,7 @@ pub(crate) fn remove(node: &SyntaxNode, index: usize, kind: FlowKind, nl: &str) 
     let patch = |range: std::ops::Range<usize>, text: &str| {
         let start = usize::from(children[range.start].text_range().start());
         let end = usize::from(children[range.end - 1].text_range().end());
-        Patch::replace(start..end, text)
+        Patch::replace_range(start..end, text)
     };
 
     let mut after = entry + 1;

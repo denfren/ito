@@ -1,4 +1,4 @@
-use itocore::trivia::{first_token_difference, not_trivia};
+use itocore::trivia::{first_token_difference, not_trivia_in_lines};
 use itocore::{TriviaError, TriviaErrorKind};
 
 use crate::edit::TriviaOptions;
@@ -224,22 +224,6 @@ pub(crate) fn read_gap(gap: &Gap) -> Vec<String> {
     }
 }
 
-fn locate_offset(lines: &[String], eol: &str, off: usize) -> (usize, usize) {
-    let mut start = 0;
-    for (i, l) in lines.iter().enumerate() {
-        let end = start + l.len();
-        if off <= end || i + 1 == lines.len() {
-            let col = l
-                .char_indices()
-                .take_while(|(b, _)| start + b < off)
-                .count();
-            return (i + 1, col + 1);
-        }
-        start = end + eol.len();
-    }
-    (1, 1)
-}
-
 fn lex_trivia(
     lines: &[String],
     eol: &str,
@@ -249,15 +233,8 @@ fn lex_trivia(
     let mut out = Vec::new();
     let mut pos = 0;
     while pos < text.len() {
-        let not_trivia = |off: usize, found: &str, hint: &str| {
-            let (line, col) = locate_offset(lines, eol, off);
-            not_trivia(
-                line,
-                col,
-                found,
-                format!("line {line}, column {col}: {hint}"),
-            )
-        };
+        let not_trivia =
+            |off: usize, found: &str, hint: &str| not_trivia_in_lines(lines, eol, off, found, hint);
         match lex(text, pos) {
             Ok(Some((k, end))) => {
                 let tok = &text[pos..end];
@@ -265,7 +242,7 @@ fn lex_trivia(
                     WHITESPACE | NEWLINE => {}
                     LINE_COMMENT | BLOCK_COMMENT if opts.comments => {}
                     LINE_COMMENT | BLOCK_COMMENT => {
-                        let (line, col) = locate_offset(lines, eol, pos);
+                        let (line, col) = itocore::trivia::trivia_line_col(lines, eol, pos);
                         return Err(itocore::trivia::comments_disabled(
                             line,
                             col,

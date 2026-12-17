@@ -161,6 +161,52 @@ pub fn check_trivia_lines(lines: &[String]) -> Result<(), TriviaError> {
     }
 }
 
+pub fn trivia_line_col(lines: &[String], eol: &str, off: usize) -> (usize, usize) {
+    let mut start = 0;
+    for (i, l) in lines.iter().enumerate() {
+        let end = start + l.len();
+        if off <= end || i + 1 == lines.len() {
+            let col = l
+                .char_indices()
+                .take_while(|(b, _)| start + b < off)
+                .count();
+            return (i + 1, col + 1);
+        }
+        start = end + eol.len();
+    }
+    (1, 1)
+}
+
+pub fn not_trivia_in_lines(
+    lines: &[String],
+    eol: &str,
+    off: usize,
+    found: &str,
+    hint: impl fmt::Display,
+) -> TriviaError {
+    let (line, col) = trivia_line_col(lines, eol, off);
+    not_trivia(
+        line,
+        col,
+        found,
+        format_args!("line {line}, column {col}: {hint}"),
+    )
+}
+
+pub fn check_trivia_lines_with(
+    lines: &[String],
+    mut lex_line: impl FnMut(&str) -> Result<(), (usize, String)>,
+    mut on_error: impl FnMut(usize, usize, &str) -> TriviaError,
+) -> Result<(), TriviaError> {
+    check_trivia_lines(lines)?;
+    for (i, line) in lines.iter().enumerate() {
+        if let Err((col, found)) = lex_line(line) {
+            return Err(on_error(i + 1, col, &found));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlankPolicy {
     Keep,
@@ -349,6 +395,55 @@ mod tests {
         assert_eq!(
             TriviaError::new(TriviaErrorKind::NoGap, "inside a token").to_string(),
             "cannot set trivia: inside a token"
+        );
+    }
+
+    #[test]
+    fn lexical_line_helpers() {
+        let lines = s(&["# ok", "  x y"]);
+        assert_eq!(trivia_line_col(&lines, "\n", 3), (1, 4));
+        assert_eq!(trivia_line_col(&lines, "\n", 5), (2, 1));
+        assert_eq!(trivia_line_col(&lines, "\n", 7), (2, 3));
+
+        let e = not_trivia_in_lines(&lines, "\n", 7, "x y", "bad token");
+        assert!(matches!(
+            e.kind,
+            TriviaErrorKind::NotTrivia {
+                line: 2,
+                col: 3,
+                ..
+            }
+        ));
+        assert_eq!(
+            e.to_string(),
+            "cannot set trivia: line 2, column 3: bad token"
+        );
+
+        let e = check_trivia_lines_with(
+            &lines,
+            |line| {
+                if line.contains("x y") {
+                    Err((3, "x y".to_string()))
+                } else {
+                    Ok(())
+                }
+            },
+            |line, col, found| {
+                TriviaError::new(
+                    TriviaErrorKind::NotTrivia {
+                        line,
+                        col,
+                        found: found.to_string(),
+                    },
+                    "bad",
+                )
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(e.kind, TriviaErrorKind::NotTrivia { line: 2, .. }));
+        assert!(
+            check_trivia_lines_with(&s(&["age\nnext"]), |_| Ok(()), |_, _, _| { unreachable!() })
+                .is_err()
         );
     }
 }

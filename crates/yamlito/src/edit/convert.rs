@@ -373,7 +373,7 @@ impl Writer {
         if ends_with_break(&self.src[..end]) {
             text.push_str(self.nl);
         }
-        Ok(Patch::replace(start..end, text))
+        Ok(Patch::replace_range(start..end, text))
     }
 
     fn entry_column(&self, holder: Option<&SyntaxNode>, first: &SyntaxToken) -> usize {
@@ -771,7 +771,7 @@ impl Writer {
             }
             text.push_str(line);
         }
-        Ok(Patch::replace(start..end, text))
+        Ok(Patch::replace_range(start..end, text))
     }
 
     pub(super) fn block_entry(

@@ -188,7 +188,7 @@ impl Target {
         index: usize,
         patches: Vec<Patch>,
     ) -> Result<SyntaxNode, EditError> {
-        let dropped: Vec<Range<usize>> = patches.iter().map(|p| p.range.clone()).collect();
+        let dropped: Vec<Range<usize>> = patches.iter().map(|p| p.range()).collect();
         replace_text(tree, patches, |old, new| {
             Compare::edit(old, new, &self.node, Change::Remove(index), &dropped).map(|e| e.live)
         })
@@ -259,14 +259,14 @@ impl Target {
                     None => break,
                 }
             }
-            return Ok(vec![Patch::replace(line.content..end, "")]);
+            return Ok(vec![Patch::replace_range(line.content..end, "")]);
         }
 
         let range = match end {
             Some(end) => line.start..end,
             None => eof_break_start(&self.node, line.start).unwrap_or(line.start)..self.src.len(),
         };
-        Ok(vec![Patch::replace(range, "")])
+        Ok(vec![Patch::replace_range(range, "")])
     }
 
     fn tidy_remove(&self, index: usize, opts: &RemoveOptions) -> Option<Vec<Patch>> {
@@ -358,7 +358,12 @@ impl Target {
             };
             last.start -= back;
         }
-        Some(merged.into_iter().map(|r| Patch::replace(r, "")).collect())
+        Some(
+            merged
+                .into_iter()
+                .map(|r| Patch::replace_range(r, ""))
+                .collect(),
+        )
     }
 
     fn block_collapse(&self) -> Result<Vec<Patch>, EditError> {
@@ -376,9 +381,12 @@ impl Target {
             && let Some(prev) = introducer(&first, usize::MAX)
         {
             let start = usize::from(prev.text_range().end());
-            return Ok(vec![Patch::replace(start..end, format!(" {empty}{tail}"))]);
+            return Ok(vec![Patch::replace_range(
+                start..end,
+                format!(" {empty}{tail}"),
+            )]);
         }
-        Ok(vec![Patch::replace(
+        Ok(vec![Patch::replace_range(
             line.content..end,
             format!("{empty}{tail}"),
         )])

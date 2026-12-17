@@ -63,7 +63,7 @@ pub fn set_scalar_style(
     let path = node_path(&node, false);
     replace_text(
         tree,
-        vec![Patch::replace(
+        vec![Patch::replace_range(
             usize::from(range.start())..usize::from(range.end()),
             text,
         )],

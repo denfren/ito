@@ -163,13 +163,7 @@ impl SyntaxKind {
         matches!(self, Self::WHITESPACE | Self::NEWLINE | Self::COMMENT)
     }
 
-    pub fn is_token(self) -> bool {
-        (self as u16) < (Self::ROOT as u16)
-    }
-
-    pub fn is_node(self) -> bool {
-        !self.is_token() && self != Self::__LAST
-    }
+    itocore::syntax_kind_split!(ROOT);
 
     pub fn is_expr(self) -> bool {
         use SyntaxKind::*;
@@ -198,17 +192,7 @@ impl SyntaxKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HclLang {}
 
-impl rowan::Language for HclLang {
-    type Kind = SyntaxKind;
-
-    fn kind_from_raw(raw: rowan::SyntaxKind) -> SyntaxKind {
-        SyntaxKind::try_from(raw.0).expect("invalid SyntaxKind raw value")
-    }
-
-    fn kind_to_raw(kind: SyntaxKind) -> rowan::SyntaxKind {
-        rowan::SyntaxKind(kind as u16)
-    }
-}
+itocore::rowan_language!(HclLang, SyntaxKind);
 
 pub type SyntaxNode = rowan::SyntaxNode<HclLang>;
 

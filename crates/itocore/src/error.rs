@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::key::KeyBuf;
 use crate::path::{SegBuf, describe_buf};
-use crate::pos::{TextRange, TextSize};
+use crate::pos::{LineCol, TextRange, TextSize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -22,6 +22,22 @@ pub enum ErrorClass {
 
 pub trait Classify {
     fn class(&self) -> ErrorClass;
+}
+
+pub trait Located {
+    fn offset(&self) -> TextSize;
+
+    fn line_col(&self, source: &str) -> (u32, u32) {
+        crate::line_col(self.offset(), source)
+    }
+
+    fn position(&self, source: &str) -> LineCol {
+        LineCol::of(self.offset(), source)
+    }
+
+    fn text_range(&self, source: &str) -> TextRange {
+        crate::word_range(self.offset(), source)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
