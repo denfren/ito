@@ -2,12 +2,25 @@ use std::collections::BTreeSet;
 
 use crate::ast::{AstNode, Node, Scalar};
 use crate::fixers::{self, FixReport, SkipReason};
+use crate::syntax::tree_utils::{contains_block_scalar, is_key_position, next_token, prev_token};
 use crate::tests::common::Report;
 use crate::{BigNumbers, DecodeOptions, LayoutOptions, SyntaxKind, SyntaxToken, SyntaxTree, Value};
 
 #[derive(Clone, Copy)]
+enum TargetCheck {
+    Trim,
+    Reindent {
+        indent: Option<usize>,
+        seq_indent: Option<usize>,
+    },
+    Unquote,
+    PreferSingleQuotes,
+    Hazards,
+}
+
+#[derive(Clone, Copy)]
 enum Meaning {
-    Preserved,
+    Preserved(TargetCheck),
 
     Changed,
 
@@ -149,6 +162,320 @@ fn quoted_reference(doc: &Doc, targets: fn(&str) -> bool) -> (String, Vec<String
     (out, words)
 }
 
+fn scalar_of_token(t: &SyntaxToken) -> Option<Scalar> {
+    let parent = t.parent()?;
+    (parent.kind() == SyntaxKind::SCALAR)
+        .then(|| Scalar::cast(parent))
+        .flatten()
+}
+
+fn plain_trailing_runs(source: &str, start: usize, text: &str) -> Vec<std::ops::Range<usize>> {
+    let bytes = text.as_bytes();
+    let mut runs = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if !matches!(bytes[i], b' ' | b'\t') {
+            i += 1;
+            continue;
+        }
+        let run_start = i;
+        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
+            i += 1;
+        }
+        let after = source.as_bytes().get(start + i);
+        if matches!(after, None | Some(b'\n' | b'\r')) {
+            runs.push(start + run_start..start + i);
+        }
+    }
+    runs
+}
+
+fn follows_block_scalar_token(t: &SyntaxToken) -> bool {
+    let starts_line = prev_token(t).is_some_and(|p| p.text().ends_with(['\n', '\r']));
+    let mut cur = prev_token(t);
+    while let Some(prev) = cur {
+        match prev.kind() {
+            SyntaxKind::WHITESPACE | SyntaxKind::NEWLINE => {}
+            SyntaxKind::LITERAL_SCALAR | SyntaxKind::FOLDED_SCALAR => return starts_line,
+            _ => return false,
+        }
+        cur = prev_token(&prev);
+    }
+    false
+}
+
+fn trim_targets(tree: &SyntaxTree, source: &str) -> usize {
+    let mut count = 0;
+    for t in tree
+        .root()
+        .descendants_with_tokens()
+        .filter_map(|el| el.into_token())
+    {
+        let kind = t.kind();
+        if !(matches!(
+            kind,
+            SyntaxKind::PLAIN_SCALAR
+                | SyntaxKind::SINGLE_QUOTED_SCALAR
+                | SyntaxKind::DOUBLE_QUOTED_SCALAR
+                | SyntaxKind::LITERAL_SCALAR
+                | SyntaxKind::FOLDED_SCALAR
+                | SyntaxKind::WHITESPACE
+                | SyntaxKind::COMMENT
+                | SyntaxKind::DIRECTIVE
+        )) {
+            continue;
+        }
+        if kind == SyntaxKind::WHITESPACE && follows_block_scalar_token(&t) {
+            continue;
+        }
+        let start: usize = t.text_range().start().into();
+        let text = t.text();
+        let is_block = kind.is_block_scalar();
+        let header_end = text.find(['\n', '\r']).unwrap_or(text.len());
+        for mut run in plain_trailing_runs(source, start, text) {
+            if is_block && run.start - start > header_end {
+                continue;
+            }
+            if kind == SyntaxKind::DOUBLE_QUOTED_SCALAR {
+                let before = &source[start..run.start];
+                let backslashes = before.len() - before.trim_end_matches('\\').len();
+                if backslashes % 2 == 1 {
+                    run.start += 1;
+                    if run.is_empty() {
+                        continue;
+                    }
+                }
+            }
+            count += 1;
+        }
+    }
+    count
+}
+
+fn colon_allows_plain_key_token(t: &SyntaxToken, source: &str) -> bool {
+    if !t.parent().is_some_and(|scalar| is_key_position(&scalar)) {
+        return true;
+    }
+    let mut same_line = true;
+    let mut cur = next_token(t);
+    while let Some(next) = cur {
+        match next.kind() {
+            SyntaxKind::WHITESPACE => {}
+            SyntaxKind::NEWLINE | SyntaxKind::COMMENT => same_line = false,
+            SyntaxKind::COLON => {
+                let explicit = next.parent().is_some_and(|entry| {
+                    entry
+                        .children_with_tokens()
+                        .any(|el| el.kind() == SyntaxKind::QUESTION)
+                });
+                let after = source.as_bytes().get(usize::from(next.text_range().end()));
+                let spaced = matches!(after, None | Some(b' ' | b'\t' | b'\n' | b'\r'));
+                return spaced && (same_line || explicit);
+            }
+            _ => return true,
+        }
+        cur = next_token(&next);
+    }
+    true
+}
+
+fn plain_unquotable(t: &SyntaxToken, scalar: &Scalar, source: &str) -> bool {
+    let Ok(decoded) = crate::quoting::decoded_text(scalar) else {
+        return false;
+    };
+    if !crate::quoting::is_plain_safe(&decoded) {
+        return false;
+    }
+    let in_flow = t.parent_ancestors().any(|n| n.kind().is_flow());
+    if in_flow && decoded.contains(['[', ']', '{', '}', ',']) {
+        return false;
+    }
+    if is_key_position(scalar.syntax()) && !colon_allows_plain_key_token(t, source) {
+        return false;
+    }
+    true
+}
+
+fn unquote_targets(tree: &SyntaxTree, source: &str) -> usize {
+    let mut count = 0;
+    for t in tree
+        .root()
+        .descendants_with_tokens()
+        .filter_map(|el| el.into_token())
+    {
+        if !matches!(
+            t.kind(),
+            SyntaxKind::SINGLE_QUOTED_SCALAR | SyntaxKind::DOUBLE_QUOTED_SCALAR
+        ) {
+            continue;
+        }
+        if t.kind() == SyntaxKind::DOUBLE_QUOTED_SCALAR && t.text().contains('\\') {
+            continue;
+        }
+        if t.text().contains(['\n', '\r']) {
+            continue;
+        }
+        let Some(scalar) = scalar_of_token(&t) else {
+            continue;
+        };
+        if plain_unquotable(&t, &scalar, source) {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn prefer_single_quote_targets(tree: &SyntaxTree) -> usize {
+    let mut count = 0;
+    for t in tree
+        .root()
+        .descendants_with_tokens()
+        .filter_map(|el| el.into_token())
+    {
+        if t.kind() != SyntaxKind::DOUBLE_QUOTED_SCALAR
+            || t.text().contains('\\')
+            || t.text().contains(['\n', '\r'])
+        {
+            continue;
+        }
+        let Some(scalar) = scalar_of_token(&t) else {
+            continue;
+        };
+        let Ok(decoded) = crate::quoting::decoded_text(&scalar) else {
+            continue;
+        };
+        if crate::quoting::as_single_quoted(&decoded).is_some() {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn hazard_targets(tree: &SyntaxTree) -> usize {
+    let mut count = 0;
+    for t in plain_scalars(tree) {
+        let Some(scalar) = scalar_of_token(&t) else {
+            continue;
+        };
+        if Node::Scalar(scalar.clone()).tag().is_some() || t.text().contains(['\n', '\r']) {
+            continue;
+        }
+        let Ok(Value::String(decoded)) = crate::value::decode::untagged_scalar(&scalar) else {
+            continue;
+        };
+        if !crate::quoting::is_yaml_1_1_hazard(&decoded) {
+            continue;
+        }
+        if decoded == "<<" && is_key_position(scalar.syntax()) {
+            continue;
+        }
+        count += 1;
+    }
+    count
+}
+
+fn reindent_targets(
+    tree: &SyntaxTree,
+    output: &str,
+    indent: Option<usize>,
+    seq_indent: Option<usize>,
+) -> usize {
+    let allow_indentless = indent.is_none() && seq_indent.is_none();
+    let indent_w = indent.unwrap_or(2);
+    let seq_w = seq_indent.or(indent).unwrap_or(2);
+    let start = |node: &crate::SyntaxNode| {
+        node.descendants_with_tokens()
+            .filter_map(|el| el.into_token())
+            .find(|t| !t.kind().is_trivia())
+            .map(|t| usize::from(t.text_range().start()))
+    };
+    let mut count = 0;
+    for entry in tree
+        .root()
+        .descendants()
+        .filter(|n| n.kind() == SyntaxKind::BLOCK_MAPPING_ENTRY)
+    {
+        let mut colon = false;
+        let mut value = None;
+        for el in entry.children_with_tokens() {
+            match el {
+                rowan::NodeOrToken::Token(t) => colon |= t.kind() == SyntaxKind::COLON,
+                rowan::NodeOrToken::Node(n) if colon && n.kind() != SyntaxKind::NODE_PROPERTIES => {
+                    value = Some(n);
+                    break;
+                }
+                rowan::NodeOrToken::Node(_) => {}
+            }
+        }
+        let Some(value) = value else { continue };
+        if contains_block_scalar(&value) {
+            continue;
+        }
+        let wanted = match value.kind() {
+            SyntaxKind::BLOCK_MAPPING => indent_w,
+            SyntaxKind::BLOCK_SEQUENCE => seq_w,
+            _ => continue,
+        };
+        let (Some(key), Some(child)) = (start(&entry), start(&value)) else {
+            continue;
+        };
+        let line = output[..child].rfind('\n').map_or(0, |i| i + 1);
+        if child <= key || !output[line..child].bytes().all(|b| b == b' ') || line <= key {
+            continue;
+        }
+        let (key, child) = (text_column(output, key), text_column(output, child));
+        let ok = child == key + wanted
+            || (allow_indentless && value.kind() == SyntaxKind::BLOCK_SEQUENCE && child == key);
+        if !ok {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn targets_left(check: TargetCheck, tree: &SyntaxTree, source: &str) -> usize {
+    match check {
+        TargetCheck::Trim => trim_targets(tree, source),
+        TargetCheck::Reindent { indent, seq_indent } => {
+            reindent_targets(tree, source, indent, seq_indent)
+        }
+        TargetCheck::Unquote => unquote_targets(tree, source),
+        TargetCheck::PreferSingleQuotes => prefer_single_quote_targets(tree),
+        TargetCheck::Hazards => hazard_targets(tree),
+    }
+}
+
+fn yaml12_bool_reference(doc: &Doc) -> (String, usize) {
+    let mut out = String::new();
+    let mut pos = 0;
+    let mut count = 0;
+    for t in plain_scalars(&doc.tree) {
+        let Some(scalar) = scalar_of_token(&t) else {
+            continue;
+        };
+        if Node::Scalar(scalar.clone()).tag().is_some() {
+            continue;
+        }
+        let Some(b) = crate::quoting::as_yaml_1_1_bool(t.text()) else {
+            continue;
+        };
+        let (start, end): (usize, usize) =
+            (t.text_range().start().into(), t.text_range().end().into());
+        out.push_str(&doc.source[pos..start]);
+        if is_key_position(scalar.syntax()) {
+            out.push('\'');
+            out.push_str(t.text());
+            out.push('\'');
+        } else {
+            out.push_str(if b { "true" } else { "false" });
+        }
+        pos = end;
+        count += 1;
+    }
+    out.push_str(&doc.source[pos..]);
+    (out, count)
+}
+
 fn sweep(name: &str, fixer: Fixer, meaning: Meaning) {
     sweep_over(corpus_docs(), name, fixer, meaning);
 }
@@ -160,8 +487,12 @@ fn sweep_over(
     meaning: Meaning,
 ) {
     let mut report = Report::default();
+    let mut targets_before = 0usize;
     for doc in docs {
         report.checked();
+        if let Meaning::Preserved(check) = meaning {
+            targets_before += targets_left(check, &doc.tree, &doc.source);
+        }
         let mut tree = doc.tree.clone();
         let (fixed, output) = match crate::tests::common::catch(|| {
             let fixed = fixer(&mut tree);
@@ -177,6 +508,12 @@ fn sweep_over(
             }
         };
         let example = format!("{:?} -> {output:?}", doc.source);
+
+        let changed_reference = if matches!(meaning, Meaning::Changed) {
+            Some(yaml12_bool_reference(&doc))
+        } else {
+            None
+        };
 
         let count = fixed.changed;
         if fixed
@@ -248,12 +585,64 @@ fn sweep_over(
                 }
             }
         }
+        if let Some((expected, targets)) = &changed_reference {
+            let stopped = doc.invalid && !fixed.skipped.is_empty();
+            if output != *expected && !stopped {
+                report.fail(
+                    format!("{name}: not the input with booleans typed or quoted keys"),
+                    format!("{example}, expected {expected:?}"),
+                );
+            }
+            if count != *targets && !stopped {
+                report.fail(
+                    format!(
+                        "{name}: reported {count} changes for {} YAML 1.1 booleans",
+                        *targets
+                    ),
+                    &example,
+                );
+            }
+        }
+        if let Meaning::Preserved(check) = meaning {
+            let left = targets_left(check, &reparsed, &output);
+            if left > 0 {
+                report.fail(
+                    format!("{name}: {left} target(s) left after the fixer"),
+                    &example,
+                );
+            }
+        }
         if let Some(before) = &doc.value {
             match crate::tests::common::structure(&reparsed) {
                 Ok(after) => {
                     let preserved = !matches!(meaning, Meaning::Changed);
                     if preserved && !crate::tests::common::same_value(&after, before) {
                         report.fail(format!("{name}: changed the decoded value"), &example);
+                    }
+                    if let Some((expected, _)) = &changed_reference {
+                        let stopped = doc.invalid && !fixed.skipped.is_empty();
+                        if !stopped {
+                            match crate::parse(expected)
+                                .ok()
+                                .and_then(|tree| crate::tests::common::structure(&tree).ok())
+                            {
+                                Some(expected_value) => {
+                                    if !crate::tests::common::same_value(&after, &expected_value) {
+                                        report.fail(
+                                            format!(
+                                                "{name}: decoded value is not the reference \
+                                                 value for the boolean rewrite"
+                                            ),
+                                            format!("{example}, expected {expected:?}"),
+                                        );
+                                    }
+                                }
+                                None => report.fail(
+                                    format!("{name}: reference output does not decode"),
+                                    format!("{example}, expected {expected:?}"),
+                                ),
+                            }
+                        }
                     }
                 }
                 Err(e) => {
@@ -276,6 +665,12 @@ fn sweep_over(
         }
     }
     report.finish();
+    if matches!(meaning, Meaning::Preserved(_)) {
+        assert!(
+            targets_before > 0,
+            "{name}: the no-targets-left check never saw a target"
+        );
+    }
 }
 
 #[test]
@@ -283,13 +678,20 @@ fn trim_trailing_whitespace() {
     sweep(
         "trim_trailing_whitespace",
         fixers::trim_trailing_whitespace,
-        Meaning::Preserved,
+        Meaning::Preserved(TargetCheck::Trim),
     );
 }
 
 #[test]
 fn reindent() {
-    sweep("reindent", fixers::reindent, Meaning::Preserved);
+    sweep(
+        "reindent",
+        fixers::reindent,
+        Meaning::Preserved(TargetCheck::Reindent {
+            indent: None,
+            seq_indent: None,
+        }),
+    );
 }
 
 fn shifted_docs() -> Vec<Doc> {
@@ -388,7 +790,15 @@ fn reindent_shifted_documents() {
     assert!(moved > 200, "only {moved} documents were re-indented");
     assert!(kept > 0, "no document had to stay off column 0");
 
-    sweep_over(docs, "reindent", fixers::reindent, Meaning::Preserved);
+    sweep_over(
+        docs,
+        "reindent",
+        fixers::reindent,
+        Meaning::Preserved(TargetCheck::Reindent {
+            indent: None,
+            seq_indent: None,
+        }),
+    );
 }
 
 #[test]
@@ -403,19 +813,22 @@ fn reindent_other_indent_widths() {
         reindented_docs(),
         "reindent",
         fixers::reindent,
-        Meaning::Preserved,
+        Meaning::Preserved(TargetCheck::Reindent {
+            indent: None,
+            seq_indent: None,
+        }),
     );
     sweep_over(
         reindented_docs(),
         "trim_trailing_whitespace",
         fixers::trim_trailing_whitespace,
-        Meaning::Preserved,
+        Meaning::Preserved(TargetCheck::Trim),
     );
     sweep_over(
         reindented_docs(),
         "unquote_scalars",
         fixers::unquote_scalars,
-        Meaning::Preserved,
+        Meaning::Preserved(TargetCheck::Unquote),
     );
 }
 
@@ -513,7 +926,15 @@ fn reindent_with_explicit_widths() {
         let fixer = |tree: &mut SyntaxTree| {
             fixers::reindent_with(tree, &asked.options).expect("good widths")
         };
-        sweep_over(corpus_docs(), &name, fixer, Meaning::Preserved);
+        sweep_over(
+            corpus_docs(),
+            &name,
+            fixer,
+            Meaning::Preserved(TargetCheck::Reindent {
+                indent: asked.options.indent,
+                seq_indent: asked.options.seq_indent,
+            }),
+        );
     }
 
     for options in [
@@ -524,7 +945,15 @@ fn reindent_with_explicit_widths() {
         let name = format!("reindent_with {options:?} (rescaled)");
         let fixer =
             |tree: &mut SyntaxTree| fixers::reindent_with(tree, &options).expect("good widths");
-        sweep_over(reindented_docs(), &name, fixer, Meaning::Preserved);
+        sweep_over(
+            reindented_docs(),
+            &name,
+            fixer,
+            Meaning::Preserved(TargetCheck::Reindent {
+                indent: options.indent,
+                seq_indent: options.seq_indent,
+            }),
+        );
     }
 }
 
@@ -628,7 +1057,7 @@ fn unquote_scalars() {
     sweep(
         "unquote_scalars",
         fixers::unquote_scalars,
-        Meaning::Preserved,
+        Meaning::Preserved(TargetCheck::Unquote),
     );
 }
 
@@ -637,7 +1066,7 @@ fn prefer_single_quotes() {
     sweep(
         "prefer_single_quotes",
         fixers::prefer_single_quotes,
-        Meaning::Preserved,
+        Meaning::Preserved(TargetCheck::PreferSingleQuotes),
     );
 }
 
@@ -732,7 +1161,7 @@ fn yaml11_hazards_to_quoted() {
     sweep(
         "yaml11_hazards_to_quoted",
         fixers::yaml11_hazards_to_quoted,
-        Meaning::Preserved,
+        Meaning::Preserved(TargetCheck::Hazards),
     );
 }
 
@@ -866,6 +1295,6 @@ fn quote_yaml_1_1_hazards_planted() {
         docs,
         "yaml11_hazards_to_quoted",
         fixers::yaml11_hazards_to_quoted,
-        Meaning::Preserved,
+        Meaning::Preserved(TargetCheck::Hazards),
     );
 }

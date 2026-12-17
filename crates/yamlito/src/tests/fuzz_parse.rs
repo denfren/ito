@@ -4,78 +4,12 @@ use crate::tests::common::Rng;
 use crate::{SyntaxKind, Value};
 use rowan::WalkEvent;
 
-const TOKENS: &[&str] = &[
-    "\n",
-    " ",
-    "  ",
-    "\t",
-    ":",
-    ": ",
-    "- ",
-    "-",
-    "?",
-    "? ",
-    ",",
-    "[",
-    "]",
-    "{",
-    "}",
-    "#",
-    " #",
-    "'",
-    "\"",
-    "|",
-    ">",
-    "|-",
-    ">+2",
-    "&a ",
-    "*a",
-    "!t ",
-    "!!str ",
-    "---",
-    "...",
-    "---\n",
-    "%YAML 1.2\n",
-    "\r\n",
-    "\r",
-    "\\",
-    "a",
-    "\u{FEFF}",
-    "é",
-    "\u{85}",
-    "<<: ",
-];
-
 fn mutate(rng: &mut Rng, source: &str) -> String {
     mutate_n(rng, source, 3)
 }
 
 fn mutate_n(rng: &mut Rng, source: &str, max: usize) -> String {
-    let mut chars: Vec<char> = source.chars().collect();
-    for _ in 0..1 + rng.below(max) {
-        let at = rng.below(chars.len() + 1);
-        match rng.below(4) {
-            0 if at < chars.len() => {
-                chars.remove(at);
-            }
-            1 => {
-                let token: Vec<char> = TOKENS[rng.below(TOKENS.len())].chars().collect();
-                chars.splice(at..at, token);
-            }
-            2 if at < chars.len() => {
-                let end = (at + 1 + rng.below(8)).min(chars.len());
-                chars.drain(at..end);
-            }
-            3 if at < chars.len() => {
-                let end = (at + 1 + rng.below(12)).min(chars.len());
-                let segment: Vec<char> = chars[at..end].to_vec();
-                let to = rng.below(chars.len() + 1);
-                chars.splice(to..to, segment);
-            }
-            _ => {}
-        }
-    }
-    chars.into_iter().collect()
+    crate::tests::common::fuzz_mutate_n(rng, source, max)
 }
 
 fn iterations(default: usize) -> usize {

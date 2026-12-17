@@ -219,3 +219,73 @@ pub fn value_at<'a>(docs: &'a mut [Value], path: &[usize]) -> &'a mut Value {
 
 #[allow(unused_imports)]
 pub use ito_testkit::Rng;
+
+pub const FUZZ_TOKENS: &[&str] = &[
+    "\n",
+    " ",
+    "  ",
+    "\t",
+    ":",
+    ": ",
+    "- ",
+    "-",
+    "?",
+    "? ",
+    ",",
+    "[",
+    "]",
+    "{",
+    "}",
+    "#",
+    " #",
+    "'",
+    "\"",
+    "|",
+    ">",
+    "|-",
+    ">+2",
+    "&a ",
+    "*a",
+    "!t ",
+    "!!str ",
+    "---",
+    "...",
+    "---\n",
+    "%YAML 1.2\n",
+    "\r\n",
+    "\r",
+    "\\",
+    "a",
+    "\u{FEFF}",
+    "é",
+    "\u{85}",
+    "<<: ",
+];
+
+pub fn fuzz_mutate_n(rng: &mut ito_testkit::Rng, source: &str, max: usize) -> String {
+    let mut chars: Vec<char> = source.chars().collect();
+    for _ in 0..1 + rng.below(max) {
+        let at = rng.below(chars.len() + 1);
+        match rng.below(4) {
+            0 if at < chars.len() => {
+                chars.remove(at);
+            }
+            1 => {
+                let token: Vec<char> = FUZZ_TOKENS[rng.below(FUZZ_TOKENS.len())].chars().collect();
+                chars.splice(at..at, token);
+            }
+            2 if at < chars.len() => {
+                let end = (at + 1 + rng.below(8)).min(chars.len());
+                chars.drain(at..end);
+            }
+            3 if at < chars.len() => {
+                let end = (at + 1 + rng.below(12)).min(chars.len());
+                let segment: Vec<char> = chars[at..end].to_vec();
+                let to = rng.below(chars.len() + 1);
+                chars.splice(to..to, segment);
+            }
+            _ => {}
+        }
+    }
+    chars.into_iter().collect()
+}

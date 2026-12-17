@@ -142,7 +142,13 @@ fn multi_line_string() -> impl Strategy<Value = String> {
 }
 
 fn string() -> impl Strategy<Value = String> {
-    prop_oneof![3 => hostile_string(), 1 => multi_line_string()]
+    prop_oneof![
+        3 => hostile_string(),
+        1 => multi_line_string(),
+        2 => any::<String>(),
+        2 => prop::collection::vec(any::<char>(), 0..8)
+            .prop_map(|chars| chars.into_iter().collect::<String>()),
+    ]
 }
 
 fn float() -> impl Strategy<Value = f64> {
@@ -370,6 +376,31 @@ proptest! {
     fn root_string_round_trips(s in string()) {
         let v = Value::String(s);
         prop_assert_eq!(read_back(&v), v.clone(), "round-trip mismatch via {:?}", v.to_yaml_string().unwrap());
+    }
+
+    #[test]
+    fn root_string_writer_output_agrees_with_saphyr(s in string()) {
+        use saphyr::LoadableYamlNode;
+        let text = Value::String(s.clone()).to_yaml_string().unwrap();
+        let docs = saphyr::Yaml::load_from_str(&text)
+            .unwrap_or_else(|e| panic!("saphyr rejected writer output {text:?}: {e}"));
+        prop_assert_eq!(docs.len(), 1, "docs for {:?}", text);
+        prop_assert_eq!(docs[0].as_str(), Some(s.as_str()), "via {:?}", text);
+    }
+
+    #[test]
+    fn multi_document_string_writer_output_agrees_with_saphyr(
+        docs in prop::collection::vec(string(), 0..4),
+    ) {
+        use saphyr::LoadableYamlNode;
+        let values: Vec<Value> = docs.iter().cloned().map(Value::String).collect();
+        let text = Value::to_multi_string(&values).unwrap();
+        let parsed = saphyr::Yaml::load_from_str(&text)
+            .unwrap_or_else(|e| panic!("saphyr rejected writer output {text:?}: {e}"));
+        prop_assert_eq!(parsed.len(), docs.len(), "document count for {:?}", text);
+        for (doc, expected) in parsed.iter().zip(&docs) {
+            prop_assert_eq!(doc.as_str(), Some(expected.as_str()), "via {:?}", text);
+        }
     }
 
     #[test]
