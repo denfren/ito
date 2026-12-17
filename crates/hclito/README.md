@@ -1,6 +1,10 @@
 # hclito
 
-An HCL (native syntax) parser, value model, and lossless editor of HCL text. It parses HCL and nothing else (no `.tf.json`/JSON syntax). It is the HCL engine of [`ito`](https://github.com/denfren/ito) and has no dependency on `ito`.
+An HCL (native syntax) parser, value model, and lossless editor of HCL text. It parses HCL and nothing else (no `.tf.json`/JSON syntax). It is part of the parser suite used by [`ito`](https://github.com/denfren/ito) and is the HCL engine of `ito`.
+
+> **Scope:** Feature scope is mainly driven by ITO's needs. There are known gaps: the crate is intended to be good enough for ITO's use case, not a complete HCL implementation. Improvements and fixes for gaps are accepted unless they stand contrary to what ITO needs.
+
+> **Development:** Development is driven by LLMs. Tests are the major driver keeping the format parsers and features working, so changes should be test-driven.
 
 **Shared format-crate decisions** (lossless round trip, shape vs value, layered parsing, paths, one-function edits, commit/reparse rule, duplicates/ambiguity, comments/trivia contract, errors/limits, API conventions, testing) are documented centrally in [`crates/yamlito/README.md#shared-format-crate-decisions`](../yamlito/README.md#shared-format-crate-decisions). This README covers hclito-specific behaviour.
 

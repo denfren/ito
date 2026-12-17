@@ -1,6 +1,10 @@
 # jsonito
 
-A JSON parser, value model, and lossless editor of JSON text. It is the JSON engine of [`ito`](https://github.com/denfren/ito) and has no dependency on it.
+A JSON parser, value model, and lossless editor of JSON text. It is part of the parser suite used by [`ito`](https://github.com/denfren/ito) and is the JSON engine of `ito`.
+
+> **Scope:** Feature scope is mainly driven by ITO's needs. There are known gaps: the crate is intended to be good enough for ITO's use case, not complete coverage of every JSON-adjacent format. Improvements and fixes for gaps are accepted unless they stand contrary to what ITO needs.
+
+> **Development:** Development is driven by LLMs. Tests are the major driver keeping the format parsers and features working, so changes should be test-driven.
 
 Besides valid RFC 8259 JSON it accepts `//` and `/* */` comments (JSONC dialect). It can also parse JSON Lines / concatenated documents into one tree.
 

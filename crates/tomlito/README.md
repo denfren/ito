@@ -1,6 +1,10 @@
 # tomlito
 
-A TOML 1.1 parser, value model, and lossless editor of TOML text. It is the TOML sibling of `jsonito`, `yamlito` and `hclito` and has no dependency on `ito`.
+A TOML 1.1 parser, value model, and lossless editor of TOML text. It is part of the parser suite used by [`ito`](https://github.com/denfren/ito) and is the TOML sibling of `jsonito`, `yamlito` and `hclito`.
+
+> **Scope:** Feature scope is mainly driven by ITO's needs. There are known gaps: the crate is intended to be good enough for ITO's use case, not complete coverage of every TOML library feature. Improvements and fixes for gaps are accepted unless they stand contrary to what ITO needs.
+
+> **Development:** Development is driven by LLMs. Tests are the major driver keeping the format parsers and features working, so changes should be test-driven.
 
 **Shared format-crate decisions** (lossless round trip, shape vs value, layered parsing, paths, one-function edits, commit/reparse rule, duplicates/ambiguity, comments/trivia contract, errors/limits, API conventions, testing) are documented centrally in [`crates/yamlito/README.md#shared-format-crate-decisions`](../yamlito/README.md#shared-format-crate-decisions). This README covers tomlito-specific behaviour.
 
