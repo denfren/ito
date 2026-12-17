@@ -171,7 +171,7 @@ Target: YAML 1.2.2. YAML 1.1 behaviour is never the default; opt-in compatibilit
 | `just bless` | regenerate reviewed expected lists (`YAMLITO_BLESS=1` for suite/corpus/differential); review the diff |
 | `just shell` | interactive shell in the container |
 
-Integration tests cover suite/corpus/differential conformance, parser/roundtrip/duplicates/trivia/comments/path edits/layout/typed keys/errors/unresolved references/hardening/fuzzing/scaling/known bugs; see `tests/` for the full list. `PROPTEST_CASES=<n>` increases property cases. `tests/vendor-suite.sh` and `tests/vendor-corpus.sh` re-create vendored fixtures.
+Integration tests cover suite/corpus/differential conformance, parser/roundtrip/duplicates/trivia/comments/path edits/layout/typed keys/errors/unresolved references/hardening/fuzzing/robustness mutation sweeps (parser, recovery, decoding, AST/comment/trivia/debug readers and parse/decode options), scaling and known bugs; see `tests/` and `src/tests/` for the full list. `PROPTEST_CASES=<n>` increases property cases. `tests/vendor-suite.sh` and `tests/vendor-corpus.sh` re-create vendored fixtures.
 
 ### Fixture provenance
 

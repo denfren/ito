@@ -4,6 +4,7 @@ pub mod common;
 pub mod duplicates;
 pub mod errors;
 pub mod fuzz_parse;
+pub mod fuzz_robustness;
 pub mod hardening;
 pub mod known_bugs;
 pub mod layout;
