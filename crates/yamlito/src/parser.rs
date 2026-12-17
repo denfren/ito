@@ -87,6 +87,10 @@ struct TreeBuilder<'a> {
     parents: Vec<(SyntaxKind, usize)>,
 
     children: Vec<NodeOrToken<GreenNode, GreenToken>>,
+
+    /// Maximum collection nesting inside each entry of `children`; 0 for tokens.
+    depths: Vec<usize>,
+
     tokens: HashMap<(SyntaxKind, &'a str), GreenToken, BuildHasherDefault<TokenHasher>>,
 }
 
@@ -136,6 +140,7 @@ impl<'a> TreeBuilder<'a> {
         Self {
             parents: Vec::new(),
             children: Vec::new(),
+            depths: Vec::new(),
             tokens: HashMap::default(),
         }
     }
@@ -148,6 +153,7 @@ impl<'a> TreeBuilder<'a> {
             new()
         };
         self.children.push(token.into());
+        self.depths.push(0);
     }
 
     fn start_node(&mut self, kind: SyntaxKind) {
@@ -167,13 +173,24 @@ impl<'a> TreeBuilder<'a> {
         self.parents.push((kind, first));
     }
 
+    fn subtree_collection_depth(&self, Checkpoint(first): Checkpoint) -> usize {
+        self.depths[first..].iter().copied().max().unwrap_or(0)
+    }
+
     fn finish_node(&mut self) -> SyntaxKind {
         let (kind, first) = self
             .parents
             .pop()
             .expect("finish_node without an open node");
+        let child_depth = self.depths.drain(first..).max().unwrap_or(0);
         let node = GreenNode::new(YamlLang::kind_to_raw(kind), self.children.drain(first..));
         self.children.push(node.into());
+        let depth = if kind.is_collection() {
+            child_depth + 1
+        } else {
+            child_depth
+        };
+        self.depths.push(depth);
         kind
     }
 
@@ -358,7 +375,16 @@ impl<'a> Parser<'a> {
     }
 
     fn enter_collection(&mut self, at: usize) -> Result<(), ParseError> {
-        if self.depth >= self.max_depth {
+        self.enter_collection_with_wrapped(at, 0)
+    }
+
+    fn enter_collection_with_wrapped(
+        &mut self,
+        at: usize,
+        wrapped_depth: usize,
+    ) -> Result<(), ParseError> {
+        let needed = self.depth.saturating_add(1).saturating_add(wrapped_depth);
+        if needed > self.max_depth {
             return Err(ParseError::of(
                 ParseErrorKind::DepthLimit {
                     max_depth: self.max_depth,
@@ -390,7 +416,8 @@ impl<'a> Parser<'a> {
     ) -> Result<(), ParseError> {
         debug_assert!(k.is_collection());
         self.check_block_collection_off_marker_line(k, at)?;
-        self.enter_collection(at)?;
+        let wrapped_depth = self.builder.subtree_collection_depth(cp);
+        self.enter_collection_with_wrapped(at, wrapped_depth)?;
         self.builder.start_node_at(cp, k);
         Ok(())
     }

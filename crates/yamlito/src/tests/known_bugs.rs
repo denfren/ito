@@ -4,7 +4,7 @@ use crate::edit::node::{
     insert_element, insert_member, push_element, push_member, remove_element,
     remove_element_if_present, remove_member, remove_member_if_present,
 };
-use crate::{SyntaxKind, SyntaxNode, SyntaxTree, Value};
+use crate::{ParseErrorKind, ParseOptions, SyntaxKind, SyntaxNode, SyntaxTree, Value};
 
 fn value(text: &str) -> Vec<Value> {
     let tree = crate::parse(text).unwrap_or_else(|e| panic!("{text:?} does not parse: {e}"));
@@ -1450,4 +1450,46 @@ fn o8_reserved_indicators_and_properties_before_a_question_mark() {
     rejected("- &a ? k\n  : v\n", "?", 0, "after an anchor or tag");
     assert_means("a@b: c@d\n", "{\"a@b\": \"c@d\"}\n");
     assert_means("&a\n? k\n: v\n", "{k: v}\n");
+}
+
+#[test]
+fn implicit_key_wrapper_counts_its_wrapped_subtree_against_max_depth() {
+    // The flow mapping key `{x: 1}` is parsed and then wrapped in a block
+    // mapping. That wrapper adds a tree level, so the key's own nesting must
+    // count against max_depth too.
+    let single = "k:\n  {x: 1}: y\n";
+    let options = ParseOptions::default().with_max_depth(2);
+    let err = crate::parse_with(single, &options).expect_err("depth 3 must be rejected");
+    assert_eq!(err.kind, ParseErrorKind::DepthLimit { max_depth: 2 });
+    assert_eq!(usize::from(err.offset), 5);
+
+    let source = "{a: {a: [b]}}\n---\nk:\n  {x: 1}: y\n";
+    let (tree, errors) = crate::parse_recover_with(source, &options);
+    assert_eq!(tree.emit(), source);
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.kind == (ParseErrorKind::DepthLimit { max_depth: 2 })),
+        "recovery must report the depth limit: {errors:?}"
+    );
+
+    let mut depth = 0usize;
+    let mut max = 0usize;
+    for event in tree.root().preorder() {
+        let (node, delta) = match &event {
+            rowan::WalkEvent::Enter(node) => (node, 1isize),
+            rowan::WalkEvent::Leave(node) => (node, -1isize),
+        };
+        if matches!(
+            node.kind(),
+            SyntaxKind::BLOCK_MAPPING
+                | SyntaxKind::BLOCK_SEQUENCE
+                | SyntaxKind::FLOW_MAPPING
+                | SyntaxKind::FLOW_SEQUENCE
+        ) {
+            depth = depth.wrapping_add_signed(delta);
+            max = max.max(depth);
+        }
+    }
+    assert!(max <= 2, "recovered tree depth {max} exceeds max_depth 2");
 }
