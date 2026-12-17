@@ -2,12 +2,12 @@
 
 use serde_json::{Map, Value as Json, json};
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub const SPEC_LIST: &str = "files-toml-1.1.0";
 
 pub fn corpus_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/toml-test")
+    ito_testkit::tests_dir!().join("fixtures/toml-test")
 }
 
 #[derive(Debug, Clone)]
@@ -104,9 +104,7 @@ pub fn tag_tomlito(v: &tomlito::Value) -> Json {
 }
 
 pub fn known_failures_path(file: &str) -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/known-failures")
-        .join(file)
+    ito_testkit::tests_dir!().join("known-failures").join(file)
 }
 
 pub fn check_known_failures(file: &str, header: &str, actual: &BTreeSet<String>) {

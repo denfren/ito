@@ -13,6 +13,9 @@ pub(crate) mod scalar;
 pub mod syntax;
 pub mod value;
 
+#[cfg(test)]
+extern crate self as tomlito;
+
 pub use error::{
     BuildError, EditError, Error, ParseError, ParseErrorKind, ValueError, ValueErrorKind, line_col,
 };

@@ -161,15 +161,15 @@ pub(super) fn tok_end(t: &SyntaxToken, base: usize) -> usize {
 }
 
 pub(super) fn line_start(s: &str, off: usize) -> usize {
-    let bom = crate::scalar::bom_len(s);
+    let bom = itocore::text::bom_len(s);
     if off <= bom {
         return if off == bom { bom } else { 0 };
     }
-    s[bom..off].rfind('\n').map_or(bom, |i| bom + i + 1)
+    itocore::text::line_start(s, off, itocore::text::LineBreakPolicy::LfAndCrLf).max(bom)
 }
 
 pub(super) fn after_line(s: &str, off: usize) -> usize {
-    s[off..].find('\n').map_or(s.len(), |i| off + i + 1)
+    itocore::text::after_line(s, off, itocore::text::LineBreakPolicy::LfAndCrLf)
 }
 
 pub(super) fn after_item_line(s: &str, mut off: usize) -> usize {
@@ -189,10 +189,7 @@ pub(super) fn after_item_line(s: &str, mut off: usize) -> usize {
 }
 
 pub(super) fn indent_at(s: &str, off: usize) -> String {
-    s[line_start(s, off)..]
-        .chars()
-        .take_while(|c| matches!(c, ' ' | '\t'))
-        .collect()
+    itocore::text::indent_at_line_start(s, line_start(s, off)).to_string()
 }
 
 pub(super) fn only_ws_before(s: &str, off: usize) -> bool {

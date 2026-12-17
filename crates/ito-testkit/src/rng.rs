@@ -1,3 +1,7 @@
+pub trait Random {
+    fn below(&mut self, n: usize) -> usize;
+}
+
 pub struct Rng(pub u64);
 
 impl Rng {
@@ -22,6 +26,12 @@ impl Rng {
     }
 }
 
+impl Random for Rng {
+    fn below(&mut self, n: usize) -> usize {
+        Rng::below(self, n)
+    }
+}
+
 pub struct StarRng(pub u64);
 
 impl StarRng {
@@ -35,5 +45,11 @@ impl StarRng {
 
     pub fn below(&mut self, n: usize) -> usize {
         (self.next() % n.max(1) as u64) as usize
+    }
+}
+
+impl Random for StarRng {
+    fn below(&mut self, n: usize) -> usize {
+        StarRng::below(self, n)
     }
 }

@@ -548,11 +548,11 @@ fn key_names(p: &[P]) -> Vec<String> {
 }
 
 fn line_start(src: &str, at: usize) -> usize {
-    src[..at].rfind('\n').map_or(0, |i| i + 1)
+    itocore::text::line_start(src, at, itocore::text::LineBreakPolicy::LfAndCrLf)
 }
 
 fn line_end(src: &str, at: usize) -> usize {
-    src[at..].find('\n').map_or(src.len(), |i| at + i + 1)
+    itocore::text::after_line(src, at, itocore::text::LineBreakPolicy::LfAndCrLf)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -654,11 +654,7 @@ impl Doc {
             })
             .collect();
 
-        let bom = if src.starts_with('\u{feff}') {
-            '\u{feff}'.len_utf8()
-        } else {
-            0
-        };
+        let bom = itocore::text::bom_len(&src);
         let blank_style = if tables.len() > 1 || tables.first().is_some_and(|&s| s > bom) {
             tables
                 .iter()

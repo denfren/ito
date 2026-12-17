@@ -199,39 +199,6 @@ pub(crate) fn find(node: &SyntaxNode, slot: Slot, verb: &str) -> Result<Gap, Tri
     }
 }
 
-pub(crate) fn split_lines(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                out.push(std::mem::take(&mut cur));
-            }
-            '\n' => out.push(std::mem::take(&mut cur)),
-            c => cur.push(c),
-        }
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    out
-}
-
-fn split_exact(text: &str) -> Vec<String> {
-    if text.is_empty() {
-        return Vec::new();
-    }
-    let mut out = split_lines(text);
-    if text.ends_with(['\n', '\r']) {
-        out.push(String::new());
-    }
-    out
-}
-
 fn gap_text(gap: &Gap) -> String {
     gap.container
         .children_with_tokens()
@@ -247,8 +214,13 @@ fn gap_text(gap: &Gap) -> String {
 pub(crate) fn read_gap(gap: &Gap) -> Vec<String> {
     match gap.kind {
         GapKind::Owned => Vec::new(),
-        GapKind::Comma => split_exact(&gap_text(gap)),
-        _ => split_lines(&gap_text(gap)),
+        GapKind::Comma => itocore::text::split_lines_exact(
+            &gap_text(gap),
+            itocore::text::LineBreakPolicy::LfCrLfAndCr,
+        ),
+        _ => {
+            itocore::text::split_lines(&gap_text(gap), itocore::text::LineBreakPolicy::LfCrLfAndCr)
+        }
     }
 }
 

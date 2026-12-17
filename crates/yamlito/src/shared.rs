@@ -1,4 +1,5 @@
 use itocore::NodeKind;
+use itocore::text::{self, LineBreakPolicy};
 
 use crate::syntax::{SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -64,79 +65,28 @@ pub(crate) fn end_of(token: &SyntaxToken) -> usize {
     usize::from(token.text_range().end())
 }
 
+pub(crate) const LINE_BREAKS: LineBreakPolicy = LineBreakPolicy::LfCrLfAndCr;
+
 pub(crate) fn break_len(text: &str) -> Option<usize> {
-    if text.starts_with("\r\n") {
-        Some(2)
-    } else if text.starts_with(['\n', '\r']) {
-        Some(1)
-    } else {
-        None
-    }
+    text::line_break_len(text, LINE_BREAKS)
 }
 
 pub(crate) fn line_end(src: &str, at: usize) -> usize {
-    src[at..].find(['\n', '\r']).map_or(src.len(), |i| at + i)
+    text::line_end(src, at, LINE_BREAKS)
 }
 
 pub(crate) fn lines_with_breaks(text: &str) -> impl Iterator<Item = (&str, &str)> {
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        if rest.is_empty() {
-            return None;
-        }
-        let end = line_end(rest, 0);
-        let len = break_len(&rest[end..]).unwrap_or(0);
-        let (line, tail) = rest.split_at(end);
-        let (brk, after) = tail.split_at(len);
-        rest = after;
-        Some((line, brk))
-    })
+    text::lines_with_breaks(text, LINE_BREAKS)
 }
 
 pub(crate) fn column(src: &str, offset: usize) -> usize {
-    src[crate::syntax::tree_utils::line_start(src, offset)..offset]
-        .chars()
-        .count()
+    text::column_from_line_start(
+        src,
+        crate::syntax::tree_utils::line_start(src, offset),
+        offset,
+    )
 }
 
 pub(crate) fn excerpt(node: &SyntaxNode) -> String {
-    let text = node.text().to_string();
-    let text = text.trim_end();
-    match text.char_indices().nth(40) {
-        Some((at, _)) => format!("{}…", &text[..at]),
-        None => text.to_string(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn line_end_stops_at_every_break_kind() {
-        assert_eq!(line_end("ab\ncd", 0), 2);
-        assert_eq!(line_end("ab\r\ncd", 0), 2);
-        assert_eq!(line_end("ab\rcd", 0), 2);
-        assert_eq!(line_end("ab\rcd", 3), 5);
-    }
-
-    #[test]
-    fn lines_with_breaks_concatenate_back() {
-        let text = "a\nb\r\nc\rd\n\ne";
-        let parts: Vec<_> = lines_with_breaks(text).collect();
-        assert_eq!(
-            parts,
-            [
-                ("a", "\n"),
-                ("b", "\r\n"),
-                ("c", "\r"),
-                ("d", "\n"),
-                ("", "\n"),
-                ("e", "")
-            ]
-        );
-        let joined: String = parts.iter().flat_map(|(l, b)| [*l, *b]).collect();
-        assert_eq!(joined, text);
-        assert_eq!(lines_with_breaks("").count(), 0);
-    }
+    text::excerpt(&node.text().to_string(), 40)
 }

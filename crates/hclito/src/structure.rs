@@ -142,8 +142,8 @@ impl S<'_> {
     }
 
     fn trivia(&mut self) {
-        if self.pos == 0 && self.src.starts_with('\u{feff}') {
-            let bom = '\u{feff}'.len_utf8();
+        let bom = itocore::text::bom_len(self.src);
+        if self.pos == 0 && bom > 0 {
             let end = trivia_token(self.src, bom, false)
                 .filter(|&(k, _)| k == WHITESPACE)
                 .map_or(bom, |(_, e)| e);

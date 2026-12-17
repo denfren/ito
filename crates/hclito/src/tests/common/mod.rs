@@ -1,38 +1,27 @@
 #![allow(dead_code)]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub fn tests_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests")
+    ito_testkit::tests_dir!()
 }
 
 pub fn corpus_files() -> Vec<(String, String)> {
-    fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                walk(root, &path, out);
-            } else if path
-                .extension()
-                .is_some_and(|e| e == "tf" || e == "hcl" || e == "t")
-                && let Ok(text) = std::fs::read_to_string(&path)
-            {
-                let id = path
-                    .strip_prefix(root)
-                    .unwrap()
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                out.push((id, text));
-            }
+    let mut out = Vec::new();
+    for (id, path) in ito_testkit::files(&tests_dir()) {
+        if !(id.starts_with("hcl/") || id.starts_with("conformance/")) {
+            continue;
+        }
+        if !path
+            .extension()
+            .is_some_and(|e| e == "tf" || e == "hcl" || e == "t")
+        {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            out.push((id, text));
         }
     }
-    let root = tests_dir();
-    let mut out = Vec::new();
-    walk(&root, &root.join("hcl"), &mut out);
-    walk(&root, &root.join("conformance"), &mut out);
     out.sort();
     assert!(!out.is_empty(), "the test corpus is missing");
     out

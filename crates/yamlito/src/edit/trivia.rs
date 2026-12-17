@@ -201,11 +201,7 @@ fn same_document(old: &SyntaxTree, new: &SyntaxTree) -> Result<(), String> {
 }
 
 fn short(v: &Value) -> String {
-    let s = format!("{v:?}");
-    match s.char_indices().nth(60) {
-        Some((at, _)) => format!("{}…", &s[..at]),
-        None => s,
-    }
+    itocore::text::shorten(&format!("{v:?}"), 60)
 }
 
 fn first_difference(a: &Value, b: &Value, at: &mut Vec<String>) -> Option<String> {

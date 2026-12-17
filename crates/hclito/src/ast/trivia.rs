@@ -16,17 +16,6 @@ pub(crate) struct Gap {
     pub lines: Vec<String>,
 }
 
-fn split_lines(raw: &str) -> Vec<String> {
-    raw.split_inclusive('\n')
-        .map(|l| {
-            let l = l
-                .strip_suffix('\n')
-                .map_or(l, |l| l.strip_suffix('\r').unwrap_or(l));
-            l.to_string()
-        })
-        .collect()
-}
-
 pub(crate) fn gap_between(
     body: &SyntaxNode,
     left: Option<&SyntaxNode>,
@@ -59,7 +48,7 @@ pub(crate) fn gap_between(
     let at_doc_start = left.is_none() && is_root;
     let at_doc_end = right.is_none() && is_root;
     let bom = if at_doc_start {
-        crate::scalar::bom_len(&all)
+        itocore::text::bom_len(&all)
     } else {
         0
     };
@@ -96,7 +85,7 @@ pub(crate) fn gap_between(
     Some(Gap {
         start: x + gs,
         end: x + ge,
-        lines: split_lines(&all[gs..ge]),
+        lines: itocore::text::split_lines(&all[gs..ge], itocore::text::LineBreakPolicy::LfAndCrLf),
     })
 }
 

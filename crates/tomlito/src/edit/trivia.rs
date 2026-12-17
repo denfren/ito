@@ -64,11 +64,7 @@ impl Doc {
         next_start: Option<usize>,
     ) -> Result<Gap, String> {
         let src = &self.src;
-        let bom = if src.starts_with('\u{feff}') {
-            '\u{feff}'.len_utf8()
-        } else {
-            0
-        };
+        let bom = itocore::text::bom_len(src);
         let (start, prefix_newline, rest) = match prev_end {
             None => (bom, false, bom),
             Some(e) => match src[e..].find('\n') {

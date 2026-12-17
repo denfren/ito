@@ -81,7 +81,7 @@ pub(crate) fn same_content(before: &SyntaxTree, after: &SyntaxTree) -> Result<()
 fn new_text(text: &str, gap: &Gap, lines: &[String], nl: &str) -> String {
     let mut out = String::new();
 
-    let bom = crate::scalar::bom_len(text);
+    let bom = itocore::text::bom_len(text);
     if !lines.is_empty() && gap.start > bom && !text[..gap.start].ends_with('\n') {
         out.push_str(nl);
     }

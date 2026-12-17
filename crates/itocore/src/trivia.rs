@@ -81,13 +81,7 @@ impl Classify for TriviaError {
 }
 
 pub fn shorten(s: &str) -> String {
-    let mut it = s.chars();
-    let head: String = it.by_ref().take(16).collect();
-    if it.next().is_some() {
-        format!("{head}…")
-    } else {
-        head
-    }
+    crate::text::shorten(s, 16)
 }
 
 pub fn not_trivia(line: usize, col: usize, found: &str, message: impl fmt::Display) -> TriviaError {

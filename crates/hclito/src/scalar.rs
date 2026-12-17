@@ -206,14 +206,6 @@ pub(crate) fn number_f64(text: &str) -> Option<f64> {
     text.parse().ok()
 }
 
-pub(crate) fn bom_len(text: &str) -> usize {
-    if text.starts_with('\u{FEFF}') {
-        '\u{FEFF}'.len_utf8()
-    } else {
-        0
-    }
-}
-
 pub(crate) fn literal_key(text: &str) -> String {
     if !is_number(text) {
         return text.to_string();

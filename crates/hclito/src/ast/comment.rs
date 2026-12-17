@@ -10,7 +10,7 @@ pub(crate) fn payload(text: &str) -> String {
 fn line_start_of(w: &SyntaxToken) -> usize {
     let start = usize::from(w.text_range().start());
     if start == 0 {
-        crate::scalar::bom_len(w.text())
+        itocore::text::bom_len(w.text())
     } else {
         start
     }

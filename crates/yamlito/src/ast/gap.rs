@@ -262,7 +262,7 @@ pub(crate) fn between(
 ) -> Gap {
     let mut needs_break = false;
     let start = match prev {
-        None => bom_len(src),
+        None => itocore::text::bom_len(src),
         Some(p) => {
             let end = end_of(p);
             if src[..end].ends_with(['\n', '\r']) {
@@ -346,14 +346,6 @@ fn is_chomping_block_scalar(token: &SyntaxToken) -> bool {
         .map(|t| t.text().to_string())
         .unwrap_or_default();
     !header[..crate::lexer::block_scalar_indicators_len(&header)].contains('+')
-}
-
-fn bom_len(src: &str) -> usize {
-    if src.starts_with('\u{FEFF}') {
-        '\u{FEFF}'.len_utf8()
-    } else {
-        0
-    }
 }
 
 fn split_lines(src: &str, start: usize, end: usize) -> Vec<Line> {

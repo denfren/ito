@@ -122,9 +122,10 @@ pub(crate) fn last_content(node: &SyntaxNode) -> Option<SyntaxToken> {
 }
 
 pub(crate) fn line_start(src: &str, offset: usize) -> usize {
-    let start = src[..offset].rfind(['\n', '\r']).map_or(0, |i| i + 1);
-    if src[start..offset].starts_with('\u{FEFF}') {
-        start + '\u{FEFF}'.len_utf8()
+    let start = itocore::text::line_start(src, offset, crate::shared::LINE_BREAKS);
+    let bom = itocore::text::bom_len(&src[start..]);
+    if bom > 0 && offset >= start + bom {
+        start + bom
     } else {
         start
     }

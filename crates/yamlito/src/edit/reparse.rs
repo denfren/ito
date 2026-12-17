@@ -39,11 +39,7 @@ pub(crate) fn patched(src: &str, patches: Vec<Patch>) -> Option<String> {
 }
 
 pub(crate) fn line_ending(src: &str) -> &'static str {
-    match src.find(['\n', '\r']) {
-        Some(i) if src[i..].starts_with("\r\n") => "\r\n",
-        Some(i) if src[i..].starts_with('\r') => "\r",
-        _ => "\n",
-    }
+    itocore::text::line_ending(src, crate::shared::LINE_BREAKS)
 }
 
 pub(crate) fn text_of(tree: &SyntaxTree) -> String {

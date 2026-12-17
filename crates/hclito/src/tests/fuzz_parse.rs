@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use crate::ast::{ExprTree, Template};
-use crate::tests::common::{Report, Rng};
+use crate::tests::common::Rng;
 use crate::{Document, ParseOptions, Seg, SyntaxKind, Value, diagnostics, parse, parse_recover};
 use rowan::WalkEvent;
 
@@ -134,10 +134,7 @@ fn mutate_n(rng: &mut Rng, source: &str, n: usize) -> String {
 }
 
 fn iterations(default: usize) -> usize {
-    std::env::var("HCLITO_FUZZ_ITERS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
+    ito_testkit::env_iters("HCLITO_FUZZ_ITERS", default)
 }
 
 fn fuzz(iters: usize, check: impl Fn(&str) -> Option<String>) {
@@ -151,21 +148,7 @@ fn fuzz_with(
 ) {
     let corpus = crate::tests::common::corpus();
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
-    let mut report = Report::default();
-    for _ in 0..iters {
-        let base = rng.below(corpus.len());
-        let input = mutate(&mut rng, &corpus[base]);
-        report.checked();
-        match crate::tests::common::catch(|| check(&input)) {
-            Ok(None) => {}
-            Ok(Some(category)) => report.fail(category, format!("{input:?}")),
-            Err(panic) => {
-                let panic: String = panic.chars().take(120).collect();
-                report.fail(format!("panic: {panic}"), format!("{input:?}"));
-            }
-        }
-    }
-    report.finish();
+    ito_testkit::run_mutations(&mut rng, &corpus, iters, mutate, check);
 }
 
 fn check_recovery(input: &str, multi: &Cell<usize>) -> Option<String> {

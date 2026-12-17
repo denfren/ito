@@ -68,8 +68,8 @@ pub fn remove_document(tree: &mut SyntaxTree, index: usize) -> Result<(), EditEr
     let mut start = doc.lead.start;
     let end = doc.next.unwrap_or(doc.end);
 
-    let bom = '\u{FEFF}'.len_utf8();
-    if start > bom && stream.src[..start].ends_with('\u{FEFF}') {
+    let bom = itocore::text::bom_len(itocore::text::BOM);
+    if start > bom && stream.src[..start].ends_with(itocore::text::BOM) {
         start -= bom;
     }
     if doc.next.is_none() && before.is_some() {

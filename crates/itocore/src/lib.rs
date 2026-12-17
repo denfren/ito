@@ -7,6 +7,7 @@ pub mod layout;
 pub mod limits;
 pub mod path;
 pub mod pos;
+pub mod text;
 pub mod trivia;
 
 pub use comment::{CommentError, CommentErrorKind, CommentHint, CommentSlot, check_comment_text};

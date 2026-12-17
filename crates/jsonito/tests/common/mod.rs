@@ -2,48 +2,25 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub fn fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+    ito_testkit::tests_dir!().join("fixtures")
 }
 
 pub fn fixtures() -> Vec<(String, Vec<u8>)> {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                walk(&path, out);
-            } else if path.extension().is_some_and(|e| e == "json") {
-                out.push(path);
-            }
-        }
-    }
-    let root = fixtures_dir();
-    let mut paths = Vec::new();
-    walk(&root, &mut paths);
-    let mut all: Vec<(String, Vec<u8>)> = paths
+    ito_testkit::files(&fixtures_dir())
         .into_iter()
-        .map(|p| {
-            let id = p
-                .strip_prefix(&root)
-                .unwrap()
-                .to_string_lossy()
-                .replace('\\', "/");
-            (id, fs::read(&p).unwrap())
-        })
-        .collect();
-    all.sort();
-    all
+        .filter(|(_, path)| path.extension().is_some_and(|e| e == "json"))
+        .map(|(id, path)| (id, fs::read(&path).unwrap()))
+        .collect()
 }
 
 #[allow(unused_imports)]
 pub use ito_testkit::with_big_stack;
 
 pub fn check_expected(file: &str, header: &str, actual: BTreeSet<String>) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join(file);
+    let path = ito_testkit::tests_dir!().join(file);
     ito_testkit::check_list("JSONITO_BLESS", &path, header, &actual);
 }
 

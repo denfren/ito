@@ -129,10 +129,7 @@ fn check(src: &str) {
 
 #[test]
 fn mutated_corpus_files_hold() {
-    let rounds: usize = std::env::var("FUZZ_ROUNDS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(6);
+    let rounds = ito_testkit::env_iters("FUZZ_ROUNDS", 6);
     let all = crate::tests::common::fixtures();
     crate::tests::common::with_big_stack(move || {
         let mut rng = StarRng(0x9E37_79B9_7F4A_7C15);

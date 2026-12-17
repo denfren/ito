@@ -8,7 +8,7 @@ use yamlito::ast::{AstNode, Node, Stream};
 use yamlito::{SyntaxKind, SyntaxNode, SyntaxTree, Value};
 
 pub fn tests_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests")
+    ito_testkit::tests_dir!()
 }
 
 pub struct SuiteCase {

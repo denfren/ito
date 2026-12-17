@@ -1,7 +1,9 @@
 use rowan::{GreenNode, GreenNodeBuilder, GreenToken, Language, NodeOrToken};
 
 use crate::error::{ParseError, ParseErrorKind};
-use crate::lexer::{comment_end, key_part, newline_len, value_token, ws_end};
+use itocore::text::{LineBreakPolicy, bom_len, line_break_len_at};
+
+use crate::lexer::{comment_end, key_part, value_token, ws_end};
 use crate::syntax::SyntaxKind::{self, *};
 use crate::syntax::{SyntaxNode, SyntaxTree, TomlLang};
 
@@ -190,7 +192,7 @@ impl<'a> Parser<'a> {
     fn trivia(&mut self) -> Res<()> {
         loop {
             self.ws();
-            if let Some(n) = newline_len(self.src, self.pos) {
+            if let Some(n) = line_break_len_at(self.src, self.pos, LineBreakPolicy::LfAndCrLf) {
                 self.bump_n(NEWLINE, n);
             } else if self.peek() == Some(b'#') {
                 let end = comment_end(self.src, self.pos)?;
@@ -207,7 +209,7 @@ impl<'a> Parser<'a> {
             let end = comment_end(self.src, self.pos)?;
             self.bump(COMMENT, end);
         }
-        if let Some(n) = newline_len(self.src, self.pos) {
+        if let Some(n) = line_break_len_at(self.src, self.pos, LineBreakPolicy::LfAndCrLf) {
             self.bump_n(NEWLINE, n);
             Ok(())
         } else if self.pos >= self.src.len() {
@@ -231,7 +233,7 @@ impl<'a> Parser<'a> {
                 });
                 from = e;
             }
-            if let Some(n) = newline_len(self.src, from) {
+            if let Some(n) = line_break_len_at(self.src, from, LineBreakPolicy::LfAndCrLf) {
                 out.push(Trivia {
                     kind: NEWLINE,
                     len: n,
@@ -263,8 +265,9 @@ impl<'a> Parser<'a> {
 
     fn document(&mut self, errors: &mut Vec<ParseError>, mode: Mode) -> bool {
         self.start(DOCUMENT);
-        if self.src.starts_with('\u{feff}') {
-            self.bump_n(BOM, '\u{feff}'.len_utf8());
+        let bom = bom_len(self.src);
+        if bom > 0 {
+            self.bump_n(BOM, bom);
         }
         let mut in_table = false;
         loop {
@@ -343,9 +346,8 @@ impl<'a> Parser<'a> {
     }
 
     fn at_line_start(&self) -> bool {
-        self.pos == 0
-            || self.src.as_bytes()[self.pos - 1] == b'\n'
-            || (self.pos == 3 && self.src.starts_with('\u{feff}'))
+        let bom = bom_len(self.src);
+        self.pos == 0 || self.src.as_bytes()[self.pos - 1] == b'\n' || (bom > 0 && self.pos == bom)
     }
 
     fn recover(&mut self, at: usize) {
