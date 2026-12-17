@@ -74,14 +74,31 @@ fn shebang_script(dir: &std::path::Path, flags: &str, body: &str) {
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+#[cfg(unix)]
+fn run_shebang_script(dir: &std::path::Path, args: &[&str]) -> assert_cmd::assert::Assert {
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let output = loop {
+        let mut cmd = std::process::Command::new("./s.ito");
+        cmd.current_dir(dir).args(args);
+        match cmd.output() {
+            Ok(output) => break output,
+            Err(err) if err.raw_os_error() == Some(libc::ETXTBSY) && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(err) => panic!("failed to execute ./s.ito: {err}"),
+        }
+    };
+    assert_cmd::assert::Assert::new(output)
+}
+
 #[test]
 #[cfg(unix)]
 fn executed_shebang_script_reports_the_right_line() {
     let dir = TempDir::new().unwrap();
     shebang_script(dir.path(), "", "print(\"ok\")\nerror(\"boom\")\n");
-    Command::new("./s.ito")
-        .current_dir(dir.path())
-        .assert()
+    run_shebang_script(dir.path(), &[])
         .code(3)
         .stderr(predicate::str::contains(":3: boom"));
 }
@@ -91,10 +108,7 @@ fn executed_shebang_script_reports_the_right_line() {
 fn executed_shebang_script_owns_its_arguments() {
     let dir = TempDir::new().unwrap();
     shebang_script(dir.path(), "", "print(table.concat(argv, \"|\"))\n");
-    Command::new("./s.ito")
-        .current_dir(dir.path())
-        .args(["-v", "--doc", "x"])
-        .assert()
+    run_shebang_script(dir.path(), &["-v", "--doc", "x"])
         .success()
         .stdout(predicate::str::contains("-v|--doc|x"));
 }
@@ -112,9 +126,7 @@ fn shebang_script_with_dash_c_is_found_and_reroots_fs() {
         "print(\"marker=\" .. tostring(fs.read(\"marker.txt\")))\n",
     );
 
-    Command::new("./s.ito")
-        .current_dir(dir.path())
-        .assert()
+    run_shebang_script(dir.path(), &[])
         .success()
         .stdout(predicate::str::contains("marker=inner"));
 }
