@@ -14,13 +14,27 @@ A [Luau](https://luau.org) script runner with batteries included for infrastruct
 
 ## Install
 
-From source:
+From the Homebrew tap:
+
+```sh
+brew install denfren/tap/ito
+```
+
+This installs both `ito` and `ied`.
+
+From crates.io (latest published release):
+
+```sh
+cargo install ito
+```
+
+From source (a local checkout):
 
 ```sh
 cargo install --path ito
 ```
 
-This installs both `ito` and `ied`. Run `ito --version` / `ied --version` to check the build.
+Each installs both `ito` and `ied`. Run `ito --version` / `ied --version` to check the build.
 
 ## Quickstart
 
