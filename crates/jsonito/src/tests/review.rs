@@ -1,7 +1,8 @@
+use crate::ast::AstNode;
 use crate::debug::dump;
 use crate::{
-    CommentErrorKind, CommentSlot, ParseOptions, Seg, SyntaxTree, ast, edit, parse, parse_recover,
-    parse_with,
+    CommentErrorKind, CommentSlot, ParseOptions, Seg, SyntaxTree, Value, ast, edit, parse,
+    parse_recover, parse_with,
 };
 
 fn multi() -> ParseOptions {
@@ -21,45 +22,94 @@ fn assert_canonical(tree: &SyntaxTree, multiple: bool) {
     );
 }
 
+fn object_keys(tree: &SyntaxTree) -> Vec<String> {
+    Value::from_tree(tree)
+        .unwrap()
+        .as_object()
+        .expect("an object")
+        .iter()
+        .map(|(k, _)| k.clone())
+        .collect()
+}
+
 #[test]
 fn move_with_trailing_line_comment_into_last_slot() {
     let mut t = parse("[1, // one\n 2]").unwrap();
     edit::move_element(&mut t, &[Seg::Index(0)], 1).unwrap();
+    assert_eq!(t.emit(), "[2,\n 1 // one\n]");
+    assert_eq!(Value::from_tree(&t).unwrap().to_compact(), "[2,1]");
     assert_eq!(
         crate::tests::common::comment(&t, &[Seg::Index(1)], CommentSlot::Trailing).unwrap(),
         "one"
     );
-    assert_canonical(&t, false);
 
     let mut t = parse("{\"b\": 1, // one\n \"a\": 2}").unwrap();
     edit::sort_members(&mut t, &[], crate::edit::SortOrder::Ascending).unwrap();
-    assert_canonical(&t, false);
+    assert_eq!(t.emit(), "{\"a\": 2,\n \"b\": 1 // one\n}");
+    assert_eq!(object_keys(&t), ["a", "b"]);
+    assert_eq!(
+        crate::tests::common::comment(&t, &[Seg::key("b")], CommentSlot::Trailing).unwrap(),
+        "one"
+    );
 
     let mut t = parse("[1, 2 // two\n]").unwrap();
     edit::move_element(&mut t, &[Seg::Index(1)], 0).unwrap();
-    assert_canonical(&t, false);
+    assert_eq!(t.emit(), "[2, // two\n 1\n]");
+    assert_eq!(Value::from_tree(&t).unwrap().to_compact(), "[2,1]");
+    assert_eq!(
+        crate::tests::common::comment(&t, &[Seg::Index(0)], CommentSlot::Trailing).unwrap(),
+        "two"
+    );
 }
 
 #[test]
 fn every_move_of_mixed_layout_is_valid() {
     let src = "{\"a\": 1, // one\n \"b\": 2, // two\n \"c\": 3}";
+    let keys = ["a", "b", "c"];
     for from in 0..3 {
         for to in 0..3 {
             let mut t = parse(src).unwrap();
             edit::move_member(&mut t, &[Seg::Index(from)], to).unwrap();
-            assert_canonical(&t, false);
+            let mut want: Vec<&str> = keys.to_vec();
+            let moved = want.remove(from);
+            want.insert(to, moved);
+            assert_eq!(object_keys(&t), want, "move {from}->{to}");
+            let value = Value::from_tree(&t).unwrap();
+            for (key, n) in [("a", 1), ("b", 2), ("c", 3)] {
+                assert_eq!(
+                    value.get(key).unwrap().unwrap().as_i64(),
+                    Some(n),
+                    "move {from}->{to} kept {key}"
+                );
+            }
+            assert_eq!(
+                crate::tests::common::comment(&t, &[Seg::key("a")], CommentSlot::Trailing).unwrap(),
+                "one"
+            );
+            assert_eq!(
+                crate::tests::common::comment(&t, &[Seg::key("b")], CommentSlot::Trailing).unwrap(),
+                "two"
+            );
         }
     }
     let mut t = parse(src).unwrap();
     edit::sort_members_by(&mut t, &[], |a, b| b.cmp(a)).unwrap();
-    assert_canonical(&t, false);
+    assert_eq!(object_keys(&t), ["c", "b", "a"]);
+    assert_eq!(
+        crate::tests::common::comment(&t, &[Seg::key("a")], CommentSlot::Trailing).unwrap(),
+        "one"
+    );
+    assert_eq!(
+        crate::tests::common::comment(&t, &[Seg::key("b")], CommentSlot::Trailing).unwrap(),
+        "two"
+    );
 }
 
 #[test]
 fn move_past_block_comment_before_own_line_item() {
     let mut t = parse("[\n  // lead\n  1,\n  /* b */ 2\n]").unwrap();
     edit::move_element(&mut t, &[Seg::Index(1)], 0).unwrap();
-    assert_canonical(&t, false);
+    assert_eq!(Value::from_tree(&t).unwrap().to_compact(), "[2,1]");
 
     assert_eq!(
         crate::tests::common::comment(&t, &[Seg::Index(1)], CommentSlot::Leading).unwrap(),
@@ -74,10 +124,14 @@ fn sort_members_with_block_comment_keeps_layout() {
     let src = "{\n  // lead a\n  \"b\": 1, // trail b\n  /* block */ \"a\": [1]\n}";
     let mut t = parse(src).unwrap();
     edit::sort_members(&mut t, &[], crate::edit::SortOrder::Ascending).unwrap();
-    assert_canonical(&t, false);
+    assert_eq!(object_keys(&t), ["a", "b"]);
     assert_eq!(
         crate::tests::common::comment(&t, &[Seg::key("b")], CommentSlot::Leading).unwrap(),
         "lead a"
+    );
+    assert_eq!(
+        crate::tests::common::comment(&t, &[Seg::key("b")], CommentSlot::Trailing).unwrap(),
+        "trail b"
     );
 }
 
@@ -91,7 +145,15 @@ fn recovered_tree_stays_canonical_after_edit() {
 
     edit::insert_element(&mut t, &[Seg::key("a")], "[3]", None, &Default::default()).unwrap();
     assert_eq!(t.emit(), "{\"a\": [1, 2, [3]");
-    assert_canonical(&t, false);
+    assert!(
+        t.emit().starts_with("{\"a\": [1, 2"),
+        "only appended: {:?}",
+        t.emit()
+    );
+    let inserted = ast::get(&t, &[Seg::key("a"), Seg::Index(2)])
+        .unwrap()
+        .unwrap();
+    assert_eq!(inserted.syntax().text().to_string(), "[3]");
 
     let r = edit::set(&mut t, &[Seg::key("nk")], "4", &Default::default());
     assert!(!matches!(r, Err(crate::EditError::Internal(_))), "{r:?}");
@@ -100,8 +162,15 @@ fn recovered_tree_stays_canonical_after_edit() {
 #[test]
 fn comment_write_on_recovered_tree_is_canonical() {
     let (mut t, _) = parse_recover("{\"a\": 1} junk");
-    let _ = crate::tests::common::set_comment(&mut t, &[], CommentSlot::Trailing, "hello");
-    assert_canonical(&t, false);
+    let r = crate::tests::common::set_comment(&mut t, &[], CommentSlot::Trailing, "hello");
+    assert_eq!(r, Ok(()));
+    let text = t.emit();
+    assert_eq!(text, "{\"a\": 1} // hellojunk");
+    assert!(text.starts_with("{\"a\": 1} // hello") && text.ends_with("junk"));
+    assert_eq!(
+        crate::tests::common::comment(&t, &[], CommentSlot::Trailing).unwrap(),
+        "hellojunk"
+    );
 }
 
 fn is_no_position(e: &crate::EditError) -> bool {

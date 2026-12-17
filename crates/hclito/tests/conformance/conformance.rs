@@ -31,6 +31,7 @@ struct Fixture {
     label: Label,
 
     expected: Option<Value>,
+    spec_errors: Vec<usize>,
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -111,6 +112,36 @@ fn has_diagnostics_block(t: &str) -> bool {
         .is_some()
 }
 
+fn spec_error_bytes(t: &str) -> Vec<usize> {
+    let doc = Document::parse_recover(t);
+    let mut out = Vec::new();
+    for diagnostics in doc.body().blocks_of_type("diagnostics") {
+        let Some(body) = diagnostics.body() else {
+            continue;
+        };
+        for error in body.blocks_of_type("error") {
+            let Some(body) = error.body() else {
+                continue;
+            };
+            for from in body.blocks_of_type("from") {
+                let Some(body) = from.body() else {
+                    continue;
+                };
+                for attr in body.attributes_named("byte") {
+                    let raw = attr.value().expect("byte attribute has a value");
+                    out.push(
+                        raw.text()
+                            .trim()
+                            .parse::<usize>()
+                            .unwrap_or_else(|e| panic!("bad spec byte {:?}: {e}", raw.text())),
+                    );
+                }
+            }
+        }
+    }
+    out
+}
+
 const SCHEMA_ONLY_ERRORS: &[&str] = &["hashicorp-hcl/specsuite/structure/attributes/unexpected"];
 
 fn load_specsuite(rel: &str, out: &mut Vec<Fixture>) {
@@ -125,10 +156,11 @@ fn load_specsuite(rel: &str, out: &mut Vec<Fixture>) {
         let t = read(&t);
         let hcldec = std::fs::read_to_string(p.with_extension("hcldec")).unwrap_or_default();
         let ignored = hcldec.contains("ignore = true");
-        let (label, expected) = if ignored || SCHEMA_ONLY_ERRORS.contains(&id.as_str()) {
-            (Label::Unlabeled, None)
+        let (label, expected, spec_errors) = if ignored || SCHEMA_ONLY_ERRORS.contains(&id.as_str())
+        {
+            (Label::Unlabeled, None, Vec::new())
         } else if has_diagnostics_block(&t) {
-            (Label::Invalid, None)
+            (Label::Invalid, None, spec_error_bytes(&t))
         } else {
             let comparable = !is_hashicorp || hcldec.trim_start().starts_with("object");
             let exp = if comparable {
@@ -136,13 +168,14 @@ fn load_specsuite(rel: &str, out: &mut Vec<Fixture>) {
             } else {
                 None
             };
-            (Label::Valid, exp)
+            (Label::Valid, exp, Vec::new())
         };
         out.push(Fixture {
             id,
             src,
             label,
             expected,
+            spec_errors,
         });
     }
 }
@@ -196,6 +229,7 @@ fn load_tree_sitter(out: &mut Vec<Fixture>) {
                     Label::ValidIfOracle
                 },
                 expected: None,
+                spec_errors: Vec::new(),
             });
         }
     }
@@ -213,6 +247,7 @@ fn load_all() -> Vec<Fixture> {
                 src: read(&p),
                 label: Label::ValidIfOracle,
                 expected: None,
+                spec_errors: Vec::new(),
             });
         }
     }
@@ -229,6 +264,7 @@ fn load_all() -> Vec<Fixture> {
                 src,
                 label: Label::Unlabeled,
                 expected: None,
+                spec_errors: Vec::new(),
             });
         }
     }
@@ -243,6 +279,7 @@ fn load_all() -> Vec<Fixture> {
                 src: read(&p),
                 label: Label::Unlabeled,
                 expected: None,
+                spec_errors: Vec::new(),
             });
         }
     }
@@ -324,6 +361,48 @@ fn oracle_accepts(src: &str) -> bool {
 
 type Failure = (&'static str, String);
 
+fn content_hash(src: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in src.bytes() {
+        h = (h ^ u64::from(b)).wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
+fn verdict_id(base: &str, src: &str) -> String {
+    format!("{base}@{}", content_hash(src))
+}
+
+fn error_kind_name(kind: hclito::ParseErrorKind) -> &'static str {
+    match kind {
+        hclito::ParseErrorKind::Syntax => "syntax",
+        hclito::ParseErrorKind::DepthLimit { .. } => "depth-limit",
+        hclito::ParseErrorKind::TooManyErrors => "too-many-errors",
+        hclito::ParseErrorKind::TooLarge => "too-large",
+        _ => "unknown",
+    }
+}
+
+// `single_unclosed.hcl` is `a {\n`: the spec reports the `{` at byte 2,
+// while hclito reports the unclosed block at end of input, byte 4.
+const SPEC_POSITION_EXCEPTIONS: &[(&str, usize, usize)] = &[(
+    "hashicorp-hcl/specsuite/structure/blocks/single_unclosed",
+    2,
+    4,
+)];
+
+fn resolved_label(f: &Fixture, reference: Option<&BTreeMap<String, bool>>) -> (Label, bool) {
+    let id = verdict_id(&f.id, &f.src);
+    let verdict = reference.and_then(|m| m.get(&id)).copied();
+    match (f.label, verdict) {
+        (Label::ValidIfOracle | Label::Unlabeled, Some(true)) => (Label::Valid, false),
+        (Label::ValidIfOracle | Label::Unlabeled, Some(false)) => (Label::Invalid, false),
+        (Label::ValidIfOracle, None) if oracle_accepts(&f.src) => (Label::Valid, false),
+        (Label::ValidIfOracle, None) => (Label::Unlabeled, true),
+        (l, _) => (l, false),
+    }
+}
+
 #[derive(Default)]
 struct Report {
     failures: BTreeSet<Failure>,
@@ -345,28 +424,24 @@ impl Report {
 
 fn run_checks(fixtures: &[Fixture]) -> Report {
     let mut r = Report::default();
+    let reference = reference_verdicts();
     for f in fixtures {
-        let reference = reference_verdicts().and_then(|m| m.get(&f.id)).copied();
-        let label = match (f.label, reference) {
-            (Label::ValidIfOracle | Label::Unlabeled, Some(true)) => Label::Valid,
-            (Label::ValidIfOracle | Label::Unlabeled, Some(false)) => Label::Invalid,
-            (Label::ValidIfOracle, None) if oracle_accepts(&f.src) => Label::Valid,
-            (Label::ValidIfOracle, None) => {
-                r.demoted.push(f.id.clone());
-                Label::Unlabeled
-            }
-            (l, _) => l,
-        };
+        let (label, demoted) = resolved_label(f, reference);
+        if demoted {
+            r.demoted.push(f.id.clone());
+        }
         *r.by_label.entry(format!("{label:?}")).or_default() += 1;
 
         let parsed = catch_unwind(AssertUnwindSafe(|| {
             let d = Document::parse_recover(&f.src);
             let roundtrip = d.tree().emit() == f.src && d.text() == f.src;
-            let accepts = d.diagnostics().is_empty();
+            let diags = d.diagnostics();
+            let accepts = diags.is_empty();
+            let offsets: Vec<usize> = diags.iter().map(|e| usize::from(e.offset)).collect();
             let value = d.value();
-            (roundtrip, accepts, value)
+            (roundtrip, accepts, value, offsets)
         }));
-        let Ok((roundtrip, accepts, value)) = parsed else {
+        let Ok((roundtrip, accepts, value, diag_offsets)) = parsed else {
             r.fail("roundtrip", &f.id);
             continue;
         };
@@ -386,6 +461,17 @@ fn run_checks(fixtures: &[Fixture]) -> Report {
                 r.ran("invalid");
                 if accepts {
                     r.fail("invalid", &f.id);
+                }
+                for &spec_byte in &f.spec_errors {
+                    let expected = SPEC_POSITION_EXCEPTIONS
+                        .iter()
+                        .find_map(|&(id, spec, actual)| {
+                            (id == f.id && spec == spec_byte).then_some(actual)
+                        })
+                        .unwrap_or(spec_byte);
+                    if !diag_offsets.contains(&expected) {
+                        r.fail("invalid-position", &f.id);
+                    }
                 }
             }
             Label::Unlabeled => {
@@ -451,11 +537,16 @@ fn dump_reference_cases() {
         return;
     };
     let fixtures = load_all();
+    let mutants = mutant_cases(&fixtures);
     let mut out = String::new();
     let all = fixtures
         .iter()
-        .map(|f| (f.id.clone(), f.src.clone()))
-        .chain(mutant_cases(&fixtures));
+        .map(|f| (verdict_id(&f.id, &f.src), f.src.clone()))
+        .chain(
+            mutants
+                .into_iter()
+                .map(|(id, src)| (verdict_id(&id, &src), src)),
+        );
     for (id, src) in all {
         out.push_str(&serde_json::json!({"id": id, "src": src}).to_string());
         out.push('\n');
@@ -605,6 +696,7 @@ fn intern(check: &str) -> &'static str {
         "roundtrip",
         "valid",
         "invalid",
+        "invalid-position",
         "value",
         "diff",
         "ref_false_accept",
@@ -663,6 +755,75 @@ fn bless_and_fail(edit: impl FnOnce(&mut Vec<String>)) -> ! {
     panic!("known-failures.txt rewritten; review the diff and re-run without HCLITO_BLESS");
 }
 
+fn check_golden(name: &str, header: &str, actual: BTreeSet<String>) {
+    let path = root().join(name);
+    if blessing() {
+        let mut text = String::from(header);
+        for line in &actual {
+            text.push_str(line);
+            text.push('\n');
+        }
+        std::fs::write(&path, text).unwrap();
+        panic!("{name} rewritten; review the diff and re-run without HCLITO_BLESS");
+    }
+    let expected: BTreeSet<String> = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| {
+            panic!(
+                "{}: {e} (run with HCLITO_BLESS=1 to create it)",
+                path.display()
+            )
+        })
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(String::from)
+        .collect();
+    let new: Vec<_> = actual.difference(&expected).collect();
+    let stale: Vec<_> = expected.difference(&actual).collect();
+    let render = |v: Vec<&String>| {
+        v.into_iter()
+            .map(|s| format!("  {s}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert!(
+        new.is_empty() && stale.is_empty(),
+        "{name}:\nnew:\n{}\nstale:\n{}",
+        render(new),
+        render(stale)
+    );
+}
+
+#[test]
+fn invalid_fixtures_report_golden_errors() {
+    let fixtures = load_all();
+    let reference = reference_verdicts();
+    let mut actual = BTreeSet::new();
+    for f in &fixtures {
+        let (label, _) = resolved_label(f, reference);
+        if label != Label::Invalid {
+            continue;
+        }
+        let doc = Document::parse_recover(&f.src);
+        let diags = doc.diagnostics();
+        let line = match diags.first() {
+            Some(e) => {
+                let (line, col) = e.line_col(&f.src);
+                format!("{} {line}:{col} {}", f.id, error_kind_name(e.kind))
+            }
+            None => format!("{} - missing-error", f.id),
+        };
+        actual.insert(line);
+    }
+    check_golden(
+        "invalid-errors.txt",
+        "# Expected first diagnostic for every invalid conformance fixture,\n\
+         # as `<fixture-id> <line>:<col> <kind>`.\n\
+         # Generated: HCLITO_BLESS=1 cargo test -p hclito --test conformance invalid_fixtures_report_golden_errors\n",
+        actual,
+    );
+}
+
 #[test]
 fn fixtures_match_labels() {
     let fixtures = load_all();
@@ -687,7 +848,7 @@ fn fixtures_match_labels() {
         if let Some(r) = reference_verdicts() {
             let mut n = 0;
             for f in &fixtures {
-                if let Some(&go) = r.get(&f.id) {
+                if let Some(&go) = r.get(&verdict_id(&f.id, &f.src)) {
                     n += 1;
                     if go != hclito_accepts(&f.src) {
                         println!(
@@ -782,10 +943,13 @@ fn reference_disagreements(
     reference: &BTreeMap<String, bool>,
     mutants: &[(String, String)],
     panics: &mut Vec<String>,
+    missing: &mut Vec<String>,
 ) -> BTreeSet<Failure> {
     let mut out = BTreeSet::new();
     for (id, m) in mutants {
-        let Some(&theirs) = reference.get(id) else {
+        let key = verdict_id(id, m);
+        let Some(&theirs) = reference.get(&key) else {
+            missing.push(id.clone());
             continue;
         };
         match catch_unwind(AssertUnwindSafe(|| hclito_accepts(m))) {
@@ -817,8 +981,45 @@ fn mutants_agree_with_the_reference_parser() {
         return;
     };
     let known = load_known();
+    let fixtures = load_all();
+    let mutants = mutant_cases(&fixtures);
+    let expected_ids: BTreeSet<String> = fixtures
+        .iter()
+        .map(|f| verdict_id(&f.id, &f.src))
+        .chain(mutants.iter().map(|(id, src)| verdict_id(id, src)))
+        .collect();
+    let reference_ids: BTreeSet<String> = reference.keys().cloned().collect();
+    let missing_ids: Vec<_> = expected_ids.difference(&reference_ids).cloned().collect();
+    let extra_ids: Vec<_> = reference_ids.difference(&expected_ids).cloned().collect();
+    if std::env::var("CONFORMANCE_REPORT").is_ok() {
+        println!(
+            "reference coverage: {} current cases, {} missing, {} stale",
+            expected_ids.len(),
+            missing_ids.len(),
+            extra_ids.len()
+        );
+    }
+    assert!(
+        missing_ids.is_empty(),
+        "reference-verdicts.txt is missing {} current case(s), e.g. {:?} (run `just reference`)",
+        missing_ids.len(),
+        &missing_ids[..missing_ids.len().min(5)]
+    );
+    assert!(
+        extra_ids.is_empty(),
+        "reference-verdicts.txt has {} stale case(s), e.g. {:?} (run `just reference`)",
+        extra_ids.len(),
+        &extra_ids[..extra_ids.len().min(5)]
+    );
     let mut panics = Vec::new();
-    let actual = reference_disagreements(reference, &mutant_cases(&load_all()), &mut panics);
+    let mut missing_lookup = Vec::new();
+    let actual = reference_disagreements(reference, &mutants, &mut panics, &mut missing_lookup);
+    assert!(
+        missing_lookup.is_empty(),
+        "reference lookup skipped {} mutant(s), e.g. {:?}",
+        missing_lookup.len(),
+        &missing_lookup[..missing_lookup.len().min(5)]
+    );
     assert!(
         panics.is_empty(),
         "hclito panicked on {} mutants, e.g. {:?}",
@@ -886,7 +1087,7 @@ fn own_fixtures_agree_with_the_reference_parser() {
             continue;
         };
         n += 1;
-        match reference.get(&f.id) {
+        match reference.get(&verdict_id(&f.id, &f.src)) {
             None => problems.push(format!(
                 "{}: no reference verdict (run `just reference`)",
                 f.id

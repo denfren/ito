@@ -22,6 +22,10 @@ fn to_serde(j: &Value) -> Sv {
     }
 }
 
+fn ord(v: &Sv) -> String {
+    serde_json::to_string(v).expect("a serde_json value always serializes")
+}
+
 fn differences(bytes: &[u8]) -> Option<&'static str> {
     let theirs = serde_json::from_slice::<Sv>(bytes).ok();
     let ours = std::str::from_utf8(bytes)
@@ -32,7 +36,7 @@ fn differences(bytes: &[u8]) -> Option<&'static str> {
         (Some(_), None) => Some("accept-vs-reject"),
         (None, Some(_)) => Some("reject-vs-accept"),
         (Some((_, tree)), Some(theirs)) => match Value::from_tree(&tree) {
-            Ok(j) if to_serde(&j) == theirs => None,
+            Ok(j) if ord(&to_serde(&j)) == ord(&theirs) => None,
             _ => Some("value"),
         },
     }

@@ -23,7 +23,10 @@ fn parse_is_lenient_and_round_trips() {
     let v = Value::from_tree(&tree).unwrap();
     assert_eq!(v.pairs().len(), 3);
 
-    let _ = ast::duplicates(&tree);
+    let d = ast::duplicates(&tree);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].key, "a");
+    assert_eq!(texts(src, &d[0]), [r#""a""#, r#""a""#, r#""\u0061""#]);
     assert_eq!(tree.emit(), src);
 }
 

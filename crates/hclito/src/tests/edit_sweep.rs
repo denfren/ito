@@ -292,6 +292,26 @@ const FRAGMENTS: &[&str] = &[
 
 type Try = Box<dyn Fn(&mut Document) -> Result<(), EditError>>;
 
+#[derive(Clone, Copy)]
+enum OpKind {
+    Remove,
+    Trailing,
+    ClearTrailing,
+    Leading,
+    Rename,
+    Set,
+    InsertElement,
+    InsertMember,
+    InsertItem,
+}
+
+fn child_count(doc: &Document, path: &[Seg<'_>]) -> Option<usize> {
+    match crate::ast::children(doc.tree(), path).ok()? {
+        crate::Children::Paths(paths) => Some(paths.len()),
+        _ => None,
+    }
+}
+
 fn is_internal(r: &Result<(), EditError>) -> Option<String> {
     match r {
         Err(EditError::Internal(crate::Internal { message, .. })) => {
@@ -312,41 +332,50 @@ pub fn sweep(mut visit: impl FnMut(&str, &str, &Document)) -> (usize, Vec<String
         if !doc.diagnostics().is_empty() {
             continue;
         }
-        let before = doc.diagnostics().len();
         let name = file.display().to_string();
         for p in paths(&doc) {
-            let mut tries: Vec<(String, Try)> = vec![];
+            let mut tries: Vec<(String, OpKind, Try)> = vec![];
             let pp = p.clone();
-            tries.push(("remove".into(), Box::new(move |d| d.remove(&segs(&pp)))));
+            tries.push((
+                "remove".into(),
+                OpKind::Remove,
+                Box::new(move |d| d.remove(&segs(&pp))),
+            ));
             let pp = p.clone();
             tries.push((
                 "trailing".into(),
+                OpKind::Trailing,
                 Box::new(move |d| d.set_trailing_comment(&segs(&pp), "c")),
             ));
             let pp = p.clone();
             tries.push((
                 "clear_trailing".into(),
+                OpKind::ClearTrailing,
                 Box::new(move |d| d.remove_trailing_comment(&segs(&pp))),
             ));
             let pp = p.clone();
             tries.push((
                 "leading".into(),
+                OpKind::Leading,
                 Box::new(move |d| d.set_leading_comment(&segs(&pp), "note")),
             ));
             let pp = p.clone();
             tries.push((
                 "rename".into(),
+                OpKind::Rename,
                 Box::new(move |d| d.rename_key(&segs(&pp), "renamed")),
             ));
             for f in FRAGMENTS {
                 let (pp, f1) = (p.clone(), f.to_string());
                 tries.push((
                     format!("set {f:?}"),
+                    OpKind::Set,
                     Box::new(move |d| d.set(&segs(&pp), &f1, &crate::LayoutOptions::default())),
                 ));
                 let (pp, f1) = (p.clone(), f.to_string());
                 tries.push((
                     format!("insert_element {f:?}"),
+                    OpKind::InsertElement,
                     Box::new(move |d| {
                         d.insert_element(&segs(&pp), &f1, None, &crate::LayoutOptions::default())
                     }),
@@ -354,6 +383,7 @@ pub fn sweep(mut visit: impl FnMut(&str, &str, &Document)) -> (usize, Vec<String
                 let (pp, f1) = (p.clone(), f.to_string());
                 tries.push((
                     format!("insert_element@0 {f:?}"),
+                    OpKind::InsertElement,
                     Box::new(move |d| {
                         d.insert_element(&segs(&pp), &f1, Some(0), &crate::LayoutOptions::default())
                     }),
@@ -361,6 +391,7 @@ pub fn sweep(mut visit: impl FnMut(&str, &str, &Document)) -> (usize, Vec<String
                 let (pp, f1) = (p.clone(), f.to_string());
                 tries.push((
                     format!("insert_member {f:?}"),
+                    OpKind::InsertMember,
                     Box::new(move |d| {
                         d.insert_member(
                             &segs(&pp),
@@ -374,6 +405,7 @@ pub fn sweep(mut visit: impl FnMut(&str, &str, &Document)) -> (usize, Vec<String
                 let (pp, f1) = (p.clone(), f.to_string());
                 tries.push((
                     format!("insert_member@0 {f:?}"),
+                    OpKind::InsertMember,
                     Box::new(move |d| {
                         d.insert_member(
                             &segs(&pp),
@@ -389,12 +421,25 @@ pub fn sweep(mut visit: impl FnMut(&str, &str, &Document)) -> (usize, Vec<String
                 let pp = p.clone();
                 tries.push((
                     format!("insert_item {item:?}"),
+                    OpKind::InsertItem,
                     Box::new(move |d| {
                         d.insert_item(&segs(&pp), item, None, &crate::LayoutOptions::default())
                     }),
                 ));
             }
-            for (what, t) in tries {
+            let target_path = segs(&p);
+            let parent_path = target_path[..target_path.len() - 1].to_vec();
+            let parent_before = child_count(&doc, &parent_path);
+            let target_before = child_count(&doc, &target_path);
+            let outer_range = if p.len() > 1 {
+                doc.get(&[Seg::Index(p[0])])
+                    .ok()
+                    .flatten()
+                    .map(|n| n.range())
+            } else {
+                None
+            };
+            for (what, kind, t) in tries {
                 attempts += 1;
                 let mut d = doc.clone();
                 let r = t(&mut d);
@@ -402,8 +447,84 @@ pub fn sweep(mut visit: impl FnMut(&str, &str, &Document)) -> (usize, Vec<String
                     bugs.push(format!("{name} {p:?} {what}: Internal {m}"));
                 }
                 if r.is_ok() {
-                    if d.diagnostics().len() > before {
-                        bugs.push(format!("{name} {p:?} {what}: added a diagnostic"));
+                    if !d.diagnostics().is_empty() {
+                        bugs.push(format!("{name} {p:?} {what}: left a diagnostic"));
+                    }
+                    let out = d.text();
+                    if let Some(range) = &outer_range
+                        && (!out.starts_with(&src[..range.start])
+                            || !out.ends_with(&src[range.end..]))
+                    {
+                        bugs.push(format!(
+                            "{name} {p:?} {what}: changed bytes outside the enclosing item"
+                        ));
+                    }
+                    match kind {
+                        OpKind::Remove => {
+                            let after = child_count(&d, &parent_path);
+                            if out == src || after.map(|n| n + 1) != parent_before {
+                                bugs.push(format!(
+                                    "{name} {p:?} {what}: remove did not remove one child ({parent_before:?} -> {after:?})"
+                                ));
+                            }
+                        }
+                        OpKind::Set | OpKind::Rename => {
+                            if child_count(&d, &parent_path) != parent_before {
+                                bugs.push(format!(
+                                    "{name} {p:?} {what}: changed the number of siblings"
+                                ));
+                            }
+                            if d.get(&target_path).ok().flatten().is_none() {
+                                bugs.push(format!("{name} {p:?} {what}: target disappeared"));
+                            }
+                            if matches!(kind, OpKind::Rename) && out == src {
+                                bugs.push(format!("{name} {p:?} {what}: rename changed nothing"));
+                            }
+                        }
+                        OpKind::InsertElement | OpKind::InsertMember | OpKind::InsertItem => {
+                            let after = child_count(&d, &target_path);
+                            if out == src || target_before.map(|n| n + 1) != after {
+                                bugs.push(format!(
+                                    "{name} {p:?} {what}: insert did not add one child ({target_before:?} -> {after:?})"
+                                ));
+                            }
+                        }
+                        OpKind::Trailing | OpKind::ClearTrailing | OpKind::Leading => {
+                            if child_count(&d, &parent_path) != parent_before {
+                                bugs.push(format!(
+                                    "{name} {p:?} {what}: changed the number of siblings"
+                                ));
+                            }
+                            let Some(node) = d.get(&target_path).ok().flatten() else {
+                                bugs.push(format!("{name} {p:?} {what}: target disappeared"));
+                                visit(&name, &format!("{p:?} {what}"), &d);
+                                continue;
+                            };
+                            match kind {
+                                OpKind::Trailing => {
+                                    if node.trailing_comment().as_deref() != Some("c") {
+                                        bugs.push(format!(
+                                            "{name} {p:?} {what}: trailing comment not set"
+                                        ));
+                                    }
+                                }
+                                OpKind::Leading => {
+                                    if node.leading_comment().as_deref() != Some("note") {
+                                        bugs.push(format!(
+                                            "{name} {p:?} {what}: leading comment not set"
+                                        ));
+                                    }
+                                }
+                                OpKind::ClearTrailing => {
+                                    if node.trailing_comment().is_some() {
+                                        bugs.push(format!(
+                                            "{name} {p:?} {what}: trailing comment still present"
+                                        ));
+                                    }
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
                     }
                     visit(&name, &format!("{p:?} {what}"), &d);
                 } else {

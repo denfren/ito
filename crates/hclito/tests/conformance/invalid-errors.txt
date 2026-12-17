@@ -1,0 +1,32 @@
+# Expected first diagnostic for every invalid conformance fixture,
+# as `<fixture-id> <line>:<col> <kind>`.
+# Generated: HCLITO_BLESS=1 cargo test -p hclito --test conformance invalid_fixtures_report_golden_errors
+hashicorp-hcl/fuzz-hclwrite/function-call-tmpl.hcl 1:4 syntax
+hashicorp-hcl/specsuite/structure/attributes/singleline_bad 1:13 syntax
+hashicorp-hcl/specsuite/structure/blocks/single_oneline_invalid 1:13 syntax
+hashicorp-hcl/specsuite/structure/blocks/single_unclosed 2:0 syntax
+hcl-rs/specsuite/expressions/invalid-heredoc 2:11 syntax
+own/hcl-errors/bad_escape.tf 1:9 syntax
+own/hcl-errors/dangling_operator.tf 1:7 syntax
+own/hcl-errors/garbage_between.tf 2:0 syntax
+own/hcl-errors/interpolated_label.tf 1:4 syntax
+own/hcl-errors/json_in_hcl.tf 1:0 syntax
+own/hcl-errors/missing_value.tf 1:4 syntax
+own/hcl-errors/object_missing_comma.tf 1:11 syntax
+own/hcl-errors/stray_brace.tf 1:0 syntax
+own/hcl-errors/surrogate_escape.tf 1:5 syntax
+own/hcl-errors/tuple_missing_comma.tf 1:7 syntax
+own/hcl-errors/two_attributes_one_line.tf 1:10 syntax
+own/hcl-errors/two_on_a_line.tf 1:6 syntax
+own/hcl-errors/unclosed_block.tf 3:0 syntax
+own/hcl-errors/unclosed_bracket.tf 1:4 syntax
+own/hcl-errors/unclosed_directive.tf 1:5 syntax
+own/hcl-errors/unclosed_heredoc.tf 1:4 syntax
+own/hcl-errors/unclosed_interpolation.tf 1:4 syntax
+own/hcl-errors/unterminated_string.tf 1:4 syntax
+python-hcl2/hcl2_original/smoke.tf 16:4 syntax
+python-hcl2/specialized/template_directives.tf 7:12 syntax
+python-hcl2/specialized/template_directives_reconstructed.tf 7:12 syntax
+tree-sitter-hcl/corpus/json.txt#01-top-level-object 1:0 syntax
+tree-sitter-hcl/corpus/literals.txt#01-numeric-literal-hex-1 1:6 syntax
+tree-sitter-hcl/corpus/templates.txt#02-empty-template-interpolation 1:7 syntax

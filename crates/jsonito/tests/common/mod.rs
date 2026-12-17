@@ -8,12 +8,28 @@ pub fn fixtures_dir() -> PathBuf {
     ito_testkit::tests_dir!().join("fixtures")
 }
 
+pub const EXPECTED_FIXTURES: usize = 438;
+
 pub fn fixtures() -> Vec<(String, Vec<u8>)> {
-    ito_testkit::files(&fixtures_dir())
+    let out: Vec<(String, Vec<u8>)> = ito_testkit::files(&fixtures_dir())
         .into_iter()
         .filter(|(_, path)| path.extension().is_some_and(|e| e == "json"))
         .map(|(id, path)| (id, fs::read(&path).unwrap()))
-        .collect()
+        .collect();
+    assert_eq!(
+        out.len(),
+        EXPECTED_FIXTURES,
+        "vendored fixture count changed; update EXPECTED_FIXTURES only after reviewing the new set"
+    );
+    for (prefix, want) in [
+        ("JSONTestSuite/", 318usize),
+        ("nativejson-roundtrip/", 27),
+        ("JSON-Schema-Test-Suite/", 93),
+    ] {
+        let got = out.iter().filter(|(id, _)| id.starts_with(prefix)).count();
+        assert_eq!(got, want, "fixture count changed for {prefix}");
+    }
+    out
 }
 
 #[allow(unused_imports)]
