@@ -43,6 +43,9 @@ pub fn cases() -> Vec<Case> {
         });
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
+    assert_eq!(out.len(), 681, "toml-test 1.1 fixture count changed");
+    assert_eq!(out.iter().filter(|c| c.valid).count(), 214);
+    assert_eq!(out.iter().filter(|c| !c.valid).count(), 467);
     out
 }
 
@@ -107,8 +110,21 @@ pub fn known_failures_path(file: &str) -> std::path::PathBuf {
     ito_testkit::tests_dir!().join("known-failures").join(file)
 }
 
-pub fn check_known_failures(file: &str, header: &str, actual: &BTreeSet<String>) {
-    ito_testkit::check_list("TOMLITO_BLESS", &known_failures_path(file), header, actual);
+pub fn check_known_failures(
+    file: &str,
+    header: &str,
+    actual: &BTreeSet<String>,
+    checked: usize,
+    expected_min: usize,
+) {
+    ito_testkit::check_list_checked(
+        "TOMLITO_BLESS",
+        &known_failures_path(file),
+        header,
+        actual,
+        checked,
+        expected_min,
+    );
 }
 
 pub fn oracle_decode(src: &[u8]) -> Outcome {
@@ -152,7 +168,11 @@ fn tag(v: &toml::Value) -> Json {
 
 pub fn normalize(v: &Json) -> Json {
     match v {
-        Json::Object(m) if m.len() == 2 && m.contains_key("type") && m.contains_key("value") => {
+        Json::Object(m)
+            if m.len() == 2
+                && m.get("type").is_some_and(Json::is_string)
+                && m.contains_key("value") =>
+        {
             let ty = m["type"].as_str().unwrap_or_default();
             let val = m["value"].as_str().unwrap_or_default();
             let val = match ty {
@@ -201,6 +221,7 @@ pub fn run_corpus(name: &str, decode: impl Fn(&[u8]) -> Outcome) {
         }
     }
     let total = all.len();
+    assert_eq!(total, 681, "toml-test 1.1 fixture count changed");
     let valid = all.iter().filter(|c| c.valid).count();
     eprintln!(
         "{name}: {} of {total} cases pass ({valid} valid, {} invalid); {} known failures",
@@ -215,6 +236,8 @@ pub fn run_corpus(name: &str, decode: impl Fn(&[u8]) -> Outcome) {
              # One corpus-relative path per line. Regenerate: TOMLITO_BLESS=1 cargo test --test conformance\n"
         ),
         &failing,
+        total,
+        681,
     );
 }
 

@@ -399,6 +399,60 @@ mod tests {
     }
 
     #[test]
+    fn line_breaks_reject_lf_and_cr_and_name_the_line() {
+        for line in ["a\n", "a\r", "a\r\n"] {
+            let e = check_trivia_lines(&s(&[line])).unwrap_err();
+            assert_eq!(e.kind, TriviaErrorKind::LineBreak, "{line:?}");
+            assert_eq!(
+                e.reason,
+                "line 1 contains a line break; pass one entry per line"
+            );
+        }
+        let e = check_trivia_lines(&s(&["ok", "bad\n"])).unwrap_err();
+        assert!(e.reason.starts_with("line 2 contains a line break"), "{e}");
+    }
+
+    #[test]
+    fn first_token_difference_reports_the_first_change_or_length_change() {
+        let pair = |k: &'static str, t: &str| (k, t.to_string());
+        let old = [pair("Key", "a"), pair("Space", " "), pair("Value", "1")];
+        assert_eq!(first_token_difference(&old, &old), None);
+
+        assert_eq!(
+            first_token_difference(
+                &old,
+                &[pair("Key", "b"), pair("Space", " "), pair("Value", "1"),]
+            ),
+            Some("the token `a` would become the token `b`".into())
+        );
+        assert_eq!(
+            first_token_difference(&old[..2], &old),
+            Some("the token `1` would appear".into())
+        );
+        assert_eq!(
+            first_token_difference(&old, &old[..2]),
+            Some("the token `1` would be swallowed".into())
+        );
+        assert_eq!(
+            first_token_difference(&[pair("Node", "")], &[pair("Node", "")]),
+            None
+        );
+        assert_eq!(
+            first_token_difference(&[pair("Node", "")], &[pair("Key", "a")]),
+            Some("a \"Node\" node would become the token `a`".into())
+        );
+        assert_eq!(
+            first_token_difference(&[pair("Key", "a")], &[pair("Node", "")]),
+            Some("the token `a` would become a \"Node\" node".into())
+        );
+        let long = "abcdefghijklmnopqrstuvwxyz";
+        assert_eq!(
+            first_token_difference(&[pair("Key", long)], &[pair("Key", "b")]),
+            Some("the token `abcdefghijklmnop…` would become the token `b`".into())
+        );
+    }
+
+    #[test]
     fn lexical_line_helpers() {
         let lines = s(&["# ok", "  x y"]);
         assert_eq!(trivia_line_col(&lines, "\n", 3), (1, 4));

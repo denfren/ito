@@ -289,6 +289,33 @@ mod tests {
         assert!(check_comment_text(CommentSlot::Key, "a\rb").is_err());
         assert!(check_comment_text(CommentSlot::Leading, "a\r").is_err());
         assert!(check_comment_text(CommentSlot::Leading, "\n\n").is_ok());
+
+        for slot in [CommentSlot::Key, CommentSlot::Trailing] {
+            for text in ["a\nb", "a\r\nb", "a\rb", "\n"] {
+                let e = check_comment_text(slot, text).unwrap_err();
+                assert_eq!(e.slot, slot, "{slot} {text:?}");
+                assert_eq!(e.kind, CommentErrorKind::LineBreak, "{slot} {text:?}");
+                assert_eq!(
+                    e.message,
+                    format!(
+                        "cannot set a {} comment: a {} comment is one line",
+                        slot.name(),
+                        slot.name()
+                    )
+                );
+            }
+            assert!(check_comment_text(slot, "one line").is_ok());
+        }
+        for text in ["a\r\nb", "line 1\nline 2"] {
+            assert!(
+                check_comment_text(CommentSlot::Leading, text).is_ok(),
+                "{text:?}"
+            );
+        }
+        let e = check_comment_text(CommentSlot::Leading, "a\r").unwrap_err();
+        assert_eq!(e.kind, CommentErrorKind::LineBreak);
+        assert!(check_comment_text(CommentSlot::Leading, "a\rb").is_err());
+        assert!(check_comment_text(CommentSlot::Leading, "a\r\nb\rc").is_err());
     }
 
     #[test]

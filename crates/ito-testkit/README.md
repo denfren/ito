@@ -7,6 +7,7 @@ Internal test support shared by the format crates' tests. Unpublished (`publish 
 - `list` — reviewed expected-list helpers:
   - `read_list(path) -> BTreeSet<String>` (ignores blank lines and `#` comments);
   - `check_list` / `check_list_with(env_var, path, header, actual, describe, context)` compare the actual set with the committed file and **fail in both directions**: new entries are regressions, and listed entries that no longer apply must be removed. Setting `env_var=1` rewrites the list from current results.
+  - `check_list_checked` / `check_list_checked_with(..., checked, expected_min, ...)` add a minimum-count guard: the caller reports how many cases it ran (`checked`) and the test fails if that is below `expected_min`.
   - `blessing(env_var)` checks whether rewriting is enabled.
 - `files` — `files(root)` recursively lists regular files under `root` as `(slash-normalized relative id, path)` sorted by id; `tests_dir!()` expands to the calling crate's `tests/` directory.
 - `fuzz` — `env_iters(var, default)` reads an iteration-count environment override; `run_mutations(rng, corpus, iters, mutate, check)` drives a deterministic mutation corpus loop, catches panics and reports failures through `Report`.
