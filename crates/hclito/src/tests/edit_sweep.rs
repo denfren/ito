@@ -439,36 +439,3 @@ fn no_edit_is_ever_an_internal_error() {
         bugs.iter().take(15).cloned().collect::<Vec<_>>().join("\n")
     );
 }
-
-#[test]
-#[ignore = "writes a file for the Go reference parser"]
-fn dump_edit_outputs() {
-    use std::io::Write;
-    let Ok(path) = std::env::var("HCLITO_DUMP_EDITS") else {
-        panic!("set HCLITO_DUMP_EDITS to the output file");
-    };
-    let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
-    let mut seen = std::collections::HashSet::new();
-    let mut n = 0;
-    let line = |out: &mut std::io::BufWriter<std::fs::File>, id: String, src: &str| {
-        let id = id.replace('"', "'").replace('\\', "/");
-        let src = src.replace('\\', "\\\\").replace('"', "\\\"");
-        let src = src
-            .replace('\n', "\\n")
-            .replace('\r', "\\r")
-            .replace('\t', "\\t");
-        writeln!(out, "{{\"id\": \"{id}\", \"src\": \"{src}\"}}").unwrap();
-    };
-    for f in fixtures() {
-        if let Ok(src) = std::fs::read_to_string(&f) {
-            line(&mut out, format!("orig {}", f.display()), &src);
-        }
-    }
-    sweep(|file, what, d| {
-        if seen.insert((file.to_string(), d.text().to_string())) {
-            n += 1;
-            line(&mut out, format!("edit {file} {what}"), d.text());
-        }
-    });
-    eprintln!("{n} outputs");
-}

@@ -151,7 +151,10 @@ fn load_verdicts() -> HashMap<String, bool> {
 #[test]
 #[ignore = "input for `just corpus-reference`"]
 fn dump_corpus_cases() {
-    let path = std::env::var("HCLITO_DUMP_CASES").expect("set HCLITO_DUMP_CASES=<file>");
+    let Ok(path) = std::env::var("HCLITO_DUMP_CASES") else {
+        eprintln!("SKIPPED: set HCLITO_DUMP_CASES=<file> to write corpus cases");
+        return;
+    };
     let mut out = String::new();
     for c in load_cases() {
         let id = format!("{}:{}", c.hash, c.rel);

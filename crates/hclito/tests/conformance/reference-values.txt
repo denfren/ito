@@ -1,0 +1,12 @@
+flush_blank_line	{"value":"alpha\n\nbeta\n"}
+flush_escaped_markers	{"value":"${not}\n%{not}\n"}
+flush_mixed_indentation	{"value":"Foo\nBar\n Baz\n"}
+flush_tab_only	{"value":"Foo\n\tBar\n"}
+flush_tabs_and_spaces	{"value":"Foo\n Bar\n Baz\n"}
+flush_unicode_whitespace	{"value":" Foo\nBar\nBaz\n"}
+flush_whitespace_line_less	{"value":"alpha\n  \nbeta\n"}
+flush_whitespace_line_more	{"value":"alpha\n      \nbeta\n"}
+flush_whitespace_line_tab	{"value":"alpha\n  \t \nbeta\n"}
+heredoc_backslash_kept	{"value":"keep \\n and \\t and \\\\ raw\n"}
+heredoc_escaped_markers	{"value":"${not} and %{not}\n"}
+heredoc_plain_dollar_percent	{"value":"$5 and 100% and $$ and %%\n"}
