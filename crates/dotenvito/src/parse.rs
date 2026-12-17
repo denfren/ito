@@ -6,6 +6,18 @@ use crate::template::*;
 pub(crate) struct Parsed {
     pub bom: bool,
     pub lines: Vec<(Kind, Eol)>,
+    pub errors: Vec<ParseError>,
+}
+
+fn parser<'a>(body: &'a str, d: &'a Dialect) -> P<'a> {
+    P {
+        s: body,
+        pos: 0,
+        d,
+        line: 1,
+        line_start: 0,
+        entry_line: 1,
+    }
 }
 
 pub(crate) fn parse_lines(src: &str, d: &Dialect) -> Result<Parsed, ParseError> {
@@ -21,21 +33,79 @@ pub(crate) fn parse_lines(src: &str, d: &Dialect) -> Result<Parsed, ParseError> 
         }
         None => (false, src),
     };
-    let mut p = P {
-        s: body,
-        pos: 0,
-        d,
-        line: 1,
-        line_start: 0,
-        entry_line: 1,
-    };
+    let mut p = parser(body, d);
     let mut lines = Vec::new();
     while p.pos < p.s.len() {
         let kind = p.line()?;
         let eol = p.take_eol();
         lines.push((kind, eol));
     }
-    Ok(Parsed { bom, lines })
+    Ok(Parsed {
+        bom,
+        lines,
+        errors: Vec::new(),
+    })
+}
+
+/// Recover line by line: failed lines are kept verbatim as `Kind::Invalid` so
+/// the returned document still writes back every input byte. The first error
+/// is identical to the one `parse_lines` returns for the same input.
+pub(crate) fn parse_lines_recover(src: &str, d: &Dialect) -> Parsed {
+    let mut errors = Vec::new();
+    let (bom, body) = match src.strip_prefix('\u{feff}') {
+        Some(rest) => {
+            if d.bom == Bom::Reject {
+                errors.push(ParseError {
+                    kind: ParseErrorKind::BomNotAllowed,
+                    location: Location { line: 1, column: 1 },
+                });
+            }
+            (true, rest)
+        }
+        None => (false, src),
+    };
+    let mut p = parser(body, d);
+    let mut lines = Vec::new();
+    while p.pos < p.s.len() {
+        let start = p.mark();
+        match p.line() {
+            Ok(kind) => {
+                let eol = p.take_eol();
+                lines.push((kind, eol));
+            }
+            Err(e) => {
+                errors.push(e);
+                p.pos = start.pos;
+                p.line = start.line;
+                p.line_start = start.line_start;
+
+                let content_start = p.pos;
+                let (content_end, eol) = match p.s[content_start..].find('\n') {
+                    Some(i) => {
+                        let nl = content_start + i;
+                        if nl > content_start && p.s.as_bytes()[nl - 1] == b'\r' {
+                            (nl - 1, Eol::CrLf)
+                        } else {
+                            (nl, Eol::Lf)
+                        }
+                    }
+                    None => (p.s.len(), Eol::None),
+                };
+                let text = p.s[content_start..content_end].to_string();
+                p.pos = match eol {
+                    Eol::Lf => content_end + 1,
+                    Eol::CrLf => content_end + 2,
+                    Eol::None => content_end,
+                };
+                if eol != Eol::None {
+                    p.line += 1;
+                    p.line_start = p.pos;
+                }
+                lines.push((Kind::Invalid(text), eol));
+            }
+        }
+    }
+    Parsed { bom, lines, errors }
 }
 
 #[derive(Clone, Copy)]

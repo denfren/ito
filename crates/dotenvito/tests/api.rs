@@ -1,4 +1,4 @@
-use dotenvito::{Dialect, NewValue, Scope, parse};
+use dotenvito::{Dialect, NewValue, Scope, parse, parse_recover};
 
 #[test]
 fn parses_round_trips_and_edits_end_to_end() {
@@ -28,4 +28,17 @@ fn parse_errors_carry_positions() {
     let src = "A=1\nBAD LINE\n";
     let err = parse(src, &Dialect::strict()).unwrap_err();
     assert_eq!(err.location.line, 2);
+}
+
+#[test]
+fn parse_recover_is_lossless_and_reports_the_first_error() {
+    let src = "A=1\nBAD LINE\nB=2\n";
+    let d = Dialect {
+        bare_keys: dotenvito::BareKeys::Allow,
+        ..Dialect::strict()
+    };
+    let (doc, errors) = parse_recover(src, &d);
+    assert_eq!(doc.to_string(), src);
+    assert_eq!(errors, vec![parse(src, &d).unwrap_err()]);
+    assert_eq!(doc.get("B").unwrap().unwrap().literal().unwrap(), Some("2"));
 }

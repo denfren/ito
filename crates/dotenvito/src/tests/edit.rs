@@ -409,3 +409,34 @@ fn node_quotes_like_motdotla_dotenv() {
     d.set("K", NewValue::Literal("a\"b")).unwrap();
     assert_eq!(d.to_string(), "K='a\"b'\n");
 }
+
+#[test]
+fn set_styled_explicit_unquoted_and_backtick() {
+    let mut d = doc_in("", &Dialect::node());
+    d.set_styled("K", NewValue::Literal("a b"), Quote::Backtick)
+        .unwrap();
+    assert_eq!(d.to_string(), "K=`a b`\n");
+    d.set_styled("K", NewValue::Literal("a\nb"), Quote::Backtick)
+        .unwrap();
+    assert_eq!(d.to_string(), "K=`a\nb`\n");
+    let back = doc_in(&d.to_string(), &Dialect::node());
+    assert_eq!(
+        back.get("K").unwrap().unwrap().literal().unwrap(),
+        Some("a\nb")
+    );
+
+    let mut s = doc_in("", &Dialect::strict());
+    s.set_styled("K", NewValue::Literal("plain"), Quote::Unquoted)
+        .unwrap();
+    assert_eq!(s.to_string(), "K=plain\n");
+    assert_eq!(
+        s.set_styled("K", NewValue::Literal("a b"), Quote::Unquoted),
+        Err(EditError::Unrepresentable(Unrepresentable::NoSuitableQuote))
+    );
+    assert_eq!(s.to_string(), "K=plain\n");
+    assert_eq!(
+        s.set_styled("K", NewValue::Literal("x"), Quote::Backtick),
+        Err(EditError::Unrepresentable(Unrepresentable::NoSuitableQuote))
+    );
+    assert_eq!(s.to_string(), "K=plain\n");
+}

@@ -34,7 +34,7 @@ assert!(doc.to_string().contains("HOST='db2 (new)'   # primary"));
 
 ## Layers and API
 
-1. **`parse(text, &Dialect) -> Document`** — a lossless line tree. `Display` writes the input back byte for byte (comments, quoting, `export`, spacing, `\n`/`\r\n`, missing final newline, BOM). Entries carry a stable `EntryId`; edits rebuild the line text and re-parse it, checking the result reads back as intended (`Internal` crate bug, `InvalidRaw` bad `NewValue::Raw`).
+1. **`parse(text, &Dialect) -> Document`** — a lossless line tree. `Display` writes the input back byte for byte (comments, quoting, `export`, spacing, `\n`/`\r\n`, missing final newline, BOM). Entries carry a stable `EntryId`; edits rebuild the line text and re-parse it, checking the result reads back as intended (`Internal` crate bug, `InvalidRaw` bad `NewValue::Raw`). `parse_recover(text, &Dialect) -> (Document, Vec<ParseError>)` never stops at the first error: failed lines stay verbatim in the document (so `Display` is still lossless), valid entries remain readable, and the first error equals the one `parse` returns.
 2. **Reading** — `get` (errors on a repeated key), `get_first`/`get_last`/`get_all`, `entries` (positional), `Entry::{binding, literal, expand, comment, quote_style}`. Absent (`None`), bare (`Binding::Bare`) and empty (`Binding::Assigned`) remain distinct.
 3. **Resolving** — `Document::resolve(&Resolver)` with `Scope::{Earlier, Any}` (memoised, cycle detection, depth limit 512), `Duplicates::{Error, First, Last}`, and an explicit opt-in `Env` with required `Precedence::{File, Env}`. Nothing reads the process environment. Values from an `Env` or already resolved are final and never re-expanded.
 4. **Editing** — `set`, `set_styled`, `set_at`, `remove`, `remove_at` with `NewValue::{Literal, Template, Raw, Bare}`. A literal is quoted for the dialect and verified to read back as exactly that text; values the dialect cannot hold are `EditError::Unrepresentable` and leave the document unchanged. `NewValue::Raw` is validated not to swallow or add comments.
@@ -128,6 +128,7 @@ These are methods/policies, not dialect fields:
 - `src/tests/parse.rs` — grammar, dialects, round-trip losslessness.
 - `src/tests/resolve.rs` — resolution, duplicates, precedence, env, cycles, limits.
 - `src/tests/edit.rs` — edits, quoting guarantees and literal round-trip across dialects.
+- `src/tests/fuzz_parse.rs` — mutated fixture files across every preset; checks no panics, lossless recovery and that `parse_recover` agrees with `parse` on the first error.
 - `tests/api.rs` — end-to-end public API smoke tests.
 
 The Lua module `ito` uses `dotenvito` and has additional behaviour tests under `ito/scripting/tests/` (`dotenv.rs`) and `ito/tests/` (`dotenv_fixtures.rs`); `ito/tests/fixtures/dotenv/` holds realistic/adversarial `.env` files covering quoting, escapes, comments, multiline, `export`, whitespace, interpolation, empty/bare values, edge cases, invalid lines, CRLF/CR-only, BOM, invalid UTF-8/NUL, newline edge cases, degenerate files, many variables, app-style examples and layered `.env.*` precedence. Tests pin each file's outcome per dialect; files hold exact bytes, so copy with `cp` and never normalize.

@@ -312,3 +312,60 @@ fn entry_expand_sees_only_its_env() {
         set("fx-y")
     );
 }
+
+#[test]
+fn non_colon_required_accepts_an_empty_value_and_rejects_an_unset_one() {
+    let d = doc("EMPTY=\nA=${EMPTY?m}\n");
+    let r = d.resolve(&Resolver::new(Scope::Any)).unwrap();
+    assert_eq!(r.get("A"), Some(&set("")));
+
+    let d = doc("A=1\nB=${NOPE?m}\n");
+    let e = d.resolve(&Resolver::new(Scope::Any)).unwrap_err();
+    assert_eq!(
+        e,
+        ExpandError::Required {
+            name: "NOPE".into(),
+            message: "m".into(),
+            at: Location { line: 2, column: 3 }
+        }
+    );
+
+    let d = doc("EMPTY=\nA=${EMPTY:?m}\n");
+    let e = d.resolve(&Resolver::new(Scope::Any)).unwrap_err();
+    assert_eq!(
+        e,
+        ExpandError::Required {
+            name: "EMPTY".into(),
+            message: "m".into(),
+            at: Location { line: 2, column: 3 }
+        }
+    );
+}
+
+#[test]
+fn diamond_references_are_memoised() {
+    let mut src = String::new();
+    for i in (0..12).rev() {
+        src.push_str(&format!("K{i}=${{K{}}}${{K{}}}\n", i + 1, i + 1));
+    }
+    src.push_str("K12=${LEAF}\nLEAF\n");
+    let calls = std::cell::Cell::new(0usize);
+    let env = FnEnv(|name: &str| {
+        if name == "LEAF" {
+            calls.set(calls.get() + 1);
+            Some("x".to_string())
+        } else {
+            None
+        }
+    });
+    let d = doc(&src);
+    let r = d
+        .resolve(&Resolver::new(Scope::Any).with_env(&env, Precedence::File))
+        .unwrap();
+    assert_eq!(r.get("K0"), Some(&set(&"x".repeat(1 << 12))));
+    assert_eq!(
+        calls.get(),
+        1,
+        "a diamond chain evaluates its leaf once when memoised"
+    );
+}

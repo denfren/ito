@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::dialect::Dialect;
 use crate::error::*;
-use crate::parse::parse_lines;
+use crate::parse::{parse_lines, parse_lines_recover};
 use crate::resolve::{Env, EnvOnly, Resolved, expand_template};
 use crate::template::Template;
 use crate::write::{NewValue, Quote, render_new};
@@ -72,6 +72,7 @@ pub(crate) enum Kind {
 
     Comment(String),
     Entry(EntryData),
+    Invalid(String),
 }
 
 #[derive(Clone, Debug)]
@@ -103,11 +104,25 @@ pub struct Document {
 
 pub fn parse(src: &str, dialect: &Dialect) -> Result<Document, ParseError> {
     let parsed = parse_lines(src, dialect)?;
+    Ok(build_document(dialect, parsed.bom, parsed.lines))
+}
+
+/// Parse without stopping at the first error. Failed lines are kept verbatim,
+/// so `document.to_string()` always equals `src`; entries from valid lines are
+/// still available. The first error is the one `parse` returns.
+pub fn parse_recover(src: &str, dialect: &Dialect) -> (Document, Vec<ParseError>) {
+    let parsed = parse_lines_recover(src, dialect);
+    (
+        build_document(dialect, parsed.bom, parsed.lines),
+        parsed.errors,
+    )
+}
+
+fn build_document(dialect: &Dialect, bom: bool, parsed_lines: Vec<(Kind, Eol)>) -> Document {
     let mut doc = Document {
         dialect: dialect.clone(),
-        bom: parsed.bom,
-        eol: parsed
-            .lines
+        bom,
+        eol: parsed_lines
             .iter()
             .map(|(_, e)| *e)
             .find(|e| *e != Eol::None)
@@ -116,12 +131,12 @@ pub fn parse(src: &str, dialect: &Dialect) -> Result<Document, ParseError> {
         line_numbers: Vec::new(),
         next_id: 0,
     };
-    for (kind, eol) in parsed.lines {
+    for (kind, eol) in parsed_lines {
         let id = doc.fresh_id();
         doc.lines.push(Line { id, kind, eol });
     }
     doc.reindex();
-    Ok(doc)
+    doc
 }
 
 impl fmt::Display for Document {
@@ -131,7 +146,7 @@ impl fmt::Display for Document {
         }
         for l in &self.lines {
             match &l.kind {
-                Kind::Blank(t) | Kind::Comment(t) => f.write_str(t)?,
+                Kind::Blank(t) | Kind::Comment(t) | Kind::Invalid(t) => f.write_str(t)?,
                 Kind::Entry(e) => f.write_str(&e.text())?,
             }
             f.write_str(l.eol.as_str())?;
