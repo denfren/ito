@@ -26,6 +26,7 @@ corpus/pyyaml/construct-set.data value-mismatch -- yamlito keeps a `!!` tag unde
 corpus/pyyaml/expected-mapping.loader-error decode-error -- yamlito rejects a core-schema tag that does not fit the node (TagMismatch::Error); saphyr and serde_yaml_ng ignore the mismatch
 corpus/pyyaml/expected-scalar.loader-error decode-error -- yamlito rejects a core-schema tag that does not fit the node (TagMismatch::Error); saphyr and serde_yaml_ng ignore the mismatch
 corpus/pyyaml/expected-sequence.loader-error decode-error -- yamlito rejects a core-schema tag that does not fit the node (TagMismatch::Error); saphyr and serde_yaml_ng ignore the mismatch
+corpus/pyyaml/invalid-merge-2.loader-error decode-error -- yamlito refuses `<<` merge keys with a mapping source in a sequence by default (MergeKeys::Refuse); saphyr and serde_yaml_ng accept the flow-mapping items and merge or keep them
 corpus/pyyaml/invalid-omap-1.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
 corpus/pyyaml/invalid-omap-2.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
 corpus/pyyaml/invalid-omap-3.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle

@@ -11,6 +11,7 @@ pyyaml/construct-merge.data decode-error
 pyyaml/duplicate-anchor-1.loader-error false-accept
 pyyaml/duplicate-anchor-2.loader-error false-accept
 pyyaml/duplicate-mapping-key.former-loader-error.data false-reject
+pyyaml/duplicate-merge-key.former-loader-error.data decode-error
 pyyaml/emitting-unacceptable-unicode-character-bug-py3.data false-reject
 pyyaml/emitting-unacceptable-unicode-character-bug.data false-reject
 pyyaml/empty-documents.single-loader-error false-accept
@@ -23,7 +24,6 @@ pyyaml/invalid-base64-data-2.loader-error false-accept
 pyyaml/invalid-base64-data.loader-error false-accept
 pyyaml/invalid-directive-name-2.loader-error false-accept
 pyyaml/invalid-merge-1.loader-error false-accept
-pyyaml/invalid-merge-2.loader-error false-accept
 pyyaml/invalid-omap-1.loader-error false-accept
 pyyaml/invalid-omap-2.loader-error false-accept
 pyyaml/invalid-omap-3.loader-error false-accept

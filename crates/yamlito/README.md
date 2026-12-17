@@ -118,7 +118,7 @@ Target: YAML 1.2.2. YAML 1.1 behaviour is never the default; opt-in compatibilit
 
 - Tree keeps anchors/aliases as written; decoding expands aliases as copies of the anchored node, binding to the most recent anchor in the same document (anchors do not cross documents). Undefined/recursive aliases are decode errors.
 - Expansion limits: `max_alias_depth` (5), `max_expanded_nodes` (1,000,000) per decode; `expand_aliases = false` yields `Value::Anchored`/`Value::Alias` instead.
-- `<<` merge keys are YAML 1.1 and refused by default with an error naming `MergeKeys::On`/`MergeKeys::Literal`.
+- `<<` merge keys are YAML 1.1 and refused by default with an error naming `MergeKeys::On`/`MergeKeys::Literal` when their value is an alias, a mapping (inline or block), or a sequence containing one; a `<<` whose value cannot be a merge source stays an ordinary key.
 
 ### Tags
 
