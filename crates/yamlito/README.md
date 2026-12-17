@@ -97,6 +97,7 @@ This section is the central contract for the four `*ito` format crates (YAML, JS
 - `layout`, `quoting`, `style`, `shared` — layout/quoting/scalar-decoding helpers shared by value and edit layers.
 - `edit/` — path-addressed edits (`paths.rs`), handle-addressed layer (`edit::node`), documents, anchors, style/placement, reordering/transfer, comments and trivia. Every edit reparses and checks via `itocore::commit::check`; `EditError` embeds `itocore` pieces.
 - `fixers` — whole-document checked rewrites with `FixReport`; fixers refuse trees with parse errors.
+- `canonical` — deterministic canonical text built from `value::document_shapes` + `Value::to_multi_string_with`, with optional comments restored through the edit comment APIs; tree `fixers` fallback when shaping fails.
 - `error` — `ParseError`/`ParseErrorKind`, value/edit errors, positions; `debug` — tree dump.
 
 ## yamlito dialect (YAML 1.2.2)
@@ -156,6 +157,17 @@ Target: YAML 1.2.2. YAML 1.1 behaviour is never the default; opt-in compatibilit
 - New text samples layout from the document (indentation, sequence placement, flow spacing, quotes). `LayoutOptions` overrides widths; only `reindent_with` re-indents existing text.
 - `fixers` are checked whole-document rewrites (`FixReport` lists applied rewrites and skipped entries): `yaml11_bool_to_yaml12`, `yaml11_octal_to_quoted`, `yaml11_sexagesimal_to_quoted`, `quote_yaml11_bool`, `quote_yaml11_hazards`, `trim_trailing_whitespace`, `unquote_scalars`, `prefer_single_quotes`. A rewrite is dropped and reported if it fails to parse or changes decoded meaning.
 - `serde` support is optional (default on): `from_value`/`Serialize`/`Deserialize` are strict (string keys, no tags/anchors); `Value::to_plain` is the reporting conversion for plain data.
+
+### Canonicalization
+
+`canonicalize(source) -> Result<String, Error>` and `canonicalize_with(source, &CanonicalizeOptions)` produce one deterministic canonical YAML text for a parseable input (`canonicalize(s)` uses `CommentPolicy::Preserve`; `with_comments(CommentPolicy::Drop)` drops comments). The implementation composes existing layers rather than adding a formatter: `value::document_shapes` (shape context: aliases kept as `Alias`/`Anchored`, merge keys literal, big numbers as strings, tag mismatches and unknown tags kept, duplicate keys kept, scalar values decoded) feeds `Value::to_multi_string_with` with fixed `LayoutOptions` (`indent = 2`, `seq_indent = 2`, `Newline::Lf`), then comments are re-attached with the existing `edit::set_{leading,key,trailing}_comment` APIs in the default preserve mode. If shaping or writing fails (for example an undefined `%TAG` handle that parse accepts but decoding refuses), `canonicalize` falls back to the existing `fixers::trim_trailing_whitespace` + `fixers::reindent_with` pipeline and appends a final newline when missing.
+
+Canonical output behaviour:
+
+- Layout is fixed at 2 spaces for both mappings and sequences, comments included, with `\n` line endings and one final newline (except an empty stream, which is `""`). Block collections are used instead of flow collections, scalars use the builder's quoting rules, `%TAG` handles are resolved to verbatim tags, directives/extra document markers/`...` are dropped, and blank lines/trailing whitespace/inline spacing are removed by the writer.
+- Default `CommentPolicy::Preserve` re-attaches comments by entry path and slot, writes `# ` marker spacing, trims comment-line whitespace, removes blank lines, and fixes comment indentation. Comment text itself is kept; detached comments with no slot (separated from an entry by a blank line, or unattached stream trivia) are not preserved. Because comment text is kept, `Preserve` is invariant under whitespace/indentation/line-ending/blank-line/comment-spacing mutations, but changing or adding/removing comment text changes the output (the owner's comment leeway).
+- `CommentPolicy::Drop` attaches no comments, so `canonicalize_with(.., Drop)` is invariant under arbitrary comment and trivia mutations that keep the same shaped document. Both modes are idempotent and preserve the document shape: `canonicalize_same(canonical) == canonical` and `document_shapes(parse(canonical)) == document_shapes(parse(source))` for normal canonicalization.
+- Scope: parseable YAML. Parse errors are returned as `Error::Parse`. Values use the shape decoding options above, so e.g. out-of-range numbers canonicalize as quoted strings and unresolved/recursive aliases are kept; the fallback path only guarantees safe reindent/trim and is not fully canonical for inline/flow whitespace or comments.
 
 ## Development
 

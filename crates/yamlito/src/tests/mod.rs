@@ -1,4 +1,5 @@
 pub mod api;
+pub mod canonical;
 pub mod comments;
 pub mod common;
 pub mod duplicates;

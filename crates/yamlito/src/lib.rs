@@ -1,4 +1,5 @@
 pub mod ast;
+pub mod canonical;
 
 #[doc(hidden)]
 pub mod debug;
@@ -18,6 +19,7 @@ pub mod syntax;
 pub mod value;
 
 pub use ast::{CommentError, CommentErrorKind, CommentSlot};
+pub use canonical::{CanonicalizeOptions, CommentPolicy, canonicalize, canonicalize_with};
 pub use edit::EditError;
 pub use error::{Error, ParseError, ParseErrorKind, line_col};
 

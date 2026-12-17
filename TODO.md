@@ -30,6 +30,7 @@ The four format crates (`yamlito`, `jsonito`, `tomlito`, `hclito`) share their c
   - `tests/differential-expected.txt` (differences vs `saphyr`/`serde_yaml_ng`, many intentional/dialect-driven)
   - `tests/known_bugs.rs` regression coverage for historical bugs.
 - `tests/suite-expected-failures.txt` is currently empty; keep it empty or document/review any new entry.
+- Canonicalization relies on the existing value writer because the tree layer has no whitespace/trivia canonicalizer: `fixers::reindent_with` covers indentation/marker spacing (and pins collections holding block scalars), `trim_trailing_whitespace` covers line ends, but there is no API for arbitrary inline/flow spacing, blank-line removal, line-ending normalization or comment-preserving re-emission. Comment re-attachment uses one checked edit per comment and cannot address detached/unattached comments; `value::document_shapes` also rejects undefined tag handles, so canonicalization falls back to reindent/trim there.
 
 ## jsonito
 
