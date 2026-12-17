@@ -1,6 +1,10 @@
 # dotenvito
 
-A dotenv parser, lossless editor and opt-in variable resolver. Zero dependencies, and no dependency on `ito`. It is a sibling of `tomlito`/`jsonito`/`yamlito`/`hclito` but deliberately does not share their `rowan`/`itocore` machinery: dotenv is line-based and has no single specification.
+A dotenv parser, lossless editor and opt-in variable resolver. It is part of the same parser suite as `tomlito`/`jsonito`/`yamlito`/`hclito`, used by [`ito`](https://github.com/denfren/ito), but deliberately does not share their `rowan`/`itocore` machinery: dotenv is line-based and has no single specification.
+
+> **Scope:** Feature scope is mainly driven by ITO's needs. There are known gaps: the crate is intended to be good enough for ITO's use case, not complete coverage of every dotenv tool or preset. Improvements and fixes for gaps are accepted unless they stand contrary to what ITO needs.
+
+> **Development:** Development is driven by LLMs. Tests are the major driver keeping the format parsers and features working, so changes should be test-driven.
 
 This README is the crate's complete documentation: API, dialect, decisions and development guidance.
 

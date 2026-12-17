@@ -1,6 +1,10 @@
 # yamlito
 
-A YAML 1.2 parser, a value model, and a lossless editor of YAML text. It is the YAML engine of [`ito`](https://github.com/denfren/ito) and has no dependency on `ito`.
+A YAML 1.2 parser, a value model, and a lossless editor of YAML text. It is part of the parser suite used by [`ito`](https://github.com/denfren/ito) and is the YAML engine of `ito`.
+
+> **Scope:** Feature scope is mainly driven by ITO's needs. There are known gaps: the crate is intended to be good enough for ITO's use case, not a complete YAML implementation. Improvements and fixes for gaps are accepted unless they stand contrary to what ITO needs.
+
+> **Development:** Development is driven by LLMs. Tests are the major driver keeping the format parsers and features working, so changes should be test-driven.
 
 This README is both the yamlito documentation and the canonical home of the **shared format-crate decisions** for `yamlito`, `jsonito`, `tomlito` and `hclito`.
 
@@ -38,7 +42,7 @@ This section is the central contract for the four `*ito` format crates (YAML, JS
 - **Tree is shape, value is meaning:** `syntax`/`ast` describe structure and never decode or name `Value`; `value` reads the tree and never imports `edit`; `edit` works on structure and takes paths plus text or `&Value`. Helpers needed by both sides live in neutral modules (key matching, scalar decoding, quoting, layout/style).
 - **Layered parsing:** structure is parsed first and values/expressions/templates are read lazily on access. Errors in a value do not damage the tree or its neighbours. One bad value must not stop a document from being parsed, read or edited around it.
 - **`parse` vs `parse_recover`:** strict parsing returns `Result`; `parse_recover` never fails and returns a lossless tree plus all errors (capped at `MAX_ERRORS` = 100 with a `TooManyErrors` marker). A recovered tree can be edited as long as the edit introduces no new error. Decoding a recovered tree is an error unless explicitly skipped where a format supports it.
-- **Format crates are standalone:** each has no dependency on `ito`; shared vocabulary lives in `crates/itocore` and is re-exported from crate roots so users do not depend on `itocore` directly.
+- **Format crates are standalone:** shared vocabulary lives in `crates/itocore` and is re-exported from crate roots so users do not depend on `itocore` directly.
 
 ### Paths and handles
 
