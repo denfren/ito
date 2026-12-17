@@ -268,9 +268,34 @@ fn dialect_presets() {
         err("export A=1\n", &sd).kind,
         ParseErrorKind::ExportNotAllowed
     );
-    let doc = parse("A=a # not a comment\nB=one \\\ntwo\n", &sd).unwrap();
+    let doc = parse(
+        "A=a # not a comment\nB=one \\\ntwo\nC=one\\\ntwo\nD=\"one \\\ntwo\"\nE=trail\\",
+        &sd,
+    )
+    .unwrap();
     assert_eq!(lit(&doc, "A").as_deref(), Some("a # not a comment"));
-    assert_eq!(lit(&doc, "B").as_deref(), Some("one  two"));
+    assert_eq!(lit(&doc, "B").as_deref(), Some("one two"));
+    assert_eq!(lit(&doc, "C").as_deref(), Some("onetwo"));
+    assert_eq!(lit(&doc, "D").as_deref(), Some("one two"));
+    assert_eq!(lit(&doc, "E").as_deref(), Some("trail"));
+
+    // systemd unescapes only shell-special characters in double quotes; other
+    // backslashes are data, and newlines are literal inside both quote styles.
+    let doc = parse(
+        "A=\"a\\nb\"\nB=\"a\\tb\"\nC=\"a\\qb\"\nD=\"a\\\"b\"\nE='a\\nb'\n",
+        &sd,
+    )
+    .unwrap();
+    assert_eq!(lit(&doc, "A").as_deref(), Some("a\\nb"));
+    assert_eq!(lit(&doc, "B").as_deref(), Some("a\\tb"));
+    assert_eq!(lit(&doc, "C").as_deref(), Some("a\\qb"));
+    assert_eq!(lit(&doc, "D").as_deref(), Some("a\"b"));
+    assert_eq!(lit(&doc, "E").as_deref(), Some("a\\nb"));
+    let multi = "A=\"x\ny\"\nB='p\nq'\n";
+    let doc = parse(multi, &sd).unwrap();
+    assert_eq!(lit(&doc, "A").as_deref(), Some("x\ny"));
+    assert_eq!(lit(&doc, "B").as_deref(), Some("p\nq"));
+    assert_eq!(doc.to_string(), multi);
 
     let doc = parse("A=a\\ b\nB=\"a\\qb\"\n", &Dialect::posix()).unwrap();
     assert_eq!(lit(&doc, "A").as_deref(), Some("a b"));
@@ -280,8 +305,38 @@ fn dialect_presets() {
     assert_eq!(lit(&doc, "a.b-c").as_deref(), Some("1"));
     assert_eq!(doc.get("BARE").unwrap().unwrap().binding(), Binding::Bare);
 
-    let doc = parse("A=`it's \"x\"`\n", &Dialect::node()).unwrap();
-    assert_eq!(lit(&doc, "A").as_deref(), Some("it's \"x\""));
+    let nd = Dialect::node();
+    let doc = parse(
+        "A=a#b\nB=a #b\nC=#c\nD=\"a#b\" # c\nE=\"a\"#c\nF=`it's \"x\"`\n",
+        &nd,
+    )
+    .unwrap();
+    assert_eq!(lit(&doc, "A").as_deref(), Some("a"));
+    assert_eq!(lit(&doc, "B").as_deref(), Some("a"));
+    assert_eq!(lit(&doc, "C").as_deref(), Some(""));
+    assert_eq!(doc.get("C").unwrap().unwrap().comment(), Some("c"));
+    assert_eq!(lit(&doc, "D").as_deref(), Some("a#b"));
+    assert_eq!(doc.get("D").unwrap().unwrap().comment(), Some("c"));
+    assert_eq!(lit(&doc, "E").as_deref(), Some("a"));
+    assert_eq!(doc.get("E").unwrap().unwrap().comment(), Some("c"));
+    assert_eq!(lit(&doc, "F").as_deref(), Some("it's \"x\""));
+
+    let doc = parse(
+        r#"A="a\nb\rc\tq\"d\\e"
+B=dontexpand\nnewlines
+C='a\nb'
+D=`x\ny`
+E="line1
+line2"
+"#,
+        &nd,
+    )
+    .unwrap();
+    assert_eq!(lit(&doc, "A").as_deref(), Some("a\nb\rc\\tq\\\"d\\\\e"));
+    assert_eq!(lit(&doc, "B").as_deref(), Some("dontexpand\\nnewlines"));
+    assert_eq!(lit(&doc, "C").as_deref(), Some("a\\nb"));
+    assert_eq!(lit(&doc, "D").as_deref(), Some("x\\ny"));
+    assert_eq!(lit(&doc, "E").as_deref(), Some("line1\nline2"));
 }
 
 #[test]

@@ -45,7 +45,7 @@ There is **no dotenv specification**: Ruby `dotenv`, Node `dotenv`, Docker Compo
 
 Strict accepts roughly the intersection of the tools. Refusals carry an error hint naming the field that would accept the input (`ParseErrorKind::hint()`).
 
-> **Preset status:** `strict` is the design. `compose`, `node`, `systemd` and `posix` are approximations written from the tools' documentation; they are not checked against the tools' test suites (no conformance corpus yet). Treat presets as a starting point and check the fields you rely on.
+> **Preset status:** `strict` is the design. `compose`, `node`, `systemd` and `posix` are approximations written from the tools' sources and documentation; there is still no conformance corpus for them. The systemd continuation, escaping and multiline rules and the node inline-comment and double-quote escape rules follow the real tools, but other syntax differences remain. Treat presets as a starting point and check the fields you rely on.
 
 ### Input
 
@@ -65,11 +65,11 @@ Strict accepts roughly the intersection of the tools. Refusals carry an error hi
 | `export` = `Allow` | `Allow`, `Reject` | `export` is a keyword only when a key follows, so a key named `export` works. Not part of the key; edits keep it. |
 | `bare_keys` = `Reject` | `Reject`, `Allow` | `KEY` with no `=` is `Binding::Bare`, not an empty value. |
 | `eq_spacing` = `Strict` | `Strict`, `Trim` | `Strict` refuses whitespace next to `=`; trailing whitespace after `KEY=` with nothing else is fine. |
-| `inline_comment` = `AfterSpace` | `AfterSpace`, `Never` | `a #c` ends the value at the space; `a#c` is data; `KEY=#c` is data. |
+| `inline_comment` = `AfterSpace` | `AfterSpace`, `Never`, `FirstHash` | `AfterSpace`: `a #c` ends the value at the space; `a#c` is data; `KEY=#c` is data. `FirstHash`: the first `#` ends an unquoted value anywhere (`a#c` reads as `a`, `KEY=#c` is empty). `Never`: `#` is data except on comment lines. |
 | `quotes` = single + double | three flags | `'..'` and backticks are literal; `".."` takes escapes/expansion. Starting with a disabled quote char is `QuoteNotEnabled`, never data; quote chars inside unquoted values are data. |
-| `escapes` = `Standard` | `Standard`, `Posix`, `None` | Inside `".."`: Standard `\n \r \t \\ \" \$` (others error); Posix `\\ \" \$ \`` and backslash-newline (other backslashes data; also applies to unquoted values); None backslash is data. |
+| `escapes` = `Standard` | `Standard`, `Posix`, `None`, `Node` | Inside `".."`: Standard `\n \r \t \\ \" \$` (others error); Posix `\\ \" \$ \`` and backslash-newline (other backslashes data; also applies to unquoted values); None backslash is data. Node expands only `\n` and `\r`; other backslashes are data (and `\"` stays interior text with its backslash). |
 | `multiline` = `DoubleQuoted` | `Off`, `DoubleQuoted`, `AnyQuoted` | Newline inside the value; error points at opening quote. |
-| `continuation` = `Off` | `Off`, `Backslash` | systemd-style `\` + newline in unquoted value becomes one space (from memory of systemd docs; unverified). |
+| `continuation` = `Off` | `Off`, `Backslash` | systemd-style `\` + newline in unquoted values is removed entirely, joining the lines with no added separator; a trailing backslash at end of input is dropped. |
 | `expansion` = `Operators` | `Off`, `Names`, `Operators` | See Expansion below. |
 | `dollar_escape` = `\$` only | two flags | How to write a literal `$` (`\$`, `$$`) when expansion is on; `\$` works in double quotes regardless of `escapes`. |
 | `key_chars` = `Portable` | `Portable`, `Loose` | `[A-Za-z_][A-Za-z0-9_]*`, or with `.`/`-` after the first character. |
@@ -104,7 +104,8 @@ These are methods/policies, not dialect fields:
 
 ### Not modelled yet
 
-- systemd's `;` comment lines and exact quoting rules
+- systemd's `;` comment lines, `export`-free key parsing and full quoting/concatenation rules after a closing quote
+- Node's `:` separators, leading-digit keys and unquoted-value quote handling
 - Compose handling of bare `KEY` beyond `Resolver::with_env`
 - interpolation default-word quoting corner cases (`${A:-"x"}` keeps quotes as data)
 - non-ASCII key characters
