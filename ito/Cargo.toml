@@ -6,7 +6,7 @@ authors = ["Dennis Frenken", "Scopevisio Devops GmbH"]
 description = "A Lua script runner with a small standard library for inspecting and generating config files"
 repository = "https://github.com/denfren/ito"
 license = "MIT"
-keywords = ["lua", "luau", "config", "yaml", "toml", "hcl"]
+keywords = ["lua", "luau", "config", "yaml", "toml"]
 categories = ["command-line-utilities"]
 
 [[bin]]
