@@ -1038,16 +1038,21 @@ fn r1_child() {
 #[test]
 fn r1_deep_nesting_is_an_error_not_an_abort() {
     for shape in ["flow", "sequence"] {
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "r1_child", "--test-threads=1"])
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::known_bugs::r1_child", "--test-threads=1"])
             .env(R1_CHILD, shape)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
+            .output()
             .expect("spawn test binary");
+        let status = output.status;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
             status.success(),
-            "parsing 100,000 nested {shape} levels killed the process ({status})"
+            "parsing 100,000 nested {shape} levels killed the process ({status})\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        );
+        assert!(
+            stdout.contains("1 passed"),
+            "the r1_child test did not run for {shape}: expected \"1 passed\" in stdout, got:\n{stdout}\nstderr:\n{stderr}"
         );
     }
 }
