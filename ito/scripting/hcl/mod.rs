@@ -45,6 +45,9 @@ pub(crate) fn build_message(e: &hclito::BuildError) -> String {
             format!("the value nests deeper than {max_depth} levels")
         }
         hclito::BuildError::Layout(l) => format!("invalid layout: {}", layout_message(l)),
+        hclito::BuildError::InvalidTemplate { message } => {
+            format!("the value cannot be written as a valid template: {message}")
+        }
         hclito::BuildError::Internal(_) => fmtpath::INTERNAL.to_string(),
         _ => fmtpath::UNHANDLED.to_string(),
     }

@@ -612,3 +612,57 @@ fn built_documents_are_valid_and_round_trip() {
     let d = Document::parse(&t.emit()).unwrap();
     assert_eq!(d.value().unwrap(), v);
 }
+
+#[test]
+fn template_writers_refuse_invalid_templates() {
+    let layout = LayoutOptions::default();
+    for s in ["%{ if x }y", "${}", "${ 1 +  }"] {
+        let expr = Value::from(s);
+        let err = expr.to_expr_template_string_with(&layout).unwrap_err();
+        assert!(
+            matches!(err, BuildError::InvalidTemplate { .. }),
+            "{s:?} expr: {err:?}"
+        );
+
+        let body = Value::from_iter([("k", Value::from(s))]);
+        let err = body.to_hcl_template_string_with(&layout).unwrap_err();
+        assert!(
+            matches!(err, BuildError::InvalidTemplate { .. }),
+            "{s:?} body: {err:?}"
+        );
+
+        let keyed = Value::from_iter([(s, Value::from(1))]);
+        let err = keyed.to_expr_template_string_with(&layout).unwrap_err();
+        assert!(
+            matches!(err, BuildError::InvalidTemplate { .. }),
+            "{s:?} key: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn template_writers_keep_valid_templates_and_escape_markers() {
+    let layout = LayoutOptions::default();
+    for (s, want) in [
+        ("${x}", "\"${x}\""),
+        ("hello ${name}!", "\"hello ${name}!\""),
+        ("%{ if x }y%{ endif }", "\"%{ if x }y%{ endif }\""),
+        ("%{x}", "\"%%%{x}\""),
+        ("$${x}", "\"$${x}\""),
+        ("abc", "\"abc\""),
+        ("q\"${", "\"q\\\"$${\""),
+    ] {
+        let v = Value::from(s);
+        let text = v.to_expr_template_string_with(&layout).unwrap();
+        assert_eq!(text, want, "{s:?}");
+        let src = format!("x = {text}\n");
+        assert!(parse(&src).is_ok(), "{src:?}");
+        assert!(diagnostics(&parse_recover(&src).0).is_empty(), "{src:?}");
+    }
+
+    let body = Value::from_iter([("k", Value::from("${x}"))]);
+    assert_eq!(
+        body.to_hcl_template_string_with(&layout).unwrap(),
+        "k = \"${x}\"\n"
+    );
+}

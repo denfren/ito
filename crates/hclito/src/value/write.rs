@@ -1,9 +1,11 @@
 use crate::ParseOptions;
+use crate::ast::{Body, Expr, Item, Root, Template};
 use crate::error::BuildError;
 use crate::layout::LayoutOptions;
 use crate::quoting::{
     format_key, format_key_template, is_identifier, quote_string, quote_template_string,
 };
+use crate::value::{TemplatePiece, template_parts, template_text};
 
 use super::Value;
 
@@ -43,12 +45,15 @@ pub fn write_template(value: &Value, layout: &LayoutOptions) -> Result<String, B
     }
     let mut out = String::new();
     w.entries(&mut out, &lines, "");
+    check_template_body(value, &out)?;
     Ok(out)
 }
 
 pub fn write_expr_template(value: &Value, layout: &LayoutOptions) -> Result<String, BuildError> {
     let w = Writer::new(layout)?.template();
-    w.expr(value, 0)
+    let out = w.expr(value, 0)?;
+    check_template_expr(value, &out)?;
+    Ok(out)
 }
 
 pub(crate) fn write_expr_unit(
@@ -182,4 +187,188 @@ impl Writer {
             }
         })
     }
+}
+
+fn check_template_body(value: &Value, out: &str) -> Result<(), BuildError> {
+    let tree = match crate::parse(out) {
+        Ok(tree) => tree,
+        Err(e) => {
+            return Err(BuildError::InvalidTemplate {
+                message: format!("the text written for the value does not parse: {e}"),
+            });
+        }
+    };
+    if Value::from_tree(&tree).is_ok_and(|v| &v == value) {
+        return Ok(());
+    }
+    let root = Root::new(&tree);
+    let decoded = decode_template_body(&root.body(), out).map_err(invalid_template)?;
+    if &decoded == value {
+        Ok(())
+    } else {
+        Err(BuildError::InvalidTemplate {
+            message: "the text written for the value does not read back to the same value".into(),
+        })
+    }
+}
+
+fn check_template_expr(value: &Value, out: &str) -> Result<(), BuildError> {
+    let src = format!("x = {out}\n");
+    let tree = match crate::parse(&src) {
+        Ok(tree) => tree,
+        Err(e) => {
+            return Err(BuildError::InvalidTemplate {
+                message: format!("the text written for the value does not parse: {e}"),
+            });
+        }
+    };
+    if let Ok(v) = Value::from_tree(&tree)
+        && v.get("x").ok().flatten() == Some(value)
+    {
+        return Ok(());
+    }
+    let root = Root::new(&tree);
+    let decoded = decode_template_expr_tree(&root.body(), &src).map_err(invalid_template)?;
+    if &decoded == value {
+        Ok(())
+    } else {
+        Err(BuildError::InvalidTemplate {
+            message: "the text written for the value does not read back to the same value".into(),
+        })
+    }
+}
+
+fn invalid_template(message: String) -> BuildError {
+    BuildError::InvalidTemplate { message }
+}
+
+fn decode_template_body(body: &Body, src: &str) -> Result<Value, String> {
+    let mut entries = Vec::new();
+    for item in body.items() {
+        match item {
+            Item::Attribute(a) => {
+                let raw = a
+                    .value()
+                    .ok_or_else(|| "an attribute in the written body has no value".to_string())?;
+                let tree = raw.parse();
+                if let Some(e) = tree.errors().first() {
+                    return Err(e.message.clone());
+                }
+                let expr = tree.expr().ok_or_else(|| {
+                    "an attribute in the written body has no expression".to_string()
+                })?;
+                entries.push((a.name(), decode_template_expr(&expr, src)?));
+            }
+            _ => return Err("the written body holds an item that is not an attribute".into()),
+        }
+    }
+    Ok(Value::Object(entries))
+}
+
+fn decode_template_expr_tree(body: &Body, src: &str) -> Result<Value, String> {
+    let attr = body
+        .attributes_named("x")
+        .next()
+        .ok_or_else(|| "the written expression is not an attribute value".to_string())?;
+    let raw = attr
+        .value()
+        .ok_or_else(|| "the written expression has no value".to_string())?;
+    let tree = raw.parse();
+    if let Some(e) = tree.errors().first() {
+        return Err(e.message.clone());
+    }
+    let expr = tree
+        .expr()
+        .ok_or_else(|| "the written expression is empty".to_string())?;
+    decode_template_expr(&expr, src)
+}
+
+fn decode_template_expr(expr: &Expr, src: &str) -> Result<Value, String> {
+    match expr {
+        Expr::String(s) => Ok(Value::String(template_spec_string(&s.template(), src)?)),
+        Expr::Tuple(t) => t
+            .elements()
+            .map(|e| decode_template_expr(&e, src))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array),
+        Expr::Object(o) => {
+            let mut entries = Vec::new();
+            for item in o.items() {
+                let key = match item.key() {
+                    Some(Expr::Variable(v)) => v.name(),
+                    Some(Expr::String(s)) => template_spec_string(&s.template(), src)?,
+                    _ => return Err("an object key in the written value is not literal".into()),
+                };
+                let value = item.value().ok_or_else(|| {
+                    "an object entry in the written value has no value".to_string()
+                })?;
+                entries.push((key, decode_template_expr(&value, src)?));
+            }
+            Ok(Value::Object(entries))
+        }
+        Expr::Heredoc(h) => Ok(Value::String(template_spec_string(&h.template(), src)?)),
+        _ => Value::from_expr(expr).map_err(|e| e.message),
+    }
+}
+
+fn template_spec_string(t: &Template, src: &str) -> Result<String, String> {
+    if let Some(e) = t.errors().first() {
+        return Err(e.message.clone());
+    }
+    if let Some(lit) = template_text(t).map_err(|e| e.message)? {
+        return Ok(escape_template_markers(&lit));
+    }
+    let mut out = String::new();
+    for piece in template_parts(t).map_err(|e| e.message)? {
+        match piece {
+            TemplatePiece::Text(s) => out.push_str(&escape_template_markers(&s)),
+            TemplatePiece::Interpolation(seq) | TemplatePiece::Directive(seq) => {
+                let r = seq.range();
+                out.push_str(
+                    src.get(r.clone())
+                        .ok_or_else(|| "a template sequence falls outside the value".to_string())?,
+                );
+            }
+            #[allow(unreachable_patterns)]
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+// The template-source representation escapes `$`/`%` runs before `{` the same
+// way `ito` does when it turns a decoded literal back into template text.
+fn escape_template_markers(s: &str) -> String {
+    if !s.contains("${") && !s.contains("%{") {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len() + 4);
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < s.len() {
+        let ch = s[i..].chars().next().expect("valid char boundary");
+        if ch == '$' || ch == '%' {
+            let marker = ch as u8;
+            let mut run = 0;
+            while bytes.get(i + run) == Some(&marker) {
+                run += 1;
+            }
+            if bytes.get(i + run) == Some(&b'{') {
+                let n = match run {
+                    1 => 2,
+                    2 => 1,
+                    n => n,
+                };
+                for _ in 0..n {
+                    out.push(ch);
+                }
+                out.push('{');
+                i += run + 1;
+                continue;
+            }
+        }
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }

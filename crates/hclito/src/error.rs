@@ -176,6 +176,9 @@ pub enum BuildError {
     #[error("invalid layout: {0}")]
     Layout(#[from] LayoutError),
 
+    #[error("the value cannot be written as a valid template: {message}")]
+    InvalidTemplate { message: String },
+
     #[error(transparent)]
     Internal(#[from] Internal),
 }
