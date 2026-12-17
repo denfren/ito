@@ -109,10 +109,19 @@ fn unresolved_documents_do_not_decode() {
 
 type TreeOp = Box<dyn Fn(&mut SyntaxTree, &SyntaxNode) -> Result<SyntaxNode, EditError>>;
 
+#[derive(Clone, Copy)]
+enum RemovedComments {
+    None,
+    Entry(usize),
+    Replace(usize),
+    Key(usize),
+}
+
 struct Op {
     name: String,
     tree: TreeOp,
     model: Box<dyn Fn(&mut Value)>,
+    removed_comments: RemovedComments,
 }
 
 fn replaced(old: &Value, new: &Value) -> Value {
@@ -191,6 +200,7 @@ fn ops_for(family: Family, len: usize, target: &Collection, value: &Value) -> Ve
                     let (key2, value2) = (key.clone(), value.clone());
                     ops.push(Op {
                         name: format!("insert_member[{}]", position(index, len)),
+                        removed_comments: RemovedComments::None,
                         tree: Box::new(move |tree, node| {
                             insert_member(
                                 tree,
@@ -217,6 +227,7 @@ fn ops_for(family: Family, len: usize, target: &Collection, value: &Value) -> Ve
                     let value2 = value.clone();
                     ops.push(Op {
                         name: format!("insert_element[{}]", position(index, len)),
+                        removed_comments: RemovedComments::None,
                         tree: Box::new(move |tree, node| {
                             insert_element(
                                 tree,
@@ -238,6 +249,7 @@ fn ops_for(family: Family, len: usize, target: &Collection, value: &Value) -> Ve
             for index in 0..len {
                 ops.push(Op {
                     name: format!("remove_member{}", if len == 1 { "[last]" } else { "" }),
+                    removed_comments: RemovedComments::Entry(index),
                     tree: Box::new(move |tree, node| remove_member(tree, node, index)),
                     model: Box::new(move |v| match v {
                         Value::Object(pairs) => {
@@ -252,6 +264,7 @@ fn ops_for(family: Family, len: usize, target: &Collection, value: &Value) -> Ve
             for index in 0..len {
                 ops.push(Op {
                     name: format!("remove_element{}", if len == 1 { "[last]" } else { "" }),
+                    removed_comments: RemovedComments::Entry(index),
                     tree: Box::new(move |tree, node| remove_element(tree, node, index)),
                     model: Box::new(move |v| match v {
                         Value::Array(items) => {
@@ -271,6 +284,7 @@ fn ops_for(family: Family, len: usize, target: &Collection, value: &Value) -> Ve
                     let new2 = new.clone();
                     ops.push(Op {
                         name: "replace_value".to_string(),
+                        removed_comments: RemovedComments::Replace(index),
                         tree: Box::new(move |tree, node| {
                             let value = entry_nodes(node, index).1.expect("a value node");
                             replace_value(tree, &value, &new, &crate::LayoutOptions::default())
@@ -307,6 +321,7 @@ fn ops_for(family: Family, len: usize, target: &Collection, value: &Value) -> Ve
                     let new2 = new.clone();
                     ops.push(Op {
                         name: "rename_key_at".to_string(),
+                        removed_comments: RemovedComments::Key(index),
                         tree: Box::new(move |tree, node| {
                             rename_key_at(tree, node, index, new.clone())
                         }),
@@ -324,6 +339,170 @@ fn ops_for(family: Family, len: usize, target: &Collection, value: &Value) -> Ve
     ops
 }
 
+fn comment_texts(tree: &SyntaxTree) -> Vec<String> {
+    tree.root()
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .filter(|token| token.kind() == crate::SyntaxKind::COMMENT)
+        .map(|token| token.text().to_string())
+        .collect()
+}
+
+fn comments_in(node: &SyntaxNode) -> Vec<String> {
+    node.descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .filter(|token| token.kind() == crate::SyntaxKind::COMMENT)
+        .map(|token| token.text().to_string())
+        .collect()
+}
+
+fn entry_node(collection: &SyntaxNode, index: usize) -> Option<SyntaxNode> {
+    let (mapping, block) = match collection.kind() {
+        crate::SyntaxKind::BLOCK_MAPPING => (true, true),
+        crate::SyntaxKind::FLOW_MAPPING => (true, false),
+        crate::SyntaxKind::BLOCK_SEQUENCE => (false, true),
+        crate::SyntaxKind::FLOW_SEQUENCE => (false, false),
+        _ => return None,
+    };
+    let entry_kind = match (mapping, block) {
+        (true, true) => crate::SyntaxKind::BLOCK_MAPPING_ENTRY,
+        (true, false) => crate::SyntaxKind::FLOW_MAPPING_ENTRY,
+        (false, true) => crate::SyntaxKind::BLOCK_SEQUENCE_ENTRY,
+        (false, false) => crate::SyntaxKind::FLOW_SEQUENCE_ENTRY,
+    };
+    collection
+        .children()
+        .filter(|child| child.kind() == entry_kind)
+        .nth(index)
+}
+
+fn entry_count(collection: &SyntaxNode) -> usize {
+    let (mapping, block) = match collection.kind() {
+        crate::SyntaxKind::BLOCK_MAPPING => (true, true),
+        crate::SyntaxKind::FLOW_MAPPING => (true, false),
+        crate::SyntaxKind::BLOCK_SEQUENCE => (false, true),
+        crate::SyntaxKind::FLOW_SEQUENCE => (false, false),
+        _ => return 0,
+    };
+    let entry_kind = match (mapping, block) {
+        (true, true) => crate::SyntaxKind::BLOCK_MAPPING_ENTRY,
+        (true, false) => crate::SyntaxKind::FLOW_MAPPING_ENTRY,
+        (false, true) => crate::SyntaxKind::BLOCK_SEQUENCE_ENTRY,
+        (false, false) => crate::SyntaxKind::FLOW_SEQUENCE_ENTRY,
+    };
+    collection
+        .children()
+        .filter(|child| child.kind() == entry_kind)
+        .count()
+}
+
+fn last_significant_token(node: &SyntaxNode) -> Option<crate::SyntaxToken> {
+    let start = node.text_range().start();
+    let mut current = crate::syntax::tree_utils::last_token(node);
+    while let Some(token) = current {
+        if !token.kind().is_trivia() {
+            return Some(token);
+        }
+        current = crate::syntax::tree_utils::prev_token(&token)
+            .filter(|prev| prev.text_range().start() >= start);
+    }
+    None
+}
+
+/// Comments that live inside an entry's removed lines: anything before the
+/// entry's last real token, plus a trailing comment on that same line. A
+/// comment written on a later line is not part of the removed range even if
+/// the parser attached it to the entry node after a block scalar.
+fn entry_core_comments(source: &str, entry: &SyntaxNode) -> Vec<String> {
+    let Some(last) = last_significant_token(entry) else {
+        return comments_in(entry);
+    };
+    let end = usize::from(last.text_range().end());
+    let cut = if source[..end].ends_with(['\n', '\r']) {
+        end
+    } else {
+        end + source[end..]
+            .find(['\n', '\r'])
+            .unwrap_or(source.len() - end)
+    };
+    entry
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .filter(|token| token.kind() == crate::SyntaxKind::COMMENT)
+        .filter(|token| usize::from(token.text_range().start()) < cut)
+        .map(|token| token.text().to_string())
+        .collect()
+}
+
+fn leading_comments(tree: &SyntaxTree, entry: &SyntaxNode) -> Vec<String> {
+    let Some((start, end)) = crate::ast::leading_span(entry) else {
+        return Vec::new();
+    };
+    tree.root()
+        .descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .filter(|token| token.kind() == crate::SyntaxKind::COMMENT)
+        .filter(|token| {
+            let at = usize::from(token.text_range().start());
+            at >= start && at < end
+        })
+        .map(|token| token.text().to_string())
+        .collect()
+}
+
+fn removed_comments_for(
+    doc: &Doc,
+    collection: &SyntaxNode,
+    removed: RemovedComments,
+) -> Vec<String> {
+    match removed {
+        RemovedComments::None => Vec::new(),
+        RemovedComments::Replace(index) => entry_node(collection, index)
+            .map(|entry| comments_in(&entry))
+            .unwrap_or_default(),
+        RemovedComments::Key(index) => entry_nodes(collection, index)
+            .0
+            .map(|node| comments_in(&node))
+            .unwrap_or_default(),
+        RemovedComments::Entry(index) => {
+            let Some(entry) = entry_node(collection, index) else {
+                return Vec::new();
+            };
+            let flow = collection.kind().is_flow();
+            if flow && entry_count(collection) == 1 {
+                return comments_in(collection);
+            }
+            let mut comments = if flow {
+                comments_in(&entry)
+            } else {
+                entry_core_comments(&doc.source, &entry)
+            };
+            if !flow && entry_count(collection) > 1 {
+                comments.extend(leading_comments(&doc.tree, &entry));
+            }
+            comments
+        }
+    }
+}
+
+fn comment_counts(comments: &[String]) -> std::collections::BTreeMap<String, usize> {
+    let mut counts = std::collections::BTreeMap::new();
+    for comment in comments {
+        *counts.entry(comment.clone()).or_insert(0) += 1;
+    }
+    counts
+}
+
+fn without_comments(mut comments: Vec<String>, removed: &[String]) -> Vec<String> {
+    comments.sort();
+    for text in removed {
+        if let Some(index) = comments.iter().position(|comment| comment == text) {
+            comments.remove(index);
+        }
+    }
+    comments
+}
+
 fn run_op(
     doc: &Doc,
     may_refuse: bool,
@@ -333,6 +512,9 @@ fn run_op(
     report: &mut Report,
 ) -> bool {
     let category = |what: &str| format!("{} {:?}: {what}", op.name, target.node.kind());
+    let before_comments = comment_texts(&doc.tree);
+    let allowed_comments = removed_comments_for(doc, &target.node, op.removed_comments);
+    let expected_comments = without_comments(before_comments.clone(), &allowed_comments);
     let mut tree = doc.tree.clone();
     let output = match crate::tests::common::catch(|| {
         let result = (op.tree)(&mut tree, &target.node);
@@ -374,6 +556,36 @@ fn run_op(
         }
     };
     let example = format!("{:?} -> {output:?}", doc.source);
+
+    let after_comments = without_comments(comment_texts(&tree), &[]);
+    let before_counts = comment_counts(&before_comments);
+    let after_counts = comment_counts(&after_comments);
+    let expected_counts = comment_counts(&expected_comments);
+    let missing: Vec<(String, usize)> = expected_counts
+        .iter()
+        .filter_map(|(text, want)| {
+            let got = after_counts.get(text).copied().unwrap_or(0);
+            (got < *want).then(|| (text.clone(), *want - got))
+        })
+        .collect();
+    let extra: Vec<(String, usize)> = after_counts
+        .iter()
+        .filter_map(|(text, got)| {
+            let limit = if matches!(op.removed_comments, RemovedComments::Replace(_)) {
+                before_counts.get(text).copied().unwrap_or(0)
+            } else {
+                expected_counts.get(text).copied().unwrap_or(0)
+            };
+            (*got > limit).then(|| (text.clone(), *got - limit))
+        })
+        .collect();
+    if !missing.is_empty() || !extra.is_empty() {
+        report.checked();
+        report.fail(
+            category("comments lost or duplicated"),
+            format!("{example}; missing {missing:?}, extra {extra:?}"),
+        );
+    }
 
     let mut expected = doc.value.clone();
     (op.model)(crate::tests::common::value_at(&mut expected, &target.path));
@@ -3199,4 +3411,43 @@ fn explicit_widths_move_entry_to() {
         "applied: {applied} ({below_key} with a value below its key)"
     );
     sweep.report.finish();
+}
+
+#[test]
+fn comment_multiset_check_catches_a_lost_comment() {
+    let source = "a: 1 # keep\nb: 2 # also\n";
+    let tree = crate::parse(source).expect("source parses");
+    let value = crate::tests::common::structure(&tree).expect("source decodes");
+    let doc = Doc {
+        source: source.to_string(),
+        tree,
+        value,
+    };
+    let target = crate::tests::common::collections(&doc)
+        .expect("collections")
+        .into_iter()
+        .find(Collection::is_mapping)
+        .expect("a mapping");
+    let op = Op {
+        name: "lose_a_comment".to_string(),
+        removed_comments: RemovedComments::None,
+        tree: Box::new(|tree, node| remove_member(tree, node, 1)),
+        model: Box::new(|v| {
+            if let Value::Object(pairs) = v {
+                pairs.remove(1);
+            }
+        }),
+    };
+    let mut report = Report::default();
+    assert!(!run_op(
+        &doc,
+        false,
+        &target,
+        &op,
+        Check::Value,
+        &mut report
+    ));
+    let message = crate::tests::common::catch(|| report.finish())
+        .expect_err("a lost comment must be reported");
+    assert!(message.contains("comments lost or duplicated"), "{message}");
 }
