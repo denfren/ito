@@ -32,10 +32,18 @@ fn value_parse_and_error_split() {
 }
 
 #[test]
+fn as_u64_rejects_negative_integers() {
+    let v = val("n = -1\n");
+    assert_eq!(v.get("n").and_then(Value::as_i64), Some(-1));
+    assert_eq!(v.get("n").and_then(Value::as_u64), None);
+}
+
+#[test]
 fn accessors_and_predicates() {
     let v = val("s = \"x\"\ni = 7\nf = 1.5\nb = true\nd = 1979-05-27\na = [1, [2]]\n[t]\nk = 1\n");
     assert_eq!(v.get("s").and_then(Value::as_str), Some("x"));
     assert_eq!(v.get("i").and_then(Value::as_i64), Some(7));
+    assert_eq!(v.get("i").and_then(Value::as_u64), Some(7));
     assert_eq!(v.get("f").and_then(Value::as_f64), Some(1.5));
     assert_eq!(v.get("b").and_then(Value::as_bool), Some(true));
     assert_eq!(
