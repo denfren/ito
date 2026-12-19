@@ -15,9 +15,12 @@ Format for future entries:
   Fixed, Security.
 - On release, rename `## [Unreleased]` to `## [x.y.z] - YYYY-MM-DD`; release
   tag commits add released version headings when no Unreleased section exists.
-- Add a compare link at the bottom using
-  `https://github.com/denfren/ito/compare/vPREV...vNEW` (the first release
-  uses `https://github.com/denfren/ito/releases/tag/vX.Y.Z`).
+- Add a compare link at the bottom using the combined ito tag,
+  `https://github.com/denfren/ito/compare/ito-vPREV...ito-vNEW` (the first
+  release uses `https://github.com/denfren/ito/releases/tag/ito-vX.Y.Z`).
+- Release commits use combined per-package tags: `ito-vX.Y.Z` for ito/ied and
+  `<crate>-vX.Y.Z` for each published crate; only `ito-vX.Y.Z` triggers the
+  release workflow.
 -->
 
 ## [0.9.0] - 2026-12-15
