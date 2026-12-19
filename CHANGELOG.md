@@ -1,5 +1,37 @@
 # Changelog
 
+All notable changes to ito are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+<!--
+Format for future entries:
+- Add user-facing changes under `## [Unreleased]` in the matching category:
+  Added, Changed, Deprecated, Removed, Fixed, Security.
+- Older sections labelled Breaking or Documentation are historical; do not add
+  new entries under those labels.
+- On release, rename `## [Unreleased]` to `## [x.y.z] - YYYY-MM-DD` and add a
+  fresh `## [Unreleased]` section above it.
+- Add a compare link at the bottom using
+  `https://github.com/denfren/ito/compare/vPREV...vNEW` (the first release
+  uses `https://github.com/denfren/ito/releases/tag/vX.Y.Z`).
+-->
+
+## [Unreleased]
+
+### Added
+
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
 ## [0.9.0] - 2026-12-15
 
 ### Breaking
@@ -822,6 +854,9 @@ Also substantially reworked: `fs` (host filesystem, finder, grep), `path`,
 
 - Initial release of ito
 
+[Unreleased]: https://github.com/denfren/ito/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/denfren/ito/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/denfren/ito/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/denfren/ito/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/denfren/ito/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/denfren/ito/compare/v0.4.0...v0.5.0
