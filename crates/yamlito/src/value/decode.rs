@@ -1014,12 +1014,12 @@ fn is_merge_key(key: &Node) -> bool {
 
 fn asks_for_a_merge(value: &Node) -> bool {
     match value {
-        Node::Alias(_) => true,
+        Node::Alias(_) | Node::BlockMapping(_) | Node::FlowMapping(_) => true,
         Node::BlockSequence(_) | Node::FlowSequence(_) => {
             let seq = value.as_sequence().expect("sequence node");
-            !seq.is_empty() && seq.iter().all(|item| matches!(item, Node::Alias(_)))
+            seq.iter().any(|item| asks_for_a_merge(&item))
         }
-        Node::Scalar(_) | Node::BlockMapping(_) | Node::FlowMapping(_) => false,
+        Node::Scalar(_) => false,
     }
 }
 
@@ -1571,14 +1571,26 @@ mod tests {
             "base: &b {a: 1}\nm:\n  <<: *b\n  c: 3\n",
             "base: &b {a: 1}\nm:\n  <<: [*b, *b]\n",
             "base: &b {a: 1}\nm: {<<: *b}\n",
+            "m: {<<: {a: 1}}\n",
+            "m:\n  <<:\n    a: 1\n",
+            "m: {<<: [{a: 1}, {b: 2}]}\n",
+            "base: &b {a: 1}\nm: {<<: [1, *b]}\n",
+            "base: &b {a: 1}\nm: {<<: [1, {a: 1}]}\n",
+            "base: &b {a: 1}\nm: {<<: [[*b]]}\n",
         ] {
             let err = decode(src).unwrap_err();
+            assert_eq!(err.kind, ValueErrorKind::MergeKeyRefused, "{src:?}");
             assert_eq!(
                 err.message,
                 "merge key `<<` is not applied: MergeKeys::On merges it, \
-                 MergeKeys::Literal keeps `<<` as an ordinary key"
+                 MergeKeys::Literal keeps `<<` as an ordinary key",
+                "{src:?}"
             );
-            assert_eq!(err.offset, (src.find("<<").unwrap() as u32).into());
+            assert_eq!(
+                err.offset,
+                (src.find("<<").unwrap() as u32).into(),
+                "{src:?}"
+            );
 
             assert!(decode_with(src, &unexpanded()).is_err());
         }
@@ -1592,14 +1604,49 @@ mod tests {
             ])
         );
         assert_eq!(
-            decode("b: &b {a: 1}\nm: {<<: {a: 1}, '<<': *b, !!str <<: *b, <<: [*b, 1]}\n")
+            decode("b: &b {a: 1}\nm: {'<<': *b, !!str <<: *b}\n")
                 .unwrap()
                 .get("m")
                 .unwrap()
                 .unwrap()
                 .pairs()
                 .len(),
-            4
+            2
+        );
+    }
+
+    #[test]
+    fn merge_keys_on_merges_mapping_sources() {
+        let on = merging(MergeKeys::On);
+        assert_eq!(
+            decode_with("m: {<<: {a: 1}, b: 2}\n", &on).unwrap(),
+            str_map(&[(
+                "m",
+                str_map(&[("a", Value::Integer(1)), ("b", Value::Integer(2))])
+            )])
+        );
+        assert_eq!(
+            decode_with("m:\n  <<:\n    a: 1\n  b: 2\n", &on).unwrap(),
+            str_map(&[(
+                "m",
+                str_map(&[("a", Value::Integer(1)), ("b", Value::Integer(2))])
+            )])
+        );
+        assert_eq!(
+            decode_with("m: {<<: [{a: 1}, {b: 2}, {a: 3}]}\n", &on).unwrap(),
+            str_map(&[(
+                "m",
+                str_map(&[("a", Value::Integer(1)), ("b", Value::Integer(2))])
+            )])
+        );
+        assert_eq!(
+            decode_with("a: &a {x: 1}\nm: {<<: [{y: 2}, *a]}\n", &on)
+                .unwrap()
+                .get("m"),
+            Ok(Some(&str_map(&[
+                ("y", Value::Integer(2)),
+                ("x", Value::Integer(1))
+            ])))
         );
     }
 

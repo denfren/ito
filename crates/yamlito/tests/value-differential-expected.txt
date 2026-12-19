@@ -1,0 +1,91 @@
+# Value differences between yamlito and the saphyr/serde_yaml_ng consensus,
+# as `<id> <kind> -- <reviewed reason>`.
+# A case is compared only when saphyr and serde_yaml_ng both accept it and
+# their decoded trees agree exactly (order, integer vs float, keys and tags).
+# Kinds: parse-error, decode-error, value-mismatch.
+# Regenerate candidates with YAMLITO_VALUE_DIFF_DUMP=/tmp/value-diff.txt, then
+# review every entry and supply a reason.
+corpus/eemeli-yaml/prettier-circleci-config.yml decode-error -- yamlito refuses `<<` merge keys by default (MergeKeys::Refuse); saphyr and serde_yaml_ng merge or keep them
+corpus/libyaml/examples/anchors.yaml decode-error -- yamlito refuses `<<` merge keys by default (MergeKeys::Refuse); saphyr and serde_yaml_ng merge or keep them
+corpus/libyaml/examples/tags.yaml value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-binary-py2.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-binary-py3.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-omap.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-pairs.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-python-bytes-py3.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-python-object.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-python-str-ascii.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-python-str-utf8-py2.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-python-str-utf8-py3.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-python-tuple-list-dict.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-python-unicode-ascii-py2.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-python-unicode-ascii-py3.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-python-unicode-utf8-py2.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-python-unicode-utf8-py3.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/construct-set.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/expected-mapping.loader-error decode-error -- yamlito rejects a core-schema tag that does not fit the node (TagMismatch::Error); saphyr and serde_yaml_ng ignore the mismatch
+corpus/pyyaml/expected-scalar.loader-error decode-error -- yamlito rejects a core-schema tag that does not fit the node (TagMismatch::Error); saphyr and serde_yaml_ng ignore the mismatch
+corpus/pyyaml/expected-sequence.loader-error decode-error -- yamlito rejects a core-schema tag that does not fit the node (TagMismatch::Error); saphyr and serde_yaml_ng ignore the mismatch
+corpus/pyyaml/invalid-merge-2.loader-error decode-error -- yamlito refuses `<<` merge keys with a mapping source in a sequence by default (MergeKeys::Refuse); saphyr and serde_yaml_ng accept the flow-mapping items and merge or keep them
+corpus/pyyaml/invalid-omap-1.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/invalid-omap-2.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/invalid-omap-3.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/invalid-pairs-1.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/invalid-pairs-2.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/invalid-pairs-3.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/invalid-python-module-kind.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/invalid-python-module-value.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/invalid-python-name-kind.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/overwrite-state-new-constructor.loader-error value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/spec-02-23.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/spec-02-25.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/spec-02-26.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/pyyaml/yaml.data value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+corpus/schemastore/test/tmuxinator/sample_alias.yml decode-error -- yamlito refuses `<<` merge keys by default (MergeKeys::Refuse); saphyr and serde_yaml_ng merge or keep them
+mutant/00270 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/00334 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/00436 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/00457 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/00460 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/00624 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/00666 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/00717 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/00721 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/00723 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/00827 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/00927 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01064 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/01081 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01139 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01330 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01382 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01426 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01480 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01512 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01622 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01666 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01679 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/01685 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01724 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/01839 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/01853 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/02060 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/02071 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/02161 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/02188 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/02341 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/02519 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/02545 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/02595 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/02600 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/02657 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/02685 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/02710 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/02717 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/02791 parse-error -- documented root-plain rule: a column-0 block indicator ends the scalar, so yamlito rejects the orphan line while saphyr and serde_yaml_ng fold it into the scalar
+mutant/02838 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/02886 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+mutant/02898 value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+suite/2XXW value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+suite/565N value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle
+suite/J7PZ value-mismatch -- yamlito keeps a `!!` tag under `tag:yaml.org,2002:` as Value::Tagged; saphyr and serde_yaml_ng drop tags on the Core-schema handle

@@ -189,6 +189,7 @@ fn typed_accessors_read_through_anchors_only() {
         Value::parse("a: &x 1\nb: 1.5\nc: yes\nd: true\ne: ~\nf: s\ng: [1]\nh: {k: v}\n").unwrap();
 
     assert_eq!(v.get("a").unwrap().unwrap().as_i64(), Some(1));
+    assert_eq!(v.get("a").unwrap().unwrap().as_u64(), Some(1));
     assert_eq!(v.get("a").unwrap().unwrap().as_f64(), None);
     assert_eq!(v.get("b").unwrap().unwrap().as_f64(), Some(1.5));
     assert_eq!(v.get("c").unwrap().unwrap().as_str(), Some("yes"));
@@ -201,9 +202,17 @@ fn typed_accessors_read_through_anchors_only() {
     assert_eq!(v.get("f").unwrap().unwrap().as_array(), None);
     let anchored = Value::Anchored("x".into(), Box::new(Value::Integer(7)));
     assert_eq!(anchored.as_i64(), Some(7));
+    assert_eq!(anchored.as_u64(), Some(7));
     let tagged = Value::Tagged("!t".into(), Box::new(Value::Integer(7)));
     assert_eq!(tagged.as_i64(), None);
     assert!(!tagged.is_null());
+}
+
+#[test]
+fn as_u64_rejects_negative_integers() {
+    let v = Value::parse("n: -1\n").unwrap();
+    assert_eq!(v.get("n").unwrap().unwrap().as_i64(), Some(-1));
+    assert_eq!(v.get("n").unwrap().unwrap().as_u64(), None);
 }
 
 #[test]

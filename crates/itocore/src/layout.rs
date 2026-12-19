@@ -46,3 +46,30 @@ impl TooWide {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn newline_detect_finds_the_first_line_break() {
+        assert_eq!(Newline::detect("a\nb"), Some(Newline::Lf));
+        assert_eq!(Newline::detect("a\r\nb"), Some(Newline::CrLf));
+        assert_eq!(Newline::detect("a\rb"), None);
+        assert_eq!(Newline::detect("abc"), None);
+        assert_eq!(Newline::detect(""), None);
+        assert_eq!(Newline::detect("a\r\nb\nc"), Some(Newline::CrLf));
+        assert_eq!(Newline::detect("a\nb\r\nc"), Some(Newline::Lf));
+        assert_eq!(Newline::detect("é\n"), Some(Newline::Lf));
+    }
+
+    #[test]
+    fn too_wide_checks_the_limit_exactly() {
+        assert_eq!(TooWide::check("indent", 1, 1), Ok(()));
+        assert_eq!(TooWide::check("indent", 0, 1), Ok(()));
+        let e = TooWide::check("indent", 2, 1).unwrap_err();
+        assert_eq!(e.option, "indent");
+        assert_eq!((e.width, e.max), (2, 1));
+        assert_eq!(e.to_string(), "indent 2 is too wide: the limit is 1");
+    }
+}

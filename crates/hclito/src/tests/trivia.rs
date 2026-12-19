@@ -516,10 +516,18 @@ fn the_document_has_the_same_operations() {
 #[test]
 fn a_broken_document_keeps_its_errors_and_gets_no_new_one() {
     let src = "a = 1\nb = (\nc = 2\n";
-    let r = set_before(src, &[K("a")], &["# x"]);
-    if let Ok(out) = r {
-        assert!(out.starts_with("# x\na = 1\n"));
-    }
+    let before = parse_recover(src).1;
+    assert_eq!(before.len(), 1, "fixture should have exactly one error");
+    let out = set_before(src, &[K("a")], &["# x"]).unwrap();
+    assert_eq!(out, "# x\na = 1\nb = (\nc = 2\n");
+    let after = parse_recover(&out).1;
+    assert_eq!(after.len(), before.len(), "no new error: {after:?}");
+    assert_eq!(after[0].kind, before[0].kind);
+    assert_eq!(after[0].message, before[0].message);
+    assert_eq!(
+        usize::from(after[0].offset),
+        usize::from(before[0].offset) + "# x\n".len()
+    );
 }
 
 fn spec(s: &str) -> String {

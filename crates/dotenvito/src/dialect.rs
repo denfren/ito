@@ -24,6 +24,18 @@ pub enum InlineComment {
     AfterSpace,
 
     Never,
+
+    FirstHash,
+}
+
+impl InlineComment {
+    pub(crate) fn starts_after_quote(self, has_space: bool) -> bool {
+        match self {
+            InlineComment::AfterSpace => has_space,
+            InlineComment::Never => false,
+            InlineComment::FirstHash => true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +52,8 @@ pub enum Escapes {
     Posix,
 
     None,
+
+    Node,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,11 +165,13 @@ impl Dialect {
     pub fn node() -> Self {
         Dialect {
             eq_spacing: EqSpacing::Trim,
+            inline_comment: InlineComment::FirstHash,
             quotes: Quotes {
                 single: true,
                 double: true,
                 backtick: true,
             },
+            escapes: Escapes::Node,
             multiline: Multiline::AnyQuoted,
             expansion: Expansion::Off,
             dollar_escape: DollarEscape {
@@ -171,7 +187,8 @@ impl Dialect {
         Dialect {
             export: Export::Reject,
             inline_comment: InlineComment::Never,
-            multiline: Multiline::Off,
+            escapes: Escapes::Posix,
+            multiline: Multiline::AnyQuoted,
             continuation: Continuation::Backslash,
             expansion: Expansion::Off,
             dollar_escape: DollarEscape {

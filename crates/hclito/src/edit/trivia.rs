@@ -1,4 +1,4 @@
-use itocore::trivia::{first_token_difference, not_trivia, shorten};
+use itocore::trivia::{first_token_difference, shorten};
 use itocore::{TriviaError, TriviaErrorKind, check_trivia_lines};
 
 use crate::ast::Node;
@@ -32,21 +32,17 @@ pub(crate) fn check_lexical(lines: &[String]) -> Result<(), TriviaError> {
             None => Some((p, joined[p..].to_string(), false)),
         };
         if let Some((at, found, unterminated)) = bad {
-            let before = &joined[..at];
-            let line = before.matches('\n').count() + 1;
-            let col = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
             let shown = if unterminated {
                 "an unterminated `/*` comment".to_string()
             } else {
                 format!("`{}`", shorten(&found))
             };
-            return Err(not_trivia(
-                line,
-                col,
+            return Err(itocore::trivia::not_trivia_in_lines(
+                lines,
+                "\n",
+                at,
                 &found,
-                format_args!(
-                    "line {line}, column {col}: {shown} is neither white space nor a comment"
-                ),
+                format_args!("{shown} is neither white space nor a comment"),
             ));
         }
     }
@@ -81,7 +77,7 @@ pub(crate) fn same_content(before: &SyntaxTree, after: &SyntaxTree) -> Result<()
 fn new_text(text: &str, gap: &Gap, lines: &[String], nl: &str) -> String {
     let mut out = String::new();
 
-    let bom = crate::scalar::bom_len(text);
+    let bom = itocore::text::bom_len(text);
     if !lines.is_empty() && gap.start > bom && !text[..gap.start].ends_with('\n') {
         out.push_str(nl);
     }

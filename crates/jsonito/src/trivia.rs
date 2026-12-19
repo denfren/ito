@@ -1,4 +1,4 @@
-use itocore::trivia::{first_token_difference, not_trivia};
+use itocore::trivia::{first_token_difference, not_trivia_in_lines};
 use itocore::{TriviaError, TriviaErrorKind};
 
 use crate::edit::TriviaOptions;
@@ -199,39 +199,6 @@ pub(crate) fn find(node: &SyntaxNode, slot: Slot, verb: &str) -> Result<Gap, Tri
     }
 }
 
-pub(crate) fn split_lines(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                out.push(std::mem::take(&mut cur));
-            }
-            '\n' => out.push(std::mem::take(&mut cur)),
-            c => cur.push(c),
-        }
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    out
-}
-
-fn split_exact(text: &str) -> Vec<String> {
-    if text.is_empty() {
-        return Vec::new();
-    }
-    let mut out = split_lines(text);
-    if text.ends_with(['\n', '\r']) {
-        out.push(String::new());
-    }
-    out
-}
-
 fn gap_text(gap: &Gap) -> String {
     gap.container
         .children_with_tokens()
@@ -247,25 +214,14 @@ fn gap_text(gap: &Gap) -> String {
 pub(crate) fn read_gap(gap: &Gap) -> Vec<String> {
     match gap.kind {
         GapKind::Owned => Vec::new(),
-        GapKind::Comma => split_exact(&gap_text(gap)),
-        _ => split_lines(&gap_text(gap)),
-    }
-}
-
-fn locate_offset(lines: &[String], eol: &str, off: usize) -> (usize, usize) {
-    let mut start = 0;
-    for (i, l) in lines.iter().enumerate() {
-        let end = start + l.len();
-        if off <= end || i + 1 == lines.len() {
-            let col = l
-                .char_indices()
-                .take_while(|(b, _)| start + b < off)
-                .count();
-            return (i + 1, col + 1);
+        GapKind::Comma => itocore::text::split_lines_exact(
+            &gap_text(gap),
+            itocore::text::LineBreakPolicy::LfCrLfAndCr,
+        ),
+        _ => {
+            itocore::text::split_lines(&gap_text(gap), itocore::text::LineBreakPolicy::LfCrLfAndCr)
         }
-        start = end + eol.len();
     }
-    (1, 1)
 }
 
 fn lex_trivia(
@@ -277,15 +233,8 @@ fn lex_trivia(
     let mut out = Vec::new();
     let mut pos = 0;
     while pos < text.len() {
-        let not_trivia = |off: usize, found: &str, hint: &str| {
-            let (line, col) = locate_offset(lines, eol, off);
-            not_trivia(
-                line,
-                col,
-                found,
-                format!("line {line}, column {col}: {hint}"),
-            )
-        };
+        let not_trivia =
+            |off: usize, found: &str, hint: &str| not_trivia_in_lines(lines, eol, off, found, hint);
         match lex(text, pos) {
             Ok(Some((k, end))) => {
                 let tok = &text[pos..end];
@@ -293,7 +242,7 @@ fn lex_trivia(
                     WHITESPACE | NEWLINE => {}
                     LINE_COMMENT | BLOCK_COMMENT if opts.comments => {}
                     LINE_COMMENT | BLOCK_COMMENT => {
-                        let (line, col) = locate_offset(lines, eol, pos);
+                        let (line, col) = itocore::trivia::trivia_line_col(lines, eol, pos);
                         return Err(itocore::trivia::comments_disabled(
                             line,
                             col,

@@ -26,32 +26,7 @@ impl<'a> From<&'a Value> for Fragment<'a, Value> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TextEdit {
-    pub start: usize,
-
-    pub end: usize,
-
-    pub text: String,
-}
-
-impl TextEdit {
-    pub(crate) fn insert(at: usize, text: impl Into<String>) -> Self {
-        Self::replace(at, at, text)
-    }
-
-    pub(crate) fn replace(start: usize, end: usize, text: impl Into<String>) -> Self {
-        Self {
-            start,
-            end,
-            text: text.into(),
-        }
-    }
-
-    pub(crate) fn delete(start: usize, end: usize) -> Self {
-        Self::replace(start, end, "")
-    }
-}
+pub use itocore::TextEdit;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -213,13 +188,10 @@ pub(crate) fn apply_checked(
         )
         .into());
     }
-    let (out, map) = itocore::commit::apply_splices(
-        text,
-        edits.iter().map(|e| (e.start..e.end, e.text.as_str())),
-    )
-    .map_err(|e| EditError::InvalidEdits {
-        reason: e.to_string(),
-    })?;
+    let (out, map) =
+        itocore::commit::apply_edits(text, &edits).map_err(|e| EditError::InvalidEdits {
+            reason: e.to_string(),
+        })?;
     check_result(text, tree, out, &map, origin, &edits)
 }
 

@@ -436,9 +436,9 @@ impl Job {
                 .ok_or_else(|| layout("two entries share a line"))?;
             if src[below..next.content].contains('#') {
                 let start = unit.content - self.blanks_before(unit.content);
-                return Ok(vec![Patch::replace(start..below, self.nl)]);
+                return Ok(vec![Patch::replace_range(start..below, self.nl)]);
             }
-            return Ok(vec![Patch::replace(unit.content..next.content, "")]);
+            return Ok(vec![Patch::replace_range(unit.content..next.content, "")]);
         }
         let range = match unit.next {
             Some(next) => unit.lead.start..next,
@@ -454,7 +454,7 @@ impl Job {
                 _ => unit.lead.start..src.len(),
             },
         };
-        Ok(vec![Patch::replace(range, "")])
+        Ok(vec![Patch::replace_range(range, "")])
     }
 
     fn block_collapse(&self, source: &Side, unit: &BlockUnit) -> Patch {
@@ -466,16 +466,16 @@ impl Job {
             ""
         };
         if unit.compact {
-            return Patch::replace(unit.content..unit.end, format!("{empty}{tail}"));
+            return Patch::replace_range(unit.content..unit.end, format!("{empty}{tail}"));
         }
 
         let introducer = first_content(&source.entries[0])
             .and_then(|first| units::introducer(&first, unit.lead.start));
         match introducer {
             Some(previous) => {
-                Patch::replace(end_of(&previous)..unit.end, format!(" {empty}{tail}"))
+                Patch::replace_range(end_of(&previous)..unit.end, format!(" {empty}{tail}"))
             }
-            None => Patch::replace(
+            None => Patch::replace_range(
                 unit.lead.start..unit.end,
                 format!("{}{empty}{tail}", &self.src[unit.line..unit.content]),
             ),
@@ -487,7 +487,7 @@ impl Job {
         let entry = &source.entries[index];
         let Some(unit) = moved.flow.as_ref().filter(|_| source.entries.len() > 1) else {
             let empty = if source.mapping { "{}" } else { "[]" };
-            return vec![Patch::replace(range_of(&source.node), empty)];
+            return vec![Patch::replace_range(range_of(&source.node), empty)];
         };
         let core = unit.core.clone();
         let lead = unit.lead.clone().filter(|lead| !lead.is_empty());
@@ -568,7 +568,7 @@ impl Job {
         }
         merged
             .into_iter()
-            .map(|range| Patch::replace(range, ""))
+            .map(|range| Patch::replace_range(range, ""))
             .collect()
     }
 
@@ -763,7 +763,7 @@ impl Job {
             }
 
             let start = first.content - self.blanks_before(first.content);
-            return Ok(vec![Patch::replace(
+            return Ok(vec![Patch::replace_range(
                 start..first.content,
                 format!("{nl}{lines}{end}{indent}"),
             )]);

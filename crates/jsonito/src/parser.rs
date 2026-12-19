@@ -394,8 +394,9 @@ impl<'a> Parser<'a> {
 
     fn document(&mut self) -> R {
         self.start(SyntaxKind::DOCUMENT);
-        if self.pos == 0 && self.src.starts_with('\u{feff}') {
-            self.bump(SyntaxKind::BOM, 3);
+        let bom = itocore::text::bom_len(self.src);
+        if self.pos == 0 && bom > 0 {
+            self.bump(SyntaxKind::BOM, bom);
         }
         self.trivia();
         match self.peek() {

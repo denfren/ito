@@ -9,39 +9,38 @@ use crate::syntax::{SyntaxKind, SyntaxNode, SyntaxToken, SyntaxTree};
 use crate::trivia::{self, Slot as TriviaSlot};
 use itocore::{Children, NodeKind};
 
-pub trait AstNode: Sized {
-    fn cast(node: SyntaxNode) -> Option<Self>;
+itocore::ast_node_trait!();
 
-    fn syntax(&self) -> &SyntaxNode;
-
-    fn text_range(&self) -> TextRange {
-        self.syntax().text_range()
-    }
-}
-
-macro_rules! ast_node {
-    ($(#[$m:meta])* $name:ident, $($kind:ident)|+) => {
-        $(#[$m])*
-        #[derive(Debug, Clone)]
-        pub struct $name(pub(crate) SyntaxNode);
-
-        impl AstNode for $name {
-            fn cast(node: SyntaxNode) -> Option<Self> {
-                matches!(node.kind(), $(SyntaxKind::$kind)|+).then(|| Self(node))
-            }
-            fn syntax(&self) -> &SyntaxNode {
-                &self.0
-            }
-        }
-    };
-}
-
-ast_node!(Stream, STREAM);
-ast_node!(Document, DOCUMENT);
-ast_node!(Object, OBJECT);
-ast_node!(Member, MEMBER);
-ast_node!(Array, ARRAY);
-ast_node!(Scalar, SCALAR);
+itocore::ast_node!(
+    #[derive(Debug, Clone)]
+    Stream,
+    STREAM
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone)]
+    Document,
+    DOCUMENT
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone)]
+    Object,
+    OBJECT
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone)]
+    Member,
+    MEMBER
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone)]
+    Array,
+    ARRAY
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone)]
+    Scalar,
+    SCALAR
+);
 
 impl Stream {
     pub fn documents(&self) -> impl Iterator<Item = Document> + use<> {
@@ -537,6 +536,44 @@ mod tests {
             get(&t, &[Document(0), Document(1)]),
             Err(KeyError::InvalidPath(_))
         ));
+    }
+
+    #[test]
+    fn children_table() {
+        let t =
+            parse(r#"{"a": {"x": 1, "y": 2}, "arr": [1, 2, 3], "s": 1, "d": 1, "d": 2}"#).unwrap();
+        let key = |s: &str| vec![SegBuf::from(s)];
+        let cases: Vec<(Vec<Seg<'_>>, Children)> = vec![
+            (
+                vec![],
+                Children::Paths(vec![
+                    key("a"),
+                    key("arr"),
+                    key("s"),
+                    vec![SegBuf::Index(3)],
+                    vec![SegBuf::Index(4)],
+                ]),
+            ),
+            (
+                vec![Seg::key("a")],
+                Children::Paths(vec![key("x"), key("y")]),
+            ),
+            (
+                vec![Seg::key("arr")],
+                Children::Paths(vec![
+                    vec![SegBuf::Index(0)],
+                    vec![SegBuf::Index(1)],
+                    vec![SegBuf::Index(2)],
+                ]),
+            ),
+            (vec![Seg::key("s")], Children::Leaf(crate::NodeKind::Scalar)),
+            (vec![Seg::key("s"), Seg::key("x")], Children::Missing),
+            (vec![Seg::key("nope")], Children::Missing),
+        ];
+
+        for (path, want) in cases {
+            assert_eq!(children(&t, &path), Ok(want), "{path:?}");
+        }
     }
 
     #[test]

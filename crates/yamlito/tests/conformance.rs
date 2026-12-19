@@ -6,3 +6,5 @@ mod corpus;
 mod differential;
 #[path = "conformance/suite.rs"]
 mod suite;
+#[path = "conformance/value_differential.rs"]
+mod value_differential;

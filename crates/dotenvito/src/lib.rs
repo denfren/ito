@@ -10,7 +10,9 @@ pub use dialect::{
     BareKeys, Bom, Continuation, Dialect, DollarEscape, EqSpacing, Escapes, Expansion, Export,
     InlineComment, KeyChars, Multiline, Quotes,
 };
-pub use document::{Binding, Document, Entry, EntryId, Eol, HasExpansion, QuoteStyle, parse};
+pub use document::{
+    Binding, Document, Entry, EntryId, Eol, HasExpansion, QuoteStyle, parse, parse_recover,
+};
 pub use error::{
     DuplicateKey, EditError, ExpandError, Hint, Location, ParseError, ParseErrorKind,
     Unrepresentable,

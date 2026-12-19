@@ -316,9 +316,24 @@ fn quoting_choices() {
 
 #[test]
 fn newlines_follow_the_dialect() {
+    // systemd reads newlines literally inside both quote styles; it does not
+    // expand `\n` escapes in double quotes.
     let mut d = doc_in("", &Dialect::systemd());
     d.set("K", NewValue::Literal("a\nb")).unwrap();
-    assert_eq!(d.to_string(), "K=\"a\\nb\"\n");
+    assert_eq!(d.to_string(), "K='a\nb'\n");
+    let back = doc_in(&d.to_string(), &Dialect::systemd());
+    assert_eq!(
+        back.get("K").unwrap().unwrap().literal().unwrap(),
+        Some("a\nb")
+    );
+    d.set_styled("K", NewValue::Literal("a\nb"), Quote::Double)
+        .unwrap();
+    assert_eq!(d.to_string(), "K=\"a\nb\"\n");
+    let back = doc_in(&d.to_string(), &Dialect::systemd());
+    assert_eq!(
+        back.get("K").unwrap().unwrap().literal().unwrap(),
+        Some("a\nb")
+    );
 
     let mut d = doc_in(
         "",
@@ -335,4 +350,93 @@ fn newlines_follow_the_dialect() {
     let mut d = doc_in("", &Dialect::posix());
     d.set("K", NewValue::Literal("a\nb")).unwrap();
     assert_eq!(d.to_string(), "K='a\nb'\n");
+}
+
+#[test]
+fn systemd_does_not_write_backslash_n_for_a_newline() {
+    let mut d = doc_in("", &Dialect::systemd());
+    d.set_styled("K", NewValue::Literal("a\nb"), Quote::Double)
+        .unwrap();
+    assert_eq!(d.to_string(), "K=\"a\nb\"\n");
+    assert!(!d.to_string().contains("\\n"));
+
+    // A literal backslash followed by `n` round-trips too.
+    let mut d = doc_in("", &Dialect::systemd());
+    d.set("K", NewValue::Literal("a\\nb")).unwrap();
+    assert_eq!(d.to_string(), "K='a\\nb'\n");
+    let back = doc_in(&d.to_string(), &Dialect::systemd());
+    assert_eq!(
+        back.get("K").unwrap().unwrap().literal().unwrap(),
+        Some("a\\nb")
+    );
+}
+
+#[test]
+fn node_quotes_like_motdotla_dotenv() {
+    let nd = Dialect::node();
+    for (value, want) in [
+        ("a#b", "K='a#b'\n"),
+        ("a\nb", "K='a\nb'\n"),
+        ("a\\nb", "K=a\\nb\n"),
+        ("a\r\nb", "K=\"a\\r\\nb\"\n"),
+        ("say \"hi\" it's", "K=`say \"hi\" it's`\n"),
+        ("\\", "K=\\\n"),
+    ] {
+        let mut d = doc_in("", &nd);
+        d.set("K", NewValue::Literal(value)).unwrap();
+        assert_eq!(d.to_string(), want, "{value:?}");
+        let back = doc_in(&d.to_string(), &nd);
+        assert_eq!(
+            back.get("K").unwrap().unwrap().literal().unwrap(),
+            Some(value),
+            "{value:?}"
+        );
+    }
+
+    // Dotenv only expands \n and \r in double quotes, so a literal
+    // backslash before n/r cannot be written in double quotes.
+    let mut d = doc_in("", &nd);
+    assert_eq!(
+        d.set_styled("K", NewValue::Literal("a\\nb"), Quote::Double),
+        Err(EditError::Unrepresentable(Unrepresentable::NoSuitableQuote))
+    );
+    // And double quotes cannot hold a literal quote because \" stays escaped.
+    assert_eq!(
+        d.set_styled("K", NewValue::Literal("a\"b"), Quote::Double),
+        Err(EditError::Unrepresentable(Unrepresentable::NoEscape('"')))
+    );
+    assert_eq!(d.to_string(), "");
+    d.set("K", NewValue::Literal("a\"b")).unwrap();
+    assert_eq!(d.to_string(), "K='a\"b'\n");
+}
+
+#[test]
+fn set_styled_explicit_unquoted_and_backtick() {
+    let mut d = doc_in("", &Dialect::node());
+    d.set_styled("K", NewValue::Literal("a b"), Quote::Backtick)
+        .unwrap();
+    assert_eq!(d.to_string(), "K=`a b`\n");
+    d.set_styled("K", NewValue::Literal("a\nb"), Quote::Backtick)
+        .unwrap();
+    assert_eq!(d.to_string(), "K=`a\nb`\n");
+    let back = doc_in(&d.to_string(), &Dialect::node());
+    assert_eq!(
+        back.get("K").unwrap().unwrap().literal().unwrap(),
+        Some("a\nb")
+    );
+
+    let mut s = doc_in("", &Dialect::strict());
+    s.set_styled("K", NewValue::Literal("plain"), Quote::Unquoted)
+        .unwrap();
+    assert_eq!(s.to_string(), "K=plain\n");
+    assert_eq!(
+        s.set_styled("K", NewValue::Literal("a b"), Quote::Unquoted),
+        Err(EditError::Unrepresentable(Unrepresentable::NoSuitableQuote))
+    );
+    assert_eq!(s.to_string(), "K=plain\n");
+    assert_eq!(
+        s.set_styled("K", NewValue::Literal("x"), Quote::Backtick),
+        Err(EditError::Unrepresentable(Unrepresentable::NoSuitableQuote))
+    );
+    assert_eq!(s.to_string(), "K=plain\n");
 }

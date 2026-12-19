@@ -373,7 +373,7 @@ impl Writer {
         if ends_with_break(&self.src[..end]) {
             text.push_str(self.nl);
         }
-        Ok(Patch::replace(start..end, text))
+        Ok(Patch::replace_range(start..end, text))
     }
 
     fn entry_column(&self, holder: Option<&SyntaxNode>, first: &SyntaxToken) -> usize {
@@ -771,7 +771,7 @@ impl Writer {
             }
             text.push_str(line);
         }
-        Ok(Patch::replace(start..end, text))
+        Ok(Patch::replace_range(start..end, text))
     }
 
     pub(super) fn block_entry(
@@ -909,6 +909,7 @@ mod tests {
 
     fn convert(source: &str, nth: usize, style: CollectionStyle) -> Result<String, String> {
         let mut tree = crate::parse(source).expect("source parses");
+        let original = tree.clone();
         let before = crate::value::document_shapes(&tree);
         let node = collection(&tree, nth);
         match set_collection_style(&mut tree, &node, style, &LayoutOptions::default()) {
@@ -922,12 +923,8 @@ mod tests {
                     style == CollectionStyle::Flow,
                     "the returned node has the style asked for"
                 );
-                let reparsed = crate::parse(&tree.emit()).expect("result parses");
-                assert_eq!(
-                    crate::debug::cst_string(&tree),
-                    crate::debug::cst_string(&reparsed),
-                    "edited tree has the parser's shape"
-                );
+                crate::tests::common::check_locality(&original, &node, &tree, &live)
+                    .expect("the style change stays inside the edited collection");
                 assert_eq!(
                     format!("{:?}", crate::value::document_shapes(&tree)),
                     format!("{before:?}"),

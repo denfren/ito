@@ -1503,6 +1503,9 @@ dependencies = [
 [[package]]
 name = "dotenvito"
 version = "0.1.0"
+dependencies = [
+ "ito-testkit",
+]
 
 [[package]]
 name = "dunce"

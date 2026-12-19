@@ -9,41 +9,16 @@ use crate::shared::excerpt;
 use crate::syntax::{SyntaxKind, SyntaxNode, SyntaxToken};
 use crate::value::decode::untagged_scalar;
 
-#[derive(Debug, Clone)]
-pub(crate) struct Patch {
-    pub(crate) range: Range<usize>,
-    pub(crate) text: String,
-}
-
-impl Patch {
-    pub(crate) fn insert(at: usize, text: impl Into<String>) -> Self {
-        Self {
-            range: at..at,
-            text: text.into(),
-        }
-    }
-
-    pub(crate) fn replace(range: Range<usize>, text: impl Into<String>) -> Self {
-        Self {
-            range,
-            text: text.into(),
-        }
-    }
-}
+pub(crate) use itocore::TextEdit as Patch;
 
 pub(crate) fn patched(src: &str, patches: Vec<Patch>) -> Option<String> {
-    let edits = patches.iter().map(|p| (p.range.clone(), p.text.as_str()));
-    itocore::commit::apply_splices(src, edits)
+    itocore::commit::apply_edits(src, &patches)
         .ok()
         .map(|(text, _)| text)
 }
 
 pub(crate) fn line_ending(src: &str) -> &'static str {
-    match src.find(['\n', '\r']) {
-        Some(i) if src[i..].starts_with("\r\n") => "\r\n",
-        Some(i) if src[i..].starts_with('\r') => "\r",
-        _ => "\n",
-    }
+    itocore::text::line_ending(src, crate::shared::LINE_BREAKS)
 }
 
 pub(crate) fn text_of(tree: &SyntaxTree) -> String {
@@ -851,7 +826,7 @@ mod tests {
     fn patched_applies_in_offset_order() {
         let out = patched(
             "abcdef",
-            vec![Patch::replace(4..6, "X"), Patch::insert(1, "-")],
+            vec![Patch::replace_range(4..6, "X"), Patch::insert(1, "-")],
         );
         assert_eq!(out.as_deref(), Some("a-bcdX"));
     }
@@ -861,7 +836,10 @@ mod tests {
         assert_eq!(
             patched(
                 "abcdef",
-                vec![Patch::replace(0..3, ""), Patch::replace(2..4, "")]
+                vec![
+                    Patch::replace_range(0..3, ""),
+                    Patch::replace_range(2..4, "")
+                ]
             ),
             None
         );
@@ -988,8 +966,12 @@ mod tests {
         let mut tree = crate::parse("a: 1\n").unwrap();
         let err = replace_text(&mut tree, vec![Patch::insert(0, "[")], same_tokens).unwrap_err();
         assert!(matches!(err, EditError::Internal(_)), "{err}");
-        let err =
-            replace_text(&mut tree, vec![Patch::replace(3..4, "2")], same_tokens).unwrap_err();
+        let err = replace_text(
+            &mut tree,
+            vec![Patch::replace_range(3..4, "2")],
+            same_tokens,
+        )
+        .unwrap_err();
         assert!(matches!(err, EditError::Internal(_)), "{err}");
         assert_eq!(tree.emit(), "a: 1\n");
 

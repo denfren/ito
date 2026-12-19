@@ -1,5 +1,5 @@
 # Fixtures where jsonito and serde_json disagree, as `<fixture> <kind>`.
-# Generated: JSONITO_BLESS=1 cargo test --test differential
+# Generated: JSONITO_BLESS=1 cargo test -p jsonito --test conformance
 # Kinds: accept-vs-reject (jsonito accepts), reject-vs-accept, value.
 JSONTestSuite/i_number_huge_exp.json accept-vs-reject
 JSONTestSuite/i_number_neg_int_huge_exp.json accept-vs-reject

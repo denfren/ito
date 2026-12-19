@@ -107,10 +107,7 @@ fn check(src: &str, ctx: &str) {
 
 #[test]
 fn mutated_corpus_never_panics_and_round_trips() {
-    let iters: usize = std::env::var("TOMLITO_FUZZ_ITERS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(20);
+    let iters = ito_testkit::env_iters("TOMLITO_FUZZ_ITERS", 20);
     let seed: u64 = std::env::var("TOMLITO_FUZZ_SEED")
         .ok()
         .and_then(|v| v.parse().ok())

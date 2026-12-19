@@ -1,5 +1,6 @@
 ---
 source: ito/tests/dotenv_fixtures.rs
+assertion_line: 136
 expression: report
 ---
 basic.env [strict]
@@ -59,7 +60,7 @@ crlf.env [compose]
 crlf.env [node]
   parses: 4 entries
 crlf.env [systemd]
-  refused: dotenv.edit: line 4, column 7: a newline is not allowed in this value (`dialect` = "strict" or "compose" or "node" or "posix" reads it)
+  parses: 4 entries
 crlf.env [posix]
   parses: 4 entries
 django.env [strict]
@@ -249,7 +250,7 @@ multiline.env [compose]
 multiline.env [node]
   parses: 7 entries
 multiline.env [systemd]
-  refused: dotenv.edit: line 2, column 13: a newline is not allowed in this value (`dialect` = "node" reads it)
+  refused: dotenv.edit: line 16, column 16: '`' quotes are not enabled (`dialect` = "node" reads it)
 multiline.env [posix]
   refused: dotenv.edit: line 16, column 16: '`' quotes are not enabled (`dialect` = "node" reads it)
 no-trailing-newline.env [strict]

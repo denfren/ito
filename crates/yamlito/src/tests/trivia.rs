@@ -229,8 +229,12 @@ fn anchor_and_tag_line_gap() {
         "k: &a\n\n  # d\n  v\n"
     );
     let src = "k: !!str &a\n  # c\n  v\n- x\n";
-    let t = crate::parse_recover(src).0;
-    let _ = t;
+    let (t, errors) = crate::parse_recover(src);
+    assert!(
+        !errors.is_empty(),
+        "the sequence item after the mapping is an error"
+    );
+    assert_eq!(t.emit(), src, "recovery stays lossless");
     let src = "- !!str &a\n  # c\n  v\n";
     assert_eq!(inside(src, &[Seg::Index(0)]), ["# c"]);
 }
@@ -712,6 +716,7 @@ fn identity_on_the_17_shapes() {
         "C", "CB", "C_B", "BC", "B_C", "CBC", "C_B_C", "BCB", "B_CB", "B_C_B", "B_C_CB", "B_C_C_B",
         "CCB", "C_CB", "CC_B", "BC_C", "B_C_C",
     ];
+    let (mut nested_parsed, mut seq_parsed) = (0usize, 0usize);
     for shape in SHAPES {
         let (mut nb, mut nc) = (0, 0);
         let mut src = String::new();
@@ -731,9 +736,9 @@ fn identity_on_the_17_shapes() {
         assert!(identity(&src) > 0, "{shape}");
 
         let nested: String = format!("top:\n{}", src.replace("\n#", "\n  #").replace("b", "  b"));
-        if let Ok(t) = crate::parse(&nested) {
-            let _ = t;
-            identity(&nested);
+        if crate::parse(&nested).is_ok() {
+            assert!(identity(&nested) > 0, "nested {shape}");
+            nested_parsed += 1;
         }
         let seq = src
             .lines()
@@ -750,9 +755,12 @@ fn identity_on_the_17_shapes() {
             .join("\n")
             + "\n";
         if crate::parse(&seq).is_ok() {
-            identity(&seq);
+            assert!(identity(&seq) > 0, "sequence {shape}");
+            seq_parsed += 1;
         }
     }
+    assert_eq!(nested_parsed, 17, "all 17 nested shapes should be reached");
+    assert_eq!(seq_parsed, 17, "all 17 sequence shapes should be reached");
 }
 
 #[test]

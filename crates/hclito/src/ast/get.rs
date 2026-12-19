@@ -582,3 +582,83 @@ fn body_children(tree: &SyntaxTree, path: &[Seg<'_>], body: &Body) -> Children {
     }
     Children::Paths(out)
 }
+
+#[cfg(test)]
+mod children_tests {
+    use super::*;
+    use crate::parse;
+
+    #[derive(Debug)]
+    enum Want {
+        Paths(Vec<Vec<SegBuf>>),
+        Leaf(NodeKind),
+        Missing,
+        Ambiguous,
+    }
+
+    fn path(parts: &[&str]) -> Vec<SegBuf> {
+        parts.iter().map(|part| SegBuf::from(*part)).collect()
+    }
+
+    #[test]
+    fn children_table() {
+        let tree = parse(
+            "a = 1\nb = [1, 2, 3]\nc = { x = 1, y = 2 }\nsolo {\n  q = 1\n}\nsvc \"api\" \"v1\" {\n  port = 1\n}\nsvc \"api\" \"v2\" {\n  port = 2\n}\nrule {\n  id = 1\n}\nrule {\n  id = 2\n}\n",
+        )
+        .unwrap();
+        let cases: Vec<(Vec<Seg<'_>>, Want)> = vec![
+            (
+                vec![],
+                Want::Paths(vec![
+                    path(&["a"]),
+                    path(&["b"]),
+                    path(&["c"]),
+                    path(&["solo"]),
+                    path(&["svc", "api", "v1"]),
+                    path(&["svc", "api", "v2"]),
+                    vec![SegBuf::Index(6)],
+                    vec![SegBuf::Index(7)],
+                ]),
+            ),
+            (
+                vec![Seg::key("c")],
+                Want::Paths(vec![path(&["x"]), path(&["y"])]),
+            ),
+            (
+                vec![Seg::key("b")],
+                Want::Paths(vec![
+                    vec![SegBuf::Index(0)],
+                    vec![SegBuf::Index(1)],
+                    vec![SegBuf::Index(2)],
+                ]),
+            ),
+            (vec![Seg::key("a")], Want::Leaf(NodeKind::Scalar)),
+            (vec![Seg::key("a"), Seg::key("x")], Want::Missing),
+            (vec![Seg::key("nope")], Want::Missing),
+            (vec![Seg::key("solo")], Want::Paths(vec![path(&["q"])])),
+            (
+                vec![Seg::key("svc"), Seg::key("api"), Seg::key("v1")],
+                Want::Paths(vec![path(&["port"])]),
+            ),
+            (
+                vec![Seg::key("svc"), Seg::key("api"), Seg::key("v2")],
+                Want::Paths(vec![path(&["port"])]),
+            ),
+            (vec![Seg::key("rule")], Want::Ambiguous),
+            (vec![Seg::Index(6)], Want::Paths(vec![path(&["id"])])),
+        ];
+
+        for (path, want) in cases {
+            let got = children(&tree, &path);
+            match want {
+                Want::Paths(want) => assert_eq!(got, Ok(Children::Paths(want)), "{path:?}"),
+                Want::Leaf(kind) => assert_eq!(got, Ok(Children::Leaf(kind)), "{path:?}"),
+                Want::Missing => assert_eq!(got, Ok(Children::Missing), "{path:?}"),
+                Want::Ambiguous => assert!(
+                    matches!(got, Err(KeyError::Ambiguous { .. })),
+                    "{path:?}: {got:?}"
+                ),
+            }
+        }
+    }
+}

@@ -145,6 +145,9 @@ fn decode_double_quoted(raw: &str) -> Result<String, DecodeError> {
     let mut i = 0;
 
     let mut pending_newlines: usize = 0;
+    // An escaped line break removes itself but empty lines after it are kept
+    // as line feeds, so `pending_newlines == 1` in that case emits nothing.
+    let mut escaped_break = false;
 
     let mut protected_len = 0usize;
     while i < bytes.len() {
@@ -168,7 +171,11 @@ fn decode_double_quoted(raw: &str) -> Result<String, DecodeError> {
         }
 
         if pending_newlines > 0 {
-            if pending_newlines == 1 {
+            if escaped_break {
+                for _ in 1..pending_newlines {
+                    out.push('\n');
+                }
+            } else if pending_newlines == 1 {
                 out.push(' ');
             } else {
                 for _ in 0..(pending_newlines - 1) {
@@ -176,6 +183,7 @@ fn decode_double_quoted(raw: &str) -> Result<String, DecodeError> {
                 }
             }
             pending_newlines = 0;
+            escaped_break = false;
 
             protected_len = out.len();
         }
@@ -186,8 +194,12 @@ fn decode_double_quoted(raw: &str) -> Result<String, DecodeError> {
                 if bytes[i - 1] == b'\r' && i < bytes.len() && bytes[i] == b'\n' {
                     i += 1;
                 }
-                while i < bytes.len() && bytes[i] == b' ' {
+                while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
                     i += 1;
+                }
+                if pending_newlines == 0 {
+                    pending_newlines = 1;
+                    escaped_break = true;
                 }
                 continue;
             }
@@ -205,7 +217,11 @@ fn decode_double_quoted(raw: &str) -> Result<String, DecodeError> {
     }
 
     if pending_newlines > 0 {
-        if pending_newlines == 1 {
+        if escaped_break {
+            for _ in 1..pending_newlines {
+                out.push('\n');
+            }
+        } else if pending_newlines == 1 {
             out.push(' ');
         } else {
             for _ in 0..(pending_newlines - 1) {
@@ -612,6 +628,8 @@ mod tests {
                 Node::Scalar(s) => Some(s),
                 Node::BlockMapping(m) => m.entries().next().and_then(|e| e.value()).and_then(find),
                 Node::BlockSequence(s) => s.entries().next().and_then(|e| e.value()).and_then(find),
+                Node::FlowMapping(m) => m.entries().next().and_then(|e| e.value()).and_then(find),
+                Node::FlowSequence(s) => s.entries().next().and_then(|e| e.value()).and_then(find),
                 _ => None,
             }
         }
@@ -769,6 +787,36 @@ mod tests {
     #[test]
     fn double_quoted_line_continuation_backslash_newline() {
         assert_eq!(first_scalar("\"a\\\n  b\"\n").decoded_text().unwrap(), "ab");
+    }
+
+    #[test]
+    fn double_quoted_escaped_line_break_keeps_following_empty_line() {
+        assert_eq!(
+            first_scalar("\"a\\\n\n b\"\n").decoded_text().unwrap(),
+            "a\nb"
+        );
+        assert_eq!(
+            first_scalar("\"a\\\n\n\n b\"\n").decoded_text().unwrap(),
+            "a\n\nb"
+        );
+    }
+
+    #[test]
+    fn double_quoted_escaped_line_break_skips_tab_like_space() {
+        // Document level, flow context, and after space indentation.
+        for src in [
+            "\"a\\\n\tb\"\n",
+            "\"a\\\n \tb\"\n",
+            "k: \"a\\\n \tb\"\n",
+            "{\"k\": \"a\\\n\tb\"}\n",
+            "[\"a\\\n\tb\"]\n",
+        ] {
+            assert_eq!(
+                first_scalar(src).decoded_text().unwrap(),
+                "ab",
+                "source: {src:?}"
+            );
+        }
     }
 
     #[test]

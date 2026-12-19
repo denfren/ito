@@ -1,5 +1,3 @@
-use rowan::{NodeOrToken, WalkEvent};
-
 use crate::syntax::SyntaxNode;
 
 #[derive(Debug, Clone)]
@@ -21,12 +19,6 @@ impl SyntaxTree {
     }
 
     pub fn emit(&self) -> String {
-        let mut out = String::new();
-        for ev in self.root.preorder_with_tokens() {
-            if let WalkEvent::Enter(NodeOrToken::Token(t)) = ev {
-                out.push_str(t.text());
-            }
-        }
-        out
+        itocore::emit_tokens!(&self.root)
     }
 }

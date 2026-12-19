@@ -15,7 +15,7 @@ while IFS= read -r input; do
     dir="$(dirname "$input")"
     rel="${dir#"$SRC"/}"
     mkdir -p "$OUT/$rel"
-    for f in in.yaml in.json error ===; do
+    for f in in.yaml in.json test.event error ===; do
         if [ -e "$dir/$f" ]; then
             cp "$dir/$f" "$OUT/$rel/$f"
         fi

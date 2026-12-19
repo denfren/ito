@@ -1,6 +1,4 @@
 use num_enum::TryFromPrimitive;
-use rowan::NodeOrToken;
-use rowan::WalkEvent;
 
 use crate::error::ParseError;
 use crate::parser::ParseOptions;
@@ -54,13 +52,7 @@ impl SyntaxKind {
         matches!(self, Self::LINE_COMMENT | Self::BLOCK_COMMENT)
     }
 
-    pub fn is_token(self) -> bool {
-        (self as u16) < (Self::STREAM as u16)
-    }
-
-    pub fn is_node(self) -> bool {
-        !self.is_token() && self != Self::__LAST
-    }
+    itocore::syntax_kind_split!(STREAM);
 
     pub fn is_value(self) -> bool {
         matches!(self, Self::OBJECT | Self::ARRAY | Self::SCALAR)
@@ -70,17 +62,7 @@ impl SyntaxKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum JsonLang {}
 
-impl rowan::Language for JsonLang {
-    type Kind = SyntaxKind;
-
-    fn kind_from_raw(raw: rowan::SyntaxKind) -> SyntaxKind {
-        SyntaxKind::try_from(raw.0).expect("invalid SyntaxKind raw value")
-    }
-
-    fn kind_to_raw(kind: SyntaxKind) -> rowan::SyntaxKind {
-        rowan::SyntaxKind(kind as u16)
-    }
-}
+itocore::rowan_language!(JsonLang, SyntaxKind);
 
 pub type SyntaxNode = rowan::SyntaxNode<JsonLang>;
 
@@ -132,13 +114,7 @@ impl SyntaxTree {
 }
 
 pub(crate) fn emit_node(node: &SyntaxNode) -> String {
-    let mut out = String::with_capacity(usize::from(node.text_range().len()));
-    for ev in node.preorder_with_tokens() {
-        if let WalkEvent::Enter(NodeOrToken::Token(t)) = ev {
-            out.push_str(t.text());
-        }
-    }
-    out
+    itocore::emit_tokens!(node)
 }
 
 #[cfg(test)]

@@ -619,3 +619,60 @@ fn caller_mistakes_are_never_internal() {
     }
     assert_eq!(t.emit(), "a = 1\n[t]\nx = 1\n");
 }
+
+#[test]
+fn integer_range_limits_are_pinned() {
+    for (src, want) in [
+        ("m = 9223372036854775807\n", i64::MAX),
+        ("m = -9223372036854775808\n", i64::MIN),
+    ] {
+        let v = Value::parse(src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
+        assert_eq!(v.get("m").and_then(Value::as_i64), Some(want), "{src:?}");
+    }
+    for src in [
+        "m = 9223372036854775808\n",
+        "m = -9223372036854775809\n",
+        "m = 0x8000000000000000\n",
+        "m = 0o1777777777777777777777\n",
+        "m = 0b10000000000000000000000000000000000000000000000000000000000000000\n",
+    ] {
+        let e = Value::parse(src).unwrap_err();
+        assert!(
+            e.to_string().contains("integer out of range"),
+            "{src:?}: {e}"
+        );
+    }
+}
+
+#[test]
+fn datetime_offset_and_nanosecond_edges_are_pinned() {
+    let v = Value::parse("d = 1979-05-27T07:32:00+23:59\n").unwrap();
+    let dt = v.get("d").and_then(Value::as_datetime).unwrap();
+    assert_eq!(dt.offset(), Some(Offset::Minutes(23 * 60 + 59)));
+
+    for src in [
+        "d = 1979-05-27T07:32:00+24:00\n",
+        "d = 1979-05-27T07:32:00-24:00\n",
+    ] {
+        let e = Value::parse(src).unwrap_err();
+        assert!(
+            e.to_string().contains("offset out of range"),
+            "{src:?}: {e}"
+        );
+    }
+
+    let v = Value::parse("d = 1979-05-27T07:32:00.123456789\n").unwrap();
+    let dt = v.get("d").and_then(Value::as_datetime).unwrap();
+    assert_eq!(dt.time().unwrap().nanosecond(), 123_456_789);
+}
+
+#[test]
+fn float_range_edges_are_pinned() {
+    let v = Value::parse("f = 5e-324\n").unwrap();
+    assert_eq!(v.get("f").and_then(Value::as_f64), Some(5e-324));
+
+    let e = Value::parse("f = 1e-400\n").unwrap_err();
+    assert!(e.to_string().contains("float too small"), "{e}");
+    let e = Value::parse("f = 1e400\n").unwrap_err();
+    assert!(e.to_string().contains("float out of range"), "{e}");
+}

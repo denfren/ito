@@ -17,6 +17,9 @@ mod style;
 pub mod syntax;
 pub mod value;
 
+#[cfg(test)]
+extern crate self as yamlito;
+
 pub use ast::{CommentError, CommentErrorKind, CommentSlot};
 pub use edit::EditError;
 pub use error::{Error, ParseError, ParseErrorKind, line_col};

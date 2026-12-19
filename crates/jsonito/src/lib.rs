@@ -14,6 +14,9 @@ pub mod syntax;
 mod trivia;
 pub mod value;
 
+#[cfg(test)]
+extern crate self as jsonito;
+
 pub use error::{
     AmbiguousKey, BuildError, Classify, CommentError, CommentErrorKind, CommentSlot, EditError,
     Error, ErrorClass, IndexOutOfRange, InputKind, Internal, InvalidInput, KeyError, KeyExists,

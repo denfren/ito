@@ -3,36 +3,17 @@ use crate::ast::comment::{self as comment_impl, CommentError};
 use crate::ast::scalar::{Scalar, preceding_properties};
 use crate::syntax::{SyntaxKind, SyntaxNode, SyntaxToken};
 
-pub trait AstNode: Sized {
-    fn cast(node: SyntaxNode) -> Option<Self>;
-
-    fn syntax(&self) -> &SyntaxNode;
-
-    fn text_range(&self) -> rowan::TextRange {
-        self.syntax().text_range()
-    }
-}
+itocore::ast_node_trait!();
 
 macro_rules! ast_node {
     ($name:ident, $kind:ident) => {
-#[rustfmt::skip]
-        #[doc = concat!(
-            "Typed view of a `", stringify!($kind), "` syntax node. ",
-            "[`AstNode::cast`] makes one from a node of that kind and ",
-            "returns `None` for any other."
-        )]
-        #[repr(transparent)]
-        #[derive(Debug, Clone)]
-        pub struct $name(pub(crate) SyntaxNode);
-
-        impl AstNode for $name {
-            fn cast(n: SyntaxNode) -> Option<Self> {
-                (n.kind() == SyntaxKind::$kind).then_some(Self(n))
-            }
-            fn syntax(&self) -> &SyntaxNode {
-                &self.0
-            }
-        }
+        itocore::ast_node!(
+            #[doc = concat!("Typed view of a `", stringify!($kind), "` syntax node. [`AstNode::cast`] makes one from a node of that kind and returns `None` for any other.")]
+            #[repr(transparent)]
+            #[derive(Debug, Clone)]
+            $name,
+            $kind
+        );
     };
 }
 

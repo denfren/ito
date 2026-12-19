@@ -1,3 +1,3 @@
 # yaml-test-suite cases that fail today, as `<id> <kind>`.
-# Generated: YAMLITO_BLESS=1 cargo test -p yamlito --test suite
+# Generated: YAMLITO_BLESS=1 cargo test -p yamlito --test conformance
 # Kinds: false-reject, false-accept, decode-error, value-mismatch.

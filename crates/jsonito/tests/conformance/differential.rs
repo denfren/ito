@@ -22,6 +22,10 @@ fn to_serde(j: &Value) -> Sv {
     }
 }
 
+fn ord(v: &Sv) -> String {
+    serde_json::to_string(v).expect("a serde_json value always serializes")
+}
+
 fn differences(bytes: &[u8]) -> Option<&'static str> {
     let theirs = serde_json::from_slice::<Sv>(bytes).ok();
     let ours = std::str::from_utf8(bytes)
@@ -32,7 +36,7 @@ fn differences(bytes: &[u8]) -> Option<&'static str> {
         (Some(_), None) => Some("accept-vs-reject"),
         (None, Some(_)) => Some("reject-vs-accept"),
         (Some((_, tree)), Some(theirs)) => match Value::from_tree(&tree) {
-            Ok(j) if to_serde(&j) == theirs => None,
+            Ok(j) if ord(&to_serde(&j)) == ord(&theirs) => None,
             _ => Some("value"),
         },
     }
@@ -49,7 +53,7 @@ fn fixtures_match_serde_json() {
     super::common::check_expected(
         "differential-expected-differences.txt",
         "# Fixtures where jsonito and serde_json disagree, as `<fixture> <kind>`.\n\
-         # Generated: JSONITO_BLESS=1 cargo test --test differential\n\
+         # Generated: JSONITO_BLESS=1 cargo test -p jsonito --test conformance\n\
          # Kinds: accept-vs-reject (jsonito accepts), reject-vs-accept, value.\n",
         actual,
     );

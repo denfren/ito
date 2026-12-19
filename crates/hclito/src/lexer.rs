@@ -39,15 +39,7 @@ pub(crate) fn trivia_token(src: &str, p: usize, skip_nl: bool) -> Option<(Syntax
 }
 
 fn line_len(rest: &str) -> usize {
-    let b = rest.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'\n' || (b[i] == b'\r' && b.get(i + 1) == Some(&b'\n')) {
-            break;
-        }
-        i += 1;
-    }
-    i
+    itocore::text::line_end(rest, 0, itocore::text::LineBreakPolicy::LfAndCrLf)
 }
 
 fn digits(b: &[u8], mut i: usize) -> usize {

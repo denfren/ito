@@ -12,15 +12,6 @@ pub(crate) fn ws_end(src: &str, mut pos: usize) -> usize {
     pos
 }
 
-pub(crate) fn newline_len(src: &str, pos: usize) -> Option<usize> {
-    let b = src.as_bytes();
-    match b.get(pos) {
-        Some(b'\n') => Some(1),
-        Some(b'\r') if b.get(pos + 1) == Some(&b'\n') => Some(2),
-        _ => None,
-    }
-}
-
 pub(crate) fn comment_end(src: &str, pos: usize) -> Res<usize> {
     let mut end = pos;
     for (i, c) in src[pos..].char_indices() {

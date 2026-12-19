@@ -1,6 +1,7 @@
 pub mod alignment;
 pub mod api;
 pub mod comments;
+#[path = "../../tests/common/mod.rs"]
 pub mod common;
 pub mod edit;
 pub mod edit_ops;

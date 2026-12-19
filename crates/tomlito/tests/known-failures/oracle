@@ -1,2 +1,2 @@
 # Known failures for `oracle` against toml-test (files-toml-1.1.0).
-# One corpus-relative path per line. Regenerate: TOMLITO_BLESS=1 cargo test --test oracle
+# One corpus-relative path per line. Regenerate: TOMLITO_BLESS=1 cargo test --test conformance

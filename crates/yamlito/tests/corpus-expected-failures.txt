@@ -1,64 +1,65 @@
-# Corpus files that fail today, as `<path> <kind>`.
-# Generated: YAMLITO_BLESS=1 cargo test --test corpus
+# Corpus files that fail today, as `<path> <kind> -- <reason>`.
+# Generated: YAMLITO_BLESS=1 cargo test -p yamlito --test conformance
 # Kinds: false-reject, decode-error, false-accept.
-eemeli-yaml/pr104/billion-laughs.yml decode-error
-eemeli-yaml/pr104/case1.yml decode-error
-eemeli-yaml/pr104/case2.yml decode-error
-eemeli-yaml/prettier-circleci-config.yml decode-error
-libyaml/examples/anchors.yaml decode-error
-libyaml/regression-inputs/clusterfuzz-testcase-minimized-5607885063061504.yml false-reject
-pyyaml/construct-merge.data decode-error
-pyyaml/duplicate-anchor-1.loader-error false-accept
-pyyaml/duplicate-anchor-2.loader-error false-accept
-pyyaml/duplicate-mapping-key.former-loader-error.data false-reject
-pyyaml/emitting-unacceptable-unicode-character-bug-py3.data false-reject
-pyyaml/emitting-unacceptable-unicode-character-bug.data false-reject
-pyyaml/empty-documents.single-loader-error false-accept
-pyyaml/empty-python-module.loader-error false-accept
-pyyaml/empty-python-name.loader-error false-accept
-pyyaml/explicit-document.single-loader-error false-accept
-pyyaml/implicit-document.single-loader-error false-accept
-pyyaml/invalid-anchor-1.loader-error false-accept
-pyyaml/invalid-base64-data-2.loader-error false-accept
-pyyaml/invalid-base64-data.loader-error false-accept
-pyyaml/invalid-directive-name-2.loader-error false-accept
-pyyaml/invalid-merge-1.loader-error false-accept
-pyyaml/invalid-merge-2.loader-error false-accept
-pyyaml/invalid-omap-1.loader-error false-accept
-pyyaml/invalid-omap-2.loader-error false-accept
-pyyaml/invalid-omap-3.loader-error false-accept
-pyyaml/invalid-pairs-1.loader-error false-accept
-pyyaml/invalid-pairs-2.loader-error false-accept
-pyyaml/invalid-pairs-3.loader-error false-accept
-pyyaml/invalid-python-bytes-2-py3.loader-error false-accept
-pyyaml/invalid-python-bytes-py3.loader-error false-accept
-pyyaml/invalid-python-module-kind.loader-error false-accept
-pyyaml/invalid-python-module-value.loader-error false-accept
-pyyaml/invalid-python-module.loader-error false-accept
-pyyaml/invalid-python-name-kind.loader-error false-accept
-pyyaml/invalid-python-name-module.loader-error false-accept
-pyyaml/invalid-python-name-object.loader-error false-accept
-pyyaml/invalid-python-name-value.loader-error false-accept
-pyyaml/invalid-tag-directive-prefix.loader-error false-accept
-pyyaml/no-block-mapping-end-2.loader-error false-accept
-pyyaml/overwrite-state-new-constructor.loader-error false-accept
-pyyaml/sloppy-indentation.data false-reject
-pyyaml/spec-05-10.data false-reject
-pyyaml/spec-05-14.data false-reject
-pyyaml/spec-05-15.data false-reject
-pyyaml/spec-07-03.data false-reject
-pyyaml/spec-07-05.data false-reject
-pyyaml/spec-07-09.canonical false-reject
-pyyaml/spec-07-10.canonical false-reject
-pyyaml/spec-07-13.data false-reject
-pyyaml/spec-08-04.data decode-error
-pyyaml/spec-08-06.data decode-error
-pyyaml/spec-08-08.canonical false-reject
-pyyaml/spec-09-02.data false-reject
-pyyaml/spec-09-14.data false-reject
-pyyaml/spec-09-15.canonical false-reject
-pyyaml/spec-09-21.data false-reject
-pyyaml/unacceptable-key.loader-error false-accept
-pyyaml/undefined-constructor.loader-error false-accept
-schemastore/test/tmuxinator/sample_alias.yml decode-error
-schemastore/test/tmuxinator/sample_literals_as_window_name.yml decode-error
+# Every entry needs a reviewed reason after ` -- `.
+eemeli-yaml/pr104/billion-laughs.yml decode-error -- alias expansion hits DecodeOptions::max_alias_depth (billion-laughs alias bomb); YAML 1.2 has no merge/alias expansion guarantee
+eemeli-yaml/pr104/case1.yml decode-error -- alias expansion hits DecodeOptions::max_alias_depth on the hostile alias graph
+eemeli-yaml/pr104/case2.yml decode-error -- alias expansion hits DecodeOptions::max_alias_depth on the hostile alias graph
+eemeli-yaml/prettier-circleci-config.yml decode-error -- yamlito refuses `<<` merge keys by default (MergeKeys::Refuse)
+libyaml/examples/anchors.yaml decode-error -- yamlito refuses `<<` merge keys by default (MergeKeys::Refuse)
+libyaml/regression-inputs/clusterfuzz-testcase-minimized-5607885063061504.yml false-reject -- yamlito rejects an unterminated double-quoted scalar; libyaml treats the truncated input differently
+pyyaml/construct-merge.data decode-error -- yamlito refuses `<<` merge keys by default (MergeKeys::Refuse)
+pyyaml/duplicate-anchor-1.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/duplicate-anchor-2.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/duplicate-mapping-key.former-loader-error.data false-reject -- yamlito rejects the alias-key syntax `*anchor: value` without a space; pyyaml accepts it as a duplicate-key check
+pyyaml/duplicate-merge-key.former-loader-error.data decode-error -- yamlito refuses `<<` merge keys by default (MergeKeys::Refuse)
+pyyaml/emitting-unacceptable-unicode-character-bug-py3.data false-reject -- oracle wrong: a lone surrogate escape is invalid YAML; yamlito correctly rejects it
+pyyaml/emitting-unacceptable-unicode-character-bug.data false-reject -- oracle wrong: a lone surrogate escape is invalid YAML; yamlito correctly rejects it
+pyyaml/empty-documents.single-loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/empty-python-module.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/empty-python-name.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/explicit-document.single-loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/implicit-document.single-loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-anchor-1.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-base64-data-2.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-base64-data.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-directive-name-2.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-merge-1.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-omap-1.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-omap-2.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-omap-3.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-pairs-1.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-pairs-2.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-pairs-3.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-python-bytes-2-py3.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-python-bytes-py3.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-python-module-kind.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-python-module-value.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-python-module.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-python-name-kind.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-python-name-module.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-python-name-object.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-python-name-value.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/invalid-tag-directive-prefix.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/no-block-mapping-end-2.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/overwrite-state-new-constructor.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/sloppy-indentation.data false-reject -- oracle wrong: yamlito enforces YAML 1.2 flow-collection indentation where pyyaml is sloppy
+pyyaml/spec-05-10.data false-reject -- oracle wrong: `@`/backtick cannot start a plain scalar (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-05-14.data false-reject -- oracle wrong: the example contains invalid escapes (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-05-15.data false-reject -- oracle wrong: the example contains invalid escapes (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-07-03.data false-reject -- oracle wrong: duplicate %YAML directive (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-07-05.data false-reject -- oracle wrong: duplicate %TAG directive for a handle (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-07-09.canonical false-reject -- oracle wrong: a directive after a document without `...` (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-07-10.canonical false-reject -- oracle wrong: a directive after a document without `...` (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-07-13.data false-reject -- oracle wrong: a directive without a preceding `...` (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-08-04.data decode-error -- oracle wrong: `!<!>` is an invalid verbatim tag in YAML 1.2 (example 6.25)
+pyyaml/spec-08-06.data decode-error -- oracle wrong: `!$a!b` uses an undefined tag handle and pyyaml cannot construct it
+pyyaml/spec-08-08.canonical false-reject -- oracle wrong: a directive after a document without `...` (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-09-02.data false-reject -- oracle wrong: the example contains an invalid escaped line break/escape (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-09-14.data false-reject -- oracle wrong: malformed block scalar header `|||` (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-09-15.canonical false-reject -- oracle wrong: a directive after a document without `...` (YAML 1.1 spec error example mislabelled valid)
+pyyaml/spec-09-21.data false-reject -- oracle wrong: over-indented empty line in a block scalar (YAML 1.1 spec error example mislabelled valid)
+pyyaml/unacceptable-key.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+pyyaml/undefined-constructor.loader-error false-accept -- oracle wrong: pyyaml `.loader-error` comes from a YAML 1.1 constructor/loader check outside YAML 1.2 syntax; yamlito intentionally keeps unknown tags/multiple documents/anchors
+schemastore/test/tmuxinator/sample_alias.yml decode-error -- yamlito refuses `<<` merge keys by default (MergeKeys::Refuse)
+schemastore/test/tmuxinator/sample_literals_as_window_name.yml decode-error -- yamlito refuses out-of-range integers by default (BigNumbers::Error); the fixture has a >64-bit key

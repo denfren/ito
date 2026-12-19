@@ -10,3 +10,6 @@ categories = ["parser-implementations", "text-processing"]
 license = "MIT"
 
 [dependencies]
+
+[dev-dependencies]
+ito-testkit = { path = "../ito-testkit" }

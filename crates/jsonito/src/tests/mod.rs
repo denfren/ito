@@ -1,4 +1,5 @@
 pub mod comments;
+#[path = "../../tests/common/mod.rs"]
 pub mod common;
 pub mod duplicates;
 pub mod edit;

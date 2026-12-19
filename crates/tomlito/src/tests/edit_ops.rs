@@ -323,6 +323,24 @@ fn sort_members_sorts_each_kind() {
 }
 
 #[test]
+fn sort_members_descending_is_exact() {
+    let out = apply("b = 1\n# about a\na = 2\nc = 3\n", |t| {
+        edit::sort_members(t, &[], edit::SortOrder::Descending)
+    });
+    assert_eq!(out, "c = 3\nb = 1\n# about a\na = 2\n");
+
+    let out = apply("t = { a = 1, b = 2, c = 3 }\n", |t| {
+        edit::sort_members(t, &[Seg::key("t")], edit::SortOrder::Descending)
+    });
+    assert_eq!(out, "t = { c = 3, b = 2, a = 1 }\n");
+
+    let out = apply("[t]\nb = 1\na = 2\n[t.z]\n[t.y]\n", |t| {
+        edit::sort_members(t, &[Seg::key("t")], edit::SortOrder::Descending)
+    });
+    assert_eq!(out, "[t]\nb = 1\na = 2\n[t.z]\n[t.y]\n");
+}
+
+#[test]
 fn rename_key_renames_everywhere_the_key_is_written() {
     let out = apply("[a.b]\nc = 1\n[a]\nd.e = 2\n", |t| {
         edit::rename_key(t, &[Seg::key("a")], "q r")

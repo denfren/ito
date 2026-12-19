@@ -1,88 +1,19 @@
 use std::cell::Cell;
 
-use crate::tests::common::{Report, Rng};
+use crate::tests::common::Rng;
 use crate::{SyntaxKind, Value};
 use rowan::WalkEvent;
-
-const TOKENS: &[&str] = &[
-    "\n",
-    " ",
-    "  ",
-    "\t",
-    ":",
-    ": ",
-    "- ",
-    "-",
-    "?",
-    "? ",
-    ",",
-    "[",
-    "]",
-    "{",
-    "}",
-    "#",
-    " #",
-    "'",
-    "\"",
-    "|",
-    ">",
-    "|-",
-    ">+2",
-    "&a ",
-    "*a",
-    "!t ",
-    "!!str ",
-    "---",
-    "...",
-    "---\n",
-    "%YAML 1.2\n",
-    "\r\n",
-    "\r",
-    "\\",
-    "a",
-    "\u{FEFF}",
-    "é",
-    "\u{85}",
-    "<<: ",
-];
 
 fn mutate(rng: &mut Rng, source: &str) -> String {
     mutate_n(rng, source, 3)
 }
 
 fn mutate_n(rng: &mut Rng, source: &str, max: usize) -> String {
-    let mut chars: Vec<char> = source.chars().collect();
-    for _ in 0..1 + rng.below(max) {
-        let at = rng.below(chars.len() + 1);
-        match rng.below(4) {
-            0 if at < chars.len() => {
-                chars.remove(at);
-            }
-            1 => {
-                let token: Vec<char> = TOKENS[rng.below(TOKENS.len())].chars().collect();
-                chars.splice(at..at, token);
-            }
-            2 if at < chars.len() => {
-                let end = (at + 1 + rng.below(8)).min(chars.len());
-                chars.drain(at..end);
-            }
-            3 if at < chars.len() => {
-                let end = (at + 1 + rng.below(12)).min(chars.len());
-                let segment: Vec<char> = chars[at..end].to_vec();
-                let to = rng.below(chars.len() + 1);
-                chars.splice(to..to, segment);
-            }
-            _ => {}
-        }
-    }
-    chars.into_iter().collect()
+    crate::tests::common::fuzz_mutate_n(rng, source, max)
 }
 
 fn iterations(default: usize) -> usize {
-    std::env::var("YAMLITO_FUZZ_ITERS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
+    ito_testkit::env_iters("YAMLITO_FUZZ_ITERS", default)
 }
 
 fn fuzz(iters: usize, check: impl Fn(&str) -> Option<String>) {
@@ -96,21 +27,7 @@ fn fuzz_with(
 ) {
     let corpus = crate::tests::common::corpus();
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
-    let mut report = Report::default();
-    for _ in 0..iters {
-        let base = rng.below(corpus.len());
-        let input = mutate(&mut rng, &corpus[base]);
-        report.checked();
-        match crate::tests::common::catch(|| check(&input)) {
-            Ok(None) => {}
-            Ok(Some(category)) => report.fail(category, format!("{input:?}")),
-            Err(panic) => {
-                let panic: String = panic.chars().take(120).collect();
-                report.fail(format!("panic: {panic}"), format!("{input:?}"));
-            }
-        }
-    }
-    report.finish();
+    ito_testkit::run_mutations(&mut rng, &corpus, iters, mutate, check);
 }
 
 fn check_recovery(input: &str, multi: &Cell<usize>) -> Option<String> {
@@ -204,9 +121,14 @@ fn recovery_keeps_its_contract_on_badly_broken_input() {
 
 #[test]
 fn decoded_values_survive_the_builder() {
-    fuzz(iterations(20_000), |input| {
+    let parsed = Cell::new(0usize);
+    let decoded = Cell::new(0usize);
+    let iters = iterations(20_000);
+    fuzz(iters, |input| {
         let tree = crate::parse(input).ok()?;
+        parsed.set(parsed.get() + 1);
         let docs = Value::from_stream(&tree).ok()?;
+        decoded.set(decoded.get() + 1);
         for doc in &docs {
             let text = doc.to_yaml_string().unwrap();
             let back = match crate::parse(&text) {
@@ -225,4 +147,14 @@ fn decoded_values_survive_the_builder() {
         }
         None
     });
+    assert!(
+        parsed.get() >= iters * 4 / 10,
+        "only {} of {iters} fuzz inputs parsed (floor 40%)",
+        parsed.get()
+    );
+    assert!(
+        decoded.get() >= iters * 4 / 10,
+        "only {} of {iters} fuzz inputs decoded (floor 40%)",
+        decoded.get()
+    );
 }

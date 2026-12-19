@@ -1,5 +1,5 @@
-use itocore::trivia::{first_token_difference, not_trivia, shorten};
-use itocore::{TriviaError, TriviaErrorKind, check_trivia_lines};
+use itocore::trivia::{check_trivia_lines_with, first_token_difference, not_trivia, shorten};
+use itocore::{TriviaError, TriviaErrorKind};
 
 use super::*;
 use crate::syntax::SyntaxKind;
@@ -64,11 +64,7 @@ impl Doc {
         next_start: Option<usize>,
     ) -> Result<Gap, String> {
         let src = &self.src;
-        let bom = if src.starts_with('\u{feff}') {
-            '\u{feff}'.len_utf8()
-        } else {
-            0
-        };
+        let bom = itocore::text::bom_len(src);
         let (start, prefix_newline, rest) = match prev_end {
             None => (bom, false, bom),
             Some(e) => match src[e..].find('\n') {
@@ -272,7 +268,7 @@ impl Doc {
     ) -> Result<(), EditError> {
         let options = tree.options().clone();
         let old = tree.diagnostics(|| diagnose(&self.src, &options).1);
-        let (new, map) = commit::apply_splices(&self.src, vec![(range, text)])
+        let (new, map) = commit::apply_edits(&self.src, &[splice(range, text)])
             .map_err(|e| EditError::internal(format!("the trivia's range does not fit: {e}")))?;
         let (nt, diag) = diagnose(&new, &options);
         let check = commit::check(&old.keys, &diag.keys, &map);
@@ -402,22 +398,17 @@ fn lex_line(line: &str) -> Result<(), (usize, String)> {
 }
 
 fn check_lexical(lines: &[String]) -> Result<(), EditError> {
-    check_trivia_lines(lines)?;
-    for (n, l) in lines.iter().enumerate() {
-        if let Err((col, found)) = lex_line(l) {
-            let shown = shorten(&found);
-            return Err(not_trivia(
-                n + 1,
-                col,
-                &found,
-                format_args!(
-                    "line {} is not whitespace or a `#` comment (found {shown:?} at column {col})",
-                    n + 1
-                ),
-            )
-            .into());
-        }
-    }
+    check_trivia_lines_with(lines, lex_line, |line, col, found| {
+        let shown = shorten(found);
+        not_trivia(
+            line,
+            col,
+            found,
+            format_args!(
+                "line {line} is not whitespace or a `#` comment (found {shown:?} at column {col})"
+            ),
+        )
+    })?;
     Ok(())
 }
 

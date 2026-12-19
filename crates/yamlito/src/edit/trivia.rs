@@ -1,3 +1,4 @@
+use itocore::trivia::check_trivia_lines_with;
 use itocore::{TriviaError, TriviaErrorKind, check_trivia_lines};
 
 use crate::ast::{GapSlot, Resolve};
@@ -93,7 +94,7 @@ fn set(
             text.push_str(eol);
         }
     }
-    let new_src = patched(&src, vec![Patch::replace(gap.start..gap.end, text)])
+    let new_src = patched(&src, vec![Patch::replace_range(gap.start..gap.end, text)])
         .ok_or_else(|| EditError::internal("the trivia write produced overlapping changes"))?;
     let new = match parse_edited(&src, &new_src) {
         Ok(tree) => tree,
@@ -137,7 +138,7 @@ fn set(
 }
 
 fn check_lexical(lines: &[String]) -> Result<(), TriviaError> {
-    for (i, line) in lines.iter().enumerate() {
+    let lex_line = |line: &str| -> Result<(), (usize, String)> {
         let mut chars = line.chars().enumerate();
         let mut comment = false;
         let bad = loop {
@@ -145,30 +146,31 @@ fn check_lexical(lines: &[String]) -> Result<(), TriviaError> {
                 None => break None,
                 Some((_, ' ' | '\t')) if !comment => {}
                 Some((_, '#')) if !comment => comment = true,
-                Some((col, c)) if comment && (!c.is_control() || c == '\t') => {
-                    let _ = col;
-                }
+                Some((_, c)) if comment && (!c.is_control() || c == '\t') => {}
                 Some((col, _)) => break Some(col),
             }
         };
-        if let Some(col) = bad {
-            let found: String = line.chars().skip(col).take(24).collect();
-            return Err(TriviaError::new(
-                TriviaErrorKind::NotTrivia {
-                    line: i + 1,
-                    col: col + 1,
-                    found: found.clone(),
-                },
-                format_args!(
-                    "line {} has {found:?} at column {}, which is neither white space nor a \
-                     `#` comment",
-                    i + 1,
-                    col + 1
-                ),
-            ));
+        match bad {
+            Some(col) => {
+                let found: String = line.chars().skip(col).take(24).collect();
+                Err((col + 1, found))
+            }
+            None => Ok(()),
         }
-    }
-    Ok(())
+    };
+    check_trivia_lines_with(lines, lex_line, |line, col, found| {
+        TriviaError::new(
+            TriviaErrorKind::NotTrivia {
+                line,
+                col,
+                found: found.to_string(),
+            },
+            format_args!(
+                "line {line} has {found:?} at column {col}, which is neither white space nor a \
+                 `#` comment"
+            ),
+        )
+    })
 }
 
 fn same_document(old: &SyntaxTree, new: &SyntaxTree) -> Result<(), String> {
@@ -201,11 +203,7 @@ fn same_document(old: &SyntaxTree, new: &SyntaxTree) -> Result<(), String> {
 }
 
 fn short(v: &Value) -> String {
-    let s = format!("{v:?}");
-    match s.char_indices().nth(60) {
-        Some((at, _)) => format!("{}…", &s[..at]),
-        None => s,
-    }
+    itocore::text::shorten(&format!("{v:?}"), 60)
 }
 
 fn first_difference(a: &Value, b: &Value, at: &mut Vec<String>) -> Option<String> {

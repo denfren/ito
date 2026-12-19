@@ -13,6 +13,7 @@ pub mod hardening;
 pub mod layers;
 pub mod multiline;
 pub mod paths;
+pub mod precedence;
 pub mod review_fixes;
 pub mod roundtrip;
 pub mod scaling;

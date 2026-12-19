@@ -17,6 +17,41 @@ impl<K> ErrorKey<K> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextEdit {
+    pub start: usize,
+
+    pub end: usize,
+
+    pub text: String,
+}
+
+impl TextEdit {
+    pub fn replace(start: usize, end: usize, text: impl Into<String>) -> Self {
+        Self {
+            start,
+            end,
+            text: text.into(),
+        }
+    }
+
+    pub fn replace_range(range: Range<usize>, text: impl Into<String>) -> Self {
+        Self::replace(range.start, range.end, text)
+    }
+
+    pub fn insert(at: usize, text: impl Into<String>) -> Self {
+        Self::replace(at, at, text)
+    }
+
+    pub fn delete(start: usize, end: usize) -> Self {
+        Self::replace(start, end, "")
+    }
+
+    pub fn range(&self) -> Range<usize> {
+        self.start..self.end
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Splice {
     pub range: TextRange,
@@ -42,6 +77,17 @@ impl Splice {
 
     pub fn delete(range: Range<usize>) -> Self {
         Self::replace(range, "")
+    }
+
+    pub fn replace_len(range: Range<usize>, new_len: usize) -> Self {
+        Self::new(
+            crate::pos::text_range(range),
+            crate::pos::text_size(new_len),
+        )
+    }
+
+    pub fn insert_len(at: usize, new_len: usize) -> Self {
+        Self::replace_len(at..at, new_len)
     }
 
     pub fn delta(&self) -> i64 {
@@ -114,6 +160,10 @@ impl SpliceMap {
         let new = i64::from(u32::from(old)) + self.cum[idx];
         u32::try_from(new).ok().map(TextSize::new)
     }
+}
+
+pub fn apply_edits(src: &str, edits: &[TextEdit]) -> Result<(String, SpliceMap), SpliceError> {
+    apply_splices(src, edits.iter().map(|e| (e.start..e.end, e.text.as_str())))
 }
 
 pub fn apply_splices<S: AsRef<str>>(
@@ -364,10 +414,145 @@ mod tests {
     }
 
     #[test]
+    fn apply_refuses_a_reversed_range() {
+        let reversed = |start: usize, end: usize| std::ops::Range { start, end };
+        let err = apply_splices("abcdef", [(reversed(3, 1), "X")]).unwrap_err();
+        match err {
+            SpliceError::OutOfBounds { range, len } => {
+                assert_eq!((range.start, range.end), (3, 1));
+                assert_eq!(len, 6);
+            }
+            other => panic!("expected OutOfBounds, got {other:?}"),
+        }
+        let err = apply_splices("abcdef", [(0..4, "X"), (reversed(5, 2), "Y")]).unwrap_err();
+        assert!(matches!(
+            err,
+            SpliceError::OutOfBounds {
+                range: std::ops::Range { start: 5, end: 2 },
+                len: 6
+            }
+        ));
+        assert!(apply_splices("abcdef", [(1..1, "X"), (reversed(3, 0), "Y")]).is_err());
+    }
+
+    fn next_rng(seed: &mut u64) -> u64 {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 7;
+        *seed ^= *seed << 17;
+        *seed
+    }
+
+    fn marker(i: usize) -> String {
+        format!("\u{1}{i:04}\u{2}")
+    }
+
+    #[test]
+    fn map_offset_agrees_with_a_marked_string_oracle() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        for case in 0..250u64 {
+            let n = (next_rng(&mut seed) % 31) as usize + 1;
+            let src: String = (0..n)
+                .map(|i| char::from(b'a' + ((i as u64 + case) % 26) as u8))
+                .collect();
+
+            let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+            let mut cursor = 0usize;
+            while cursor < n {
+                cursor += (next_rng(&mut seed) % 4) as usize;
+                if cursor >= n {
+                    break;
+                }
+                let start = cursor;
+                let len = if next_rng(&mut seed).is_multiple_of(4) {
+                    0
+                } else {
+                    1 + (next_rng(&mut seed) % 4) as usize
+                };
+                let end = (start + len).min(n);
+                let rep_len = (next_rng(&mut seed) % 5) as usize;
+                let rep: String = (0..rep_len)
+                    .map(|j| char::from(b'A' + ((case as usize + j) % 26) as u8))
+                    .collect();
+                edits.push((start..end, rep));
+                cursor = if end == start { start + 1 } else { end };
+            }
+
+            let (out, map) = apply_splices(&src, edits.iter().cloned()).unwrap();
+
+            // Mark every old byte boundary with a fixed-width token that cannot
+            // occur in the lowercase source or uppercase replacement text.
+            let mut marked = String::new();
+            for (i, ch) in src.chars().enumerate() {
+                marked.push_str(&marker(i));
+                marked.push(ch);
+            }
+            marked.push_str(&marker(n));
+            let marked_edits: Vec<(std::ops::Range<usize>, String)> = edits
+                .iter()
+                .map(|(r, t)| (r.start * 7..r.end * 7, t.clone()))
+                .collect();
+            let (marked_out, _) = apply_splices(&marked, marked_edits).unwrap();
+
+            // Decode the surviving markers back to plain offsets.
+            let mut marked_offsets: Vec<Option<usize>> = vec![None; n + 1];
+            let mut plain = 0usize;
+            let mut at = 0usize;
+            let mb = marked_out.as_bytes();
+            while at < mb.len() {
+                if mb[at] == 0x01
+                    && at + 5 < mb.len()
+                    && mb[at + 5] == 0x02
+                    && mb[at + 1..at + 5].iter().all(u8::is_ascii_digit)
+                {
+                    let id: usize = marked_out[at + 1..at + 5].parse().unwrap();
+                    if id <= n {
+                        marked_offsets[id] = Some(plain);
+                    }
+                    at += 6;
+                } else {
+                    plain += 1;
+                    at += 1;
+                }
+            }
+            assert_eq!(plain, out.len());
+
+            for (old, &want) in marked_offsets.iter().enumerate() {
+                let got = map.map_offset(TextSize::from(old as u32)).map(usize::from);
+                assert_eq!(
+                    got, want,
+                    "case {case}, old byte {old}, src {src:?}, edits {edits:?}, out {out:?}"
+                );
+                if let Some(at) = got {
+                    assert!(out.is_char_boundary(at));
+                    assert!(at <= out.len());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn apply_and_check_together() {
         let src = "{\"a\": @, \"b\": 1}";
         let (text, m) = apply_splices(src, [(6..7, "2")]).unwrap();
         assert_eq!(text, "{\"a\": 2, \"b\": 1}");
         assert!(check(&[at("junk", 6)], &[], &m).is_ok());
+    }
+
+    #[test]
+    fn text_edits_apply_and_map() {
+        let edits = [
+            TextEdit::insert(1, "X"),
+            TextEdit::replace_range(3..4, "YY"),
+            TextEdit::delete(2, 3),
+        ];
+        assert_eq!(edits[1].range(), 3..4);
+        let (text, m) = apply_edits("abcd", &edits).unwrap();
+        assert_eq!(text, "aXbYY");
+        assert_eq!(m.map_offset(4.into()), Some(5.into()));
+        assert_eq!(
+            Splice::replace_len(2..4, 5),
+            Splice::new(crate::pos::text_range(2..4), 5.into())
+        );
+        assert_eq!(Splice::insert_len(3, 2).delta(), 2);
     }
 }

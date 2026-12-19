@@ -23,7 +23,7 @@ pub fn set_anchor(tree: &mut SyntaxTree, node: &SyntaxNode, name: &str) -> Resul
             }
             let range = anchor.text_range();
             expected = Expected::Replace(anchor.token().clone(), wanted.clone());
-            Patch::replace(usize::from(range.start())..usize::from(range.end()), wanted)
+            Patch::replace_range(usize::from(range.start())..usize::from(range.end()), wanted)
         }
         None => insertion(tree, &node, &wanted)?,
     };
@@ -70,7 +70,7 @@ pub fn remove_anchor(tree: &mut SyntaxTree, node: &SyntaxNode) -> Result<(), Edi
     apply(
         tree,
         &node,
-        Patch::replace(start..end, String::new()),
+        Patch::replace_range(start..end, String::new()),
         Expected::Remove(anchor.token().clone()),
         None,
     )

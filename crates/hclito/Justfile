@@ -21,8 +21,9 @@ corpus:
 reference: image
     mkdir -p {{root}}/target
     HCLITO_DUMP_CASES="{{root}}/target/reference-cases.jsonl" cargo test -p {{crate}} --test conformance dump_reference_cases -- --ignored
+    HCLITO_DUMP_VALUES="{{root}}/target/value-cases.jsonl" cargo test -p {{crate}} --test conformance dump_value_cases -- --ignored
     {{container}} run --rm --platform {{platform}} {{secopt}} -v "{{root}}":/work -w /work/crates/hclito/tests/conformance/reference \
-        {{img}} sh -c 'go mod tidy && go run . < /work/target/reference-cases.jsonl > ../reference-verdicts.txt'
+        {{img}} sh -c 'go mod tidy && go run . < /work/target/reference-cases.jsonl > ../reference-verdicts.txt && go run . values < /work/target/value-cases.jsonl > ../reference-values.txt'
 
 corpus-reference: image
     mkdir -p {{root}}/target

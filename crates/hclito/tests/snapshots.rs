@@ -108,14 +108,43 @@ fn decoded_values() {
 
 #[test]
 fn written_values_read_back() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let written = AtomicUsize::new(0);
+    let refused = AtomicUsize::new(0);
     insta::glob!("hcl/*", |path| {
         let src = std::fs::read_to_string(path).unwrap();
-        let Ok(v) = Value::parse(&src) else { return };
-        let layout = LayoutOptions::default();
-        let text = v.to_hcl_string_with(&layout).unwrap();
-        assert_eq!(Value::parse(&text).unwrap(), v);
-        assert_snapshot!(text);
+        match Value::parse(&src) {
+            Ok(v) => {
+                written.fetch_add(1, Ordering::Relaxed);
+                let layout = LayoutOptions::default();
+                let text = v.to_hcl_string_with(&layout).unwrap();
+                assert_eq!(Value::parse(&text).unwrap(), v);
+                assert_snapshot!(text);
+            }
+            Err(hclito::Error::Value(e)) => {
+                refused.fetch_add(1, Ordering::Relaxed);
+                assert!(
+                    matches!(
+                        e.kind,
+                        hclito::ValueErrorKind::NeedsEvaluation | hclito::ValueErrorKind::Template
+                    ),
+                    "unexpected value error in {}: {e:?}",
+                    path.display()
+                );
+            }
+            Err(other) => panic!("unexpected error in {}: {other:?}", path.display()),
+        }
     });
+    assert_eq!(
+        written.load(Ordering::Relaxed),
+        9,
+        "literal fixtures written"
+    );
+    assert_eq!(
+        refused.load(Ordering::Relaxed),
+        4,
+        "non-literal fixtures refused"
+    );
 }
 
 #[test]

@@ -6,6 +6,18 @@ use crate::template::*;
 pub(crate) struct Parsed {
     pub bom: bool,
     pub lines: Vec<(Kind, Eol)>,
+    pub errors: Vec<ParseError>,
+}
+
+fn parser<'a>(body: &'a str, d: &'a Dialect) -> P<'a> {
+    P {
+        s: body,
+        pos: 0,
+        d,
+        line: 1,
+        line_start: 0,
+        entry_line: 1,
+    }
 }
 
 pub(crate) fn parse_lines(src: &str, d: &Dialect) -> Result<Parsed, ParseError> {
@@ -21,21 +33,79 @@ pub(crate) fn parse_lines(src: &str, d: &Dialect) -> Result<Parsed, ParseError> 
         }
         None => (false, src),
     };
-    let mut p = P {
-        s: body,
-        pos: 0,
-        d,
-        line: 1,
-        line_start: 0,
-        entry_line: 1,
-    };
+    let mut p = parser(body, d);
     let mut lines = Vec::new();
     while p.pos < p.s.len() {
         let kind = p.line()?;
         let eol = p.take_eol();
         lines.push((kind, eol));
     }
-    Ok(Parsed { bom, lines })
+    Ok(Parsed {
+        bom,
+        lines,
+        errors: Vec::new(),
+    })
+}
+
+/// Recover line by line: failed lines are kept verbatim as `Kind::Invalid` so
+/// the returned document still writes back every input byte. The first error
+/// is identical to the one `parse_lines` returns for the same input.
+pub(crate) fn parse_lines_recover(src: &str, d: &Dialect) -> Parsed {
+    let mut errors = Vec::new();
+    let (bom, body) = match src.strip_prefix('\u{feff}') {
+        Some(rest) => {
+            if d.bom == Bom::Reject {
+                errors.push(ParseError {
+                    kind: ParseErrorKind::BomNotAllowed,
+                    location: Location { line: 1, column: 1 },
+                });
+            }
+            (true, rest)
+        }
+        None => (false, src),
+    };
+    let mut p = parser(body, d);
+    let mut lines = Vec::new();
+    while p.pos < p.s.len() {
+        let start = p.mark();
+        match p.line() {
+            Ok(kind) => {
+                let eol = p.take_eol();
+                lines.push((kind, eol));
+            }
+            Err(e) => {
+                errors.push(e);
+                p.pos = start.pos;
+                p.line = start.line;
+                p.line_start = start.line_start;
+
+                let content_start = p.pos;
+                let (content_end, eol) = match p.s[content_start..].find('\n') {
+                    Some(i) => {
+                        let nl = content_start + i;
+                        if nl > content_start && p.s.as_bytes()[nl - 1] == b'\r' {
+                            (nl - 1, Eol::CrLf)
+                        } else {
+                            (nl, Eol::Lf)
+                        }
+                    }
+                    None => (p.s.len(), Eol::None),
+                };
+                let text = p.s[content_start..content_end].to_string();
+                p.pos = match eol {
+                    Eol::Lf => content_end + 1,
+                    Eol::CrLf => content_end + 2,
+                    Eol::None => content_end,
+                };
+                if eol != Eol::None {
+                    p.line += 1;
+                    p.line_start = p.pos;
+                }
+                lines.push((Kind::Invalid(text), eol));
+            }
+        }
+    }
+    Parsed { bom, lines, errors }
 }
 
 #[derive(Clone, Copy)]
@@ -224,7 +294,7 @@ impl<'a> P<'a> {
         let ws1_mark = self.mark();
         self.ws();
         let has_ws1 = self.pos > ws1_mark.pos;
-        let comment_ok = has_ws1 && self.d.inline_comment == InlineComment::AfterSpace;
+        let comment_ok = self.d.inline_comment == InlineComment::AfterSpace && has_ws1;
 
         let indent = self.s[start..indent_end].to_string();
         match self.peek() {
@@ -254,8 +324,7 @@ impl<'a> P<'a> {
                 let has_ws2 = self.pos > eq_end;
                 let empty = self.at_eol()
                     || (self.peek() == Some('#')
-                        && has_ws2
-                        && self.d.inline_comment == InlineComment::AfterSpace);
+                        && self.d.inline_comment.starts_after_quote(has_ws2));
                 if empty {
                     self.pos = eq_end;
                     self.skip_to_eol()?;
@@ -313,8 +382,7 @@ impl<'a> P<'a> {
                 let has_ws = self.pos > after.pos;
                 let ok = self.at_eol()
                     || (self.peek() == Some('#')
-                        && has_ws
-                        && self.d.inline_comment == InlineComment::AfterSpace);
+                        && self.d.inline_comment.starts_after_quote(has_ws));
                 if !ok {
                     return Err(self.err(ParseErrorKind::TextAfterQuote));
                 }
@@ -349,8 +417,9 @@ impl<'a> P<'a> {
                     pending.push(c);
                     self.pos += 1;
                 }
-                '#' if !pending.is_empty()
-                    && self.d.inline_comment == InlineComment::AfterSpace =>
+                '#' if self.d.inline_comment == InlineComment::FirstHash
+                    || (!pending.is_empty()
+                        && self.d.inline_comment == InlineComment::AfterSpace) =>
                 {
                     break;
                 }
@@ -375,7 +444,6 @@ impl<'a> P<'a> {
     }
 
     fn backslash_unquoted(&mut self, b: &mut TemplateBuilder) -> Result<(), ParseError> {
-        let m = self.mark();
         self.bump();
         if self.d.expansion != Expansion::Off
             && self.d.dollar_escape.backslash
@@ -387,11 +455,10 @@ impl<'a> P<'a> {
         }
         let at_newline = self.at_eol() && self.peek().is_some();
         if self.d.continuation == Continuation::Backslash && self.peek().is_none() {
-            return Err(self.err_at(m, ParseErrorKind::DanglingContinuation));
+            return Ok(());
         }
         if self.d.continuation == Continuation::Backslash && at_newline {
             self.value_newline(true, None)?;
-            b.lit(' ');
             return Ok(());
         }
         if self.d.escapes == Escapes::Posix && self.peek().is_some() {
@@ -433,7 +500,7 @@ impl<'a> P<'a> {
                     self.value_newline(newline_ok, Some(open))?;
                     b.lit('\n');
                 }
-                '\\' if q == '"' => self.escape_double(&mut b, newline_ok)?,
+                '\\' if q == '"' => self.escape_double(&mut b)?,
                 '$' if q == '"' && self.d.expansion != Expansion::Off => self.dollar(&mut b)?,
                 _ => {
                     self.bump();
@@ -443,11 +510,7 @@ impl<'a> P<'a> {
         }
     }
 
-    fn escape_double(
-        &mut self,
-        b: &mut TemplateBuilder,
-        newline_ok: bool,
-    ) -> Result<(), ParseError> {
+    fn escape_double(&mut self, b: &mut TemplateBuilder) -> Result<(), ParseError> {
         let m = self.mark();
         self.bump();
         let Some(n) = self.peek() else {
@@ -480,11 +543,27 @@ impl<'a> P<'a> {
                     b.lit(n);
                 }
                 '\n' | '\r' if self.at_eol() => {
-                    self.value_newline(newline_ok, None)?;
+                    self.value_newline(true, None)?;
                 }
                 _ => b.lit('\\'),
             },
             Escapes::None => b.lit('\\'),
+            Escapes::Node => match n {
+                'n' => {
+                    self.bump();
+                    b.lit('\n');
+                }
+                'r' => {
+                    self.bump();
+                    b.lit('\r');
+                }
+                '"' => {
+                    self.bump();
+                    b.lit('\\');
+                    b.lit('"');
+                }
+                _ => b.lit('\\'),
+            },
         }
         Ok(())
     }

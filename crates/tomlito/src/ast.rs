@@ -9,42 +9,48 @@ use itocore::{AmbiguousKey, IndexOutOfRange, InvalidInput, NotFound, Unsupported
 use crate::path::{Seg, SegBuf};
 use crate::syntax::{SyntaxKind, SyntaxNode, SyntaxToken, SyntaxTree};
 
-pub trait AstNode: Sized {
-    fn cast(node: SyntaxNode) -> Option<Self>;
+itocore::ast_node_trait!();
 
-    fn syntax(&self) -> &SyntaxNode;
-
-    fn text_range(&self) -> TextRange {
-        self.syntax().text_range()
-    }
-}
-
-macro_rules! node {
-    ($(#[$doc:meta])* $name:ident, $kind:ident) => {
-        $(#[$doc])*
-        #[derive(Debug, Clone, PartialEq, Eq)]
-        pub struct $name(pub(crate) SyntaxNode);
-
-        impl AstNode for $name {
-            fn cast(n: SyntaxNode) -> Option<Self> {
-                (n.kind() == SyntaxKind::$kind).then(|| Self(n))
-            }
-
-            fn syntax(&self) -> &SyntaxNode {
-                &self.0
-            }
-        }
-    };
-}
-
-node!(Document, DOCUMENT);
-node!(Table, TABLE);
-node!(Header, HEADER);
-node!(Entry, ENTRY);
-node!(Key, KEY);
-node!(Scalar, SCALAR);
-node!(Array, ARRAY);
-node!(InlineTable, INLINE_TABLE);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Document,
+    DOCUMENT
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Table,
+    TABLE
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Header,
+    HEADER
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Entry,
+    ENTRY
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Key,
+    KEY
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Scalar,
+    SCALAR
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    Array,
+    ARRAY
+);
+itocore::ast_node!(
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    InlineTable,
+    INLINE_TABLE
+);
 
 pub fn root(tree: &SyntaxTree) -> Document {
     Document(tree.root().clone())
@@ -478,4 +484,62 @@ pub fn trivia_after(tree: &SyntaxTree, path: &[Seg<'_>]) -> Result<Option<Vec<St
 
 pub fn trivia_inside(tree: &SyntaxTree, path: &[Seg<'_>]) -> Result<Option<Vec<String>>, KeyError> {
     crate::edit::read_trivia(tree, path, crate::edit::Side::Inside)
+}
+
+#[cfg(test)]
+mod children_tests {
+    use super::*;
+    use crate::{Children, NodeKind, parse};
+
+    #[test]
+    fn children_table() {
+        let tree = parse(
+            "a = 1\narr = [10, 20, 30]\ninline = { x = 1, y = 2 }\n[sec]\nb = 2\n[sec.sub]\nc = 3\n[[aot]]\nn = 1\n[[aot]]\nn = 2\n",
+        )
+        .unwrap();
+        let key = |s: &str| vec![SegBuf::from(s)];
+        let cases: Vec<(Vec<Seg<'_>>, Children)> = vec![
+            (
+                vec![],
+                Children::Paths(vec![
+                    key("a"),
+                    key("arr"),
+                    key("inline"),
+                    key("sec"),
+                    key("aot"),
+                ]),
+            ),
+            (
+                vec![Seg::key("inline")],
+                Children::Paths(vec![key("x"), key("y")]),
+            ),
+            (
+                vec![Seg::key("arr")],
+                Children::Paths(vec![
+                    vec![SegBuf::Index(0)],
+                    vec![SegBuf::Index(1)],
+                    vec![SegBuf::Index(2)],
+                ]),
+            ),
+            (vec![Seg::key("a")], Children::Leaf(NodeKind::Scalar)),
+            (vec![Seg::key("a"), Seg::key("x")], Children::Missing),
+            (vec![Seg::key("nope")], Children::Missing),
+            (
+                vec![Seg::key("sec")],
+                Children::Paths(vec![key("b"), key("sub")]),
+            ),
+            (
+                vec![Seg::key("sec"), Seg::key("sub")],
+                Children::Paths(vec![key("c")]),
+            ),
+            (
+                vec![Seg::key("aot")],
+                Children::Paths(vec![vec![SegBuf::Index(0)], vec![SegBuf::Index(1)]]),
+            ),
+        ];
+
+        for (path, want) in cases {
+            assert_eq!(children(&tree, &path), Ok(want), "{path:?}");
+        }
+    }
 }

@@ -142,7 +142,13 @@ fn multi_line_string() -> impl Strategy<Value = String> {
 }
 
 fn string() -> impl Strategy<Value = String> {
-    prop_oneof![3 => hostile_string(), 1 => multi_line_string()]
+    prop_oneof![
+        3 => hostile_string(),
+        1 => multi_line_string(),
+        2 => any::<String>(),
+        2 => prop::collection::vec(any::<char>(), 0..8)
+            .prop_map(|chars| chars.into_iter().collect::<String>()),
+    ]
 }
 
 fn float() -> impl Strategy<Value = f64> {
@@ -373,6 +379,31 @@ proptest! {
     }
 
     #[test]
+    fn root_string_writer_output_agrees_with_saphyr(s in string()) {
+        use saphyr::LoadableYamlNode;
+        let text = Value::String(s.clone()).to_yaml_string().unwrap();
+        let docs = saphyr::Yaml::load_from_str(&text)
+            .unwrap_or_else(|e| panic!("saphyr rejected writer output {text:?}: {e}"));
+        prop_assert_eq!(docs.len(), 1, "docs for {:?}", text);
+        prop_assert_eq!(docs[0].as_str(), Some(s.as_str()), "via {:?}", text);
+    }
+
+    #[test]
+    fn multi_document_string_writer_output_agrees_with_saphyr(
+        docs in prop::collection::vec(string(), 0..4),
+    ) {
+        use saphyr::LoadableYamlNode;
+        let values: Vec<Value> = docs.iter().cloned().map(Value::String).collect();
+        let text = Value::to_multi_string(&values).unwrap();
+        let parsed = saphyr::Yaml::load_from_str(&text)
+            .unwrap_or_else(|e| panic!("saphyr rejected writer output {text:?}: {e}"));
+        prop_assert_eq!(parsed.len(), docs.len(), "document count for {:?}", text);
+        for (doc, expected) in parsed.iter().zip(&docs) {
+            prop_assert_eq!(doc.as_str(), Some(expected.as_str()), "via {:?}", text);
+        }
+    }
+
+    #[test]
     fn float_round_trips_bit_for_bit(f in float()) {
         let v = Value::Float(f);
         let Value::Float(back) = read_back(&v) else {
@@ -497,4 +528,62 @@ proptest! {
             .unwrap_or_else(|e| panic!("parse failed for {text:?}: {e:?}"));
         prop_assert_eq!(tree.emit(), text.clone(), "emit != source for {:?}", text);
     }
+}
+
+fn assert_invalid_tag_refused(result: Result<String, crate::BuildError>) {
+    assert_eq!(
+        result,
+        Err(crate::BuildError::InvalidTag { tag: "x".into() })
+    );
+}
+
+#[test]
+fn regression_seed_cac64_tagged_null_is_refused() {
+    let v = Value::Tagged("x".into(), Box::new(Value::Null));
+    assert_invalid_tag_refused(v.to_yaml_string());
+    assert!(matches!(
+        v.build(),
+        Err(crate::BuildError::InvalidTag { .. })
+    ));
+}
+
+#[test]
+fn regression_seed_9cdf_tagged_null_multi_document_is_refused() {
+    let v = Value::Tagged("x".into(), Box::new(Value::Null));
+    assert_invalid_tag_refused(Value::to_multi_string(&[v]));
+}
+
+#[test]
+fn regression_seed_ebc91_tagged_null_at_default_layout_is_refused() {
+    let v = Value::Tagged("x".into(), Box::new(Value::Null));
+    let layout = LayoutOptions::default();
+    assert_invalid_tag_refused(v.to_yaml_string_with(&layout));
+    assert!(matches!(
+        v.build_with(&layout),
+        Err(crate::BuildError::InvalidTag { .. })
+    ));
+}
+
+#[test]
+fn regression_seed_131ef_array_key_round_trips_at_default_layout() {
+    let v = Value::Object(vec![(
+        Value::Array(vec![Value::String("-[".into())]),
+        Value::Null,
+    )]);
+    let layout = LayoutOptions::default();
+    let text = v.to_yaml_string_with(&layout).unwrap();
+    let tree = crate::parse(&text)
+        .unwrap_or_else(|e| panic!("parse failed for {text:?} ({layout:?}): {e:?}"));
+    assert_eq!(tree.emit(), text, "emit != source");
+    let back = Value::from_tree(&tree)
+        .unwrap_or_else(|e| panic!("from_tree failed for {text:?} ({layout:?}): {e}"));
+    assert_eq!(back, v, "round-trip mismatch via {text:?}");
+    assert_eq!(v.build_with(&layout).unwrap().emit(), text);
+
+    let options = crate::DecodeOptions {
+        expand_aliases: false,
+        ..crate::DecodeOptions::default()
+    };
+    let back = Value::from_tree_with(&tree, &options).unwrap();
+    assert_eq!(back, v);
 }

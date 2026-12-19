@@ -1,5 +1,3 @@
-use std::time::{Duration, Instant};
-
 use crate::ast::{self, Duplicate, KeyError};
 use crate::edit::{self, SortOrder};
 use crate::{
@@ -25,7 +23,10 @@ fn parse_is_lenient_and_round_trips() {
     let v = Value::from_tree(&tree).unwrap();
     assert_eq!(v.pairs().len(), 3);
 
-    let _ = ast::duplicates(&tree);
+    let d = ast::duplicates(&tree);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].key, "a");
+    assert_eq!(texts(src, &d[0]), [r#""a""#, r#""a""#, r#""\u0061""#]);
     assert_eq!(tree.emit(), src);
 }
 
@@ -209,21 +210,17 @@ fn repeated(n: usize) -> String {
 
 #[test]
 fn duplicates_scale_linearly() {
-    let time = |n: usize| {
-        let tree = parse(&repeated(n)).unwrap();
-        let mut best = Duration::MAX;
-        for _ in 0..5 {
-            let start = Instant::now();
-            let d = ast::duplicates(&tree);
-            best = best.min(start.elapsed());
-            assert_eq!(d.len(), n);
-        }
-        best.as_secs_f64().max(1e-9)
+    let small = parse(&repeated(4_000)).unwrap();
+    let large = parse(&repeated(16_000)).unwrap();
+    let run = |tree: &crate::SyntaxTree, n: usize| {
+        let d = ast::duplicates(tree);
+        assert_eq!(d.len(), n);
+        d.len()
     };
-    for _ in 0..3 {
-        if time(16_000) / time(4_000) <= 10.0 {
-            return;
-        }
-    }
-    panic!("ast::duplicates is not linear in the number of members");
+    ito_testkit::assert_linear(
+        "ast::duplicates",
+        5,
+        || run(&small, 4_000),
+        || run(&large, 16_000),
+    );
 }

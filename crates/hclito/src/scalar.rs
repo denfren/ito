@@ -54,16 +54,34 @@ pub(crate) fn literal_text(raw: &str, heredoc: bool, indented: bool) -> Result<S
     if !indented {
         return Ok(nfc(raw));
     }
-    let indent = |l: &str| l.len() - l.trim_start_matches([' ', '\t']).len();
+    // Blank lines (whitespace-only lines ending in a newline) neither count
+    // toward the common indent nor get trimmed. For the other lines, count
+    // leading Unicode whitespace the way HCL's flush-heredoc pass does.
+    let blank = |l: &str| l.ends_with('\n') && l.chars().all(char::is_whitespace);
+    let indent = |l: &str| {
+        let mut n = 0;
+        for c in l.chars() {
+            if !c.is_whitespace() {
+                break;
+            }
+            n += 1;
+        }
+        n
+    };
     let min = raw
-        .lines()
-        .filter(|l| !l.trim().is_empty())
+        .split_inclusive('\n')
+        .filter(|l| !blank(l))
         .map(indent)
         .min()
         .unwrap_or(0);
     let mut out = String::new();
     for l in raw.split_inclusive('\n') {
-        out.push_str(&l[indent(l).min(min)..]);
+        if blank(l) {
+            out.push_str(l);
+            continue;
+        }
+        let cut = l.char_indices().nth(min).map_or(l.len(), |(i, _)| i);
+        out.push_str(&l[cut..]);
     }
     Ok(nfc(out))
 }
@@ -204,14 +222,6 @@ pub(crate) fn number_u64(text: &str) -> Option<u64> {
 
 pub(crate) fn number_f64(text: &str) -> Option<f64> {
     text.parse().ok()
-}
-
-pub(crate) fn bom_len(text: &str) -> usize {
-    if text.starts_with('\u{FEFF}') {
-        '\u{FEFF}'.len_utf8()
-    } else {
-        0
-    }
 }
 
 pub(crate) fn literal_key(text: &str) -> String {

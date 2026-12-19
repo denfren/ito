@@ -108,6 +108,9 @@ fn try_quote(t: &Template, d: &Dialect, q: Quote) -> R<String> {
             let Some(text) = t.as_literal() else {
                 return Err(Unrepresentable::ExpansionUnavailable);
             };
+            if d.escapes == Escapes::Node && text.ends_with('\\') {
+                return Err(Unrepresentable::NoSuitableQuote);
+            }
             let mut out = String::new();
             out.push(mark);
             for c in text.chars() {
@@ -130,7 +133,8 @@ fn try_quote(t: &Template, d: &Dialect, q: Quote) -> R<String> {
 fn unquoted_safe(c: char, d: &Dialect) -> bool {
     !(c.is_whitespace()
         || c.is_control()
-        || matches!(c, '#' | '"' | '\'' | '`' | '\\')
+        || matches!(c, '#' | '"' | '\'' | '`')
+        || (c == '\\' && d.escapes != Escapes::Node)
         || (c == '$' && d.expansion != Expansion::Off))
 }
 
@@ -146,6 +150,9 @@ fn escaped_dollar(d: &Dialect, out: &mut String) -> R<()> {
 }
 
 fn double_lit(s: &str, d: &Dialect, out: &mut String) -> R<()> {
+    if d.escapes == Escapes::Node {
+        return double_lit_node(s, d, out);
+    }
     for c in s.chars() {
         match c {
             '\n' => {
@@ -186,6 +193,28 @@ fn double_lit(s: &str, d: &Dialect, out: &mut String) -> R<()> {
                 }
             }
             '`' if d.escapes == Escapes::Posix => out.push_str("\\`"),
+            '$' if d.expansion != Expansion::Off => escaped_dollar(d, out)?,
+            c => out.push(c),
+        }
+    }
+    Ok(())
+}
+
+fn double_lit_node(s: &str, d: &Dialect, out: &mut String) -> R<()> {
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push('\t'),
+            c if c.is_control() => return Err(Unrepresentable::ControlCharacter(c)),
+            '"' => return Err(Unrepresentable::NoEscape('"')),
+            '\\' => match chars.peek().copied() {
+                None => return Err(Unrepresentable::NoSuitableQuote),
+                Some('n') => return Err(Unrepresentable::NoSuitableQuote),
+                Some('r') => return Err(Unrepresentable::NoSuitableQuote),
+                Some(_) => out.push('\\'),
+            },
             '$' if d.expansion != Expansion::Off => escaped_dollar(d, out)?,
             c => out.push(c),
         }

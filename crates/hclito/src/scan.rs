@@ -3,8 +3,7 @@ use std::collections::HashMap;
 use crate::lexer::{heredoc_close, heredoc_marker, heredoc_open};
 
 fn is_line_break(src: &str, i: usize) -> bool {
-    let b = src.as_bytes();
-    b[i] == b'\n' || (b[i] == b'\r' && b.get(i + 1) == Some(&b'\n'))
+    itocore::text::line_break_len_at(src, i, itocore::text::LineBreakPolicy::LfAndCrLf).is_some()
 }
 
 const MAX_NESTING: usize = crate::ParseOptions::HARD_MAX_DEPTH;
@@ -302,11 +301,7 @@ impl<'s> Scanner<'s> {
 }
 
 pub(crate) fn line_end(src: &str, i: usize) -> usize {
-    let mut j = i;
-    while j < src.len() && !is_line_break(src, j) {
-        j += 1;
-    }
-    j
+    itocore::text::line_end(src, i, itocore::text::LineBreakPolicy::LfAndCrLf)
 }
 
 fn block_comment_end(src: &str, i: usize) -> usize {

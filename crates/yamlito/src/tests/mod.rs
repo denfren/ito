@@ -1,13 +1,14 @@
 pub mod api;
 pub mod comments;
+#[path = "../../tests/common/mod.rs"]
 pub mod common;
 pub mod duplicates;
 pub mod errors;
 pub mod fuzz_parse;
 pub mod hardening;
-pub mod known_bugs;
 pub mod layout;
 pub mod path_edits;
+pub mod regressions;
 pub mod review_fixes;
 pub mod roundtrip;
 pub mod scaling;

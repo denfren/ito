@@ -4,21 +4,40 @@ use proptest::prelude::*;
 use serde_json::{Map, Value};
 
 fn key() -> impl Strategy<Value = String> {
-    prop::sample::select(vec![
-        "a",
-        "b",
-        "c",
-        "key",
-        "k k",
-        "q\"uote",
-        "back\\slash",
-        "é",
-        "🎉",
-        "",
-        "a/b",
-        "\n",
-    ])
-    .prop_map(String::from)
+    prop_oneof![
+        3 => prop::sample::select(vec![
+            "a",
+            "b",
+            "c",
+            "key",
+            "k k",
+            "q\"uote",
+            "back\\slash",
+            "é",
+            "🎉",
+            "",
+            "a/b",
+            "\n",
+        ])
+        .prop_map(String::from),
+        1 => prop::collection::vec(any::<char>(), 0..8)
+            .prop_map(|chars| chars.into_iter().collect::<String>()),
+    ]
+}
+
+fn finite_number() -> impl Strategy<Value = f64> {
+    prop_oneof![
+        -1.0e6..1.0e6f64,
+        (-308i32..=308).prop_map(|e| 10f64.powi(e)),
+        prop::sample::select(vec![
+            f64::MAX,
+            f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            -0.0,
+            1.0e300,
+            1.0e-300,
+        ]),
+    ]
 }
 
 fn scalar() -> impl Strategy<Value = Value> {
@@ -26,9 +45,13 @@ fn scalar() -> impl Strategy<Value = Value> {
         Just(Value::Null),
         any::<bool>().prop_map(Value::from),
         any::<i64>().prop_map(Value::from),
-        (-1.0e6..1.0e6f64)
-            .prop_map(|f| serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number)),
-        "[ -~é🎉\\n\\t\\\\\"]{0,8}".prop_map(Value::from),
+        finite_number()
+            .prop_map(|f| { serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number) }),
+        prop_oneof![
+            "[ -~é🎉\\n\\t\\\\\"]{0,8}".prop_map(Value::from),
+            prop::collection::vec(any::<char>(), 0..12)
+                .prop_map(|chars| Value::from(chars.into_iter().collect::<String>())),
+        ],
     ]
 }
 
@@ -62,12 +85,46 @@ struct Style {
     comments: bool,
 }
 
+fn quote_json(s: &str, rng: &mut Rng) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if rng.chance(40) => {
+                let cp = c as u32;
+                if cp <= 0xFFFF {
+                    out.push_str(&format!("\\u{cp:04x}"));
+                } else {
+                    let n = cp - 0x10000;
+                    let hi = 0xD800 + (n >> 10);
+                    let lo = 0xDC00 + (n & 0x3FF);
+                    out.push_str(&format!("\\u{hi:04x}\\u{lo:04x}"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 fn render(v: &Value, rng: &mut Rng, st: &Style, depth: usize, out: &mut String) {
     let items: Vec<(Option<&String>, &Value)> = match v {
         Value::Array(a) => a.iter().map(|x| (None, x)).collect(),
         Value::Object(o) => o.iter().map(|(k, x)| (Some(k), x)).collect(),
         scalar => {
-            out.push_str(&serde_json::to_string(scalar).unwrap());
+            match scalar {
+                Value::String(text) => out.push_str(&quote_json(text, rng)),
+                _ => out.push_str(&serde_json::to_string(scalar).unwrap()),
+            }
             return;
         }
     };
@@ -94,7 +151,7 @@ fn render(v: &Value, rng: &mut Rng, st: &Style, depth: usize, out: &mut String) 
             out.push_str("/* b */ ");
         }
         if let Some(k) = k {
-            out.push_str(&serde_json::to_string(k).unwrap());
+            out.push_str(&quote_json(k, rng));
             if st.comments && rng.chance(10) {
                 out.push_str(" /* k */");
             }
@@ -182,7 +239,7 @@ proptest! {
     fn agrees_with_serde_json_on_mutated_text(
         v in value(), seed in any::<u64>(),
         edits in prop::collection::vec((any::<prop::sample::Index>(), prop::sample::select(
-            vec!['{','}','[',']',',',':','"','\\',' ','\n','0','1','9','-','+','.','e','E','t','r','u','f','a','l','s','n','x','é'])), 0..4),
+            vec!['{','}','[',']',',',':','"','\\',' ','\n','0','1','7','8','9','-','+','.','e','E','t','r','u','f','a','l','s','n','x','c','d','é'])), 0..4),
     ) {
         let mut chars: Vec<char> = styled(&v, seed, false).chars().collect();
         for (idx, c) in edits {
@@ -202,11 +259,23 @@ proptest! {
             let theirs = theirs.clone();
             let tree = ours.unwrap_or_else(|e| panic!("rejected valid {src:?}: {e}"));
             prop_assert_eq!(tree.emit(), src.clone());
-            prop_assert_eq!(as_serde(&tree), theirs);
+            prop_assert_eq!(ord(&as_serde(&tree)), ord(&theirs));
         } else if let Err(e) = theirs {
-
-            prop_assume!(!e.to_string().contains("number out of range"));
-            prop_assert!(ours.is_err(), "accepted invalid {:?}", src);
+            let msg = e.to_string();
+            prop_assume!(!msg.contains("number out of range"));
+            match ours {
+                Err(_) => {}
+                Ok(tree) => {
+                    // jsonito deliberately accepts lone-surrogate escapes as
+                    // syntax and refuses them only when decoding the value.
+                    let decoded = Jv::from_tree(&tree);
+                    prop_assert!(
+                        matches!(decoded, Err(ref err) if err.kind == crate::ValueErrorKind::LoneSurrogate),
+                        "accepted invalid {:?} (serde_json: {msg}; decode: {decoded:?})",
+                        src
+                    );
+                }
+            }
         }
     }
 }
@@ -219,7 +288,7 @@ proptest! {
         let src = styled(&v, seed, true);
         let tree = parse(&src).unwrap_or_else(|e| panic!("{src:?}: {e}"));
         prop_assert_eq!(tree.emit(), src.clone());
-        prop_assert_eq!(as_serde(&tree), v);
+        prop_assert_eq!(ord(&as_serde(&tree)), ord(&v));
     }
 
     #[test]
@@ -244,7 +313,7 @@ proptest! {
             let range = d.text_range();
             prop_assert_eq!(usize::from(range.start()), cursor);
             cursor = usize::from(range.end());
-            prop_assert_eq!(&serde_json::from_str::<Value>(&jv.to_compact()).unwrap(), v);
+            prop_assert_eq!(ord(&serde_json::from_str::<Value>(&jv.to_compact()).unwrap()), ord(v));
         }
         prop_assert_eq!(cursor, src.len());
 
@@ -259,7 +328,7 @@ proptest! {
             }
             let after = Jv::from_stream(&edited).unwrap();
             for (a, m) in after.iter().zip(&model) {
-                prop_assert_eq!(&serde_json::from_str::<Value>(&a.to_compact()).unwrap(), m);
+                prop_assert_eq!(ord(&serde_json::from_str::<Value>(&a.to_compact()).unwrap()), ord(m));
             }
         }
     }
@@ -696,8 +765,8 @@ fn junk_text(v: &Value, seed: u64, cuts: &[(prop::sample::Index, char)]) -> Stri
 }
 
 const JUNK: &[char] = &[
-    '{', '}', '[', ']', ',', ':', '"', '\\', ' ', '\n', '0', '1', '-', '.', 'e', 't', 'n', '/',
-    '*', '@', 'é', '\r',
+    '{', '}', '[', ']', ',', ':', '"', '\\', ' ', '\n', '0', '1', '7', '8', '9', '-', '.', 'e',
+    'E', 't', 'n', 'u', 'c', 'd', '/', '*', '@', 'é', '\r',
 ];
 
 proptest! {
@@ -805,8 +874,8 @@ proptest! {
         set(&mut by_text, &segs(p), &serde_json::to_string(&new).unwrap(), &Default::default()).unwrap();
         let mut model = v.clone();
         *model_at(&mut model, p) = new;
-        prop_assert_eq!(as_serde(&by_value), model.clone());
-        prop_assert_eq!(as_serde(&by_text), model);
+        prop_assert_eq!(ord(&as_serde(&by_value)), ord(&model));
+        prop_assert_eq!(ord(&as_serde(&by_text)), ord(&model));
     }
 
     #[test]
@@ -827,13 +896,16 @@ proptest! {
                 crate::edit::sort_members(&mut tree, &segs(p), crate::edit::SortOrder::Ascending).unwrap();
                 let mut keys: Vec<_> = o.keys().cloned().collect();
                 keys.sort();
-
-                let after = as_serde(&tree);
-                prop_assert_eq!(after, model.clone());
-                let _ = keys;
-                if !o.is_empty() {
-                    let (f, t) = (from.index(o.len()), to.index(o.len()));
+                let obj = model_at(&mut model, p).as_object_mut().unwrap();
+                let mut entries: Vec<(String, Value)> = std::mem::take(obj).into_iter().collect();
+                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                *obj = entries.into_iter().collect();
+                prop_assert_eq!(ord(&as_serde(&tree)), ord(&model));
+                if !keys.is_empty() {
+                    let (f, t) = (from.index(keys.len()), to.index(keys.len()));
                     edit::move_member(&mut tree, &[&segs(p)[..], &[Seg::Index(f)]].concat(), t).unwrap();
+                    let obj = model_at(&mut model, p).as_object_mut().unwrap();
+                    map_reorder(obj, &moved_order(keys.len(), f, t));
                 }
             }
             Value::Array(a) if !a.is_empty() => {
@@ -845,7 +917,7 @@ proptest! {
             }
             _ => return Ok(()),
         }
-        prop_assert_eq!(as_serde(&tree), model);
+        prop_assert_eq!(ord(&as_serde(&tree)), ord(&model));
         prop_assert_eq!(comments_of(&tree), before);
     }
 
@@ -868,13 +940,180 @@ proptest! {
         let before = non_comment(&tree);
         if crate::tests::common::set_comment(&mut tree, &segs(p), pos, &text).is_ok() {
             prop_assert_eq!(non_comment(&tree), before.clone());
-            prop_assert_eq!(as_serde(&tree), v.clone());
+            prop_assert_eq!(ord(&as_serde(&tree)), ord(&v));
             let got = crate::tests::common::comment(&tree, &segs(p), pos).unwrap();
 
             prop_assert_eq!(got.trim_end(), text.trim_end());
             crate::tests::common::remove_comment(&mut tree, &segs(p), pos).unwrap();
             prop_assert_eq!(crate::tests::common::comment(&tree, &segs(p), pos).unwrap(), "");
             prop_assert_eq!(non_comment(&tree), before);
+        }
+    }
+}
+
+fn regression_index(raw: usize, len: usize) -> usize {
+    (((len as u128) * (raw as u128)) >> usize::BITS) as usize
+}
+
+#[test]
+fn regression_seed_d978_edits_never_worsen_a_broken_tree() {
+    let v: Value = serde_json::from_str(r#"{"a":{"a":""},"key":null}"#).unwrap();
+    let seed = 9586946901641742244u64;
+    let cuts = [
+        (3398084434630706877usize, '{'),
+        (6886784454184899270usize, '{'),
+    ];
+    let picks = [6148914691236517206usize, 0, 0, 15372286728091293014, 0, 0];
+    let mut chars: Vec<char> = styled(&v, seed, true).chars().collect();
+    for (raw, c) in cuts {
+        if chars.is_empty() {
+            break;
+        }
+        let i = regression_index(raw, chars.len());
+        match seed.wrapping_add(i as u64) % 3 {
+            0 => {
+                chars.remove(i);
+            }
+            1 => chars.insert(i, c),
+            _ => chars[i] = c,
+        }
+    }
+    let src: String = chars.into_iter().collect();
+    let (mut tree, errors) = crate::parse_recover(&src);
+    assert_eq!(tree.emit(), src);
+    let mut budget = errors.len();
+    for (n, raw) in picks.iter().enumerate() {
+        let mut paths: Vec<Vec<P>> = Vec::new();
+        let lenient = crate::DecodeOptions::default().with_skip_errors(true);
+        match Jv::from_tree_with(&tree, &lenient) {
+            Ok(val) => jv_paths(&val, &mut Vec::new(), &mut paths),
+            Err(_) => paths.push(Vec::new()),
+        }
+        let p = &paths[regression_index(*raw, paths.len())];
+        let segs = segs(p);
+        let before = tree.emit();
+        let _ = match n % 6 {
+            0 => set(&mut tree, &segs, "[1, {\"k\": null}]", &Default::default()),
+            1 => insert_member(
+                &mut tree,
+                &segs,
+                &format!("n{n}"),
+                "1",
+                None,
+                &Default::default(),
+            ),
+            2 => insert_element(&mut tree, &segs, "2", Some(0), &Default::default()),
+            3 => remove(&mut tree, &segs),
+            4 => crate::edit::sort_members(&mut tree, &segs, crate::edit::SortOrder::Ascending),
+            _ => edit::move_element(&mut tree, &[&segs[..], &[Seg::Index(0)]].concat(), 1),
+        };
+        let _ =
+            crate::tests::common::set_comment(&mut tree, &segs, crate::CommentSlot::Leading, "c");
+        let _ =
+            crate::tests::common::set_comment(&mut tree, &segs, crate::CommentSlot::Trailing, "t");
+        let after = tree.emit();
+        let now = crate::parse_recover(&after).1.len();
+        assert!(
+            now <= budget,
+            "{before:?} -> {after:?}: {now} errors > {budget}"
+        );
+        budget = budget.max(now).min(budget);
+    }
+}
+
+fn valid_utf16(units: &[u16]) -> bool {
+    let mut i = 0;
+    while i < units.len() {
+        let u = units[i];
+        if (0xD800..=0xDBFF).contains(&u) {
+            if i + 1 < units.len() && (0xDC00..=0xDFFF).contains(&units[i + 1]) {
+                i += 2;
+                continue;
+            }
+            return false;
+        }
+        if (0xDC00..=0xDFFF).contains(&u) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn code_unit() -> impl Strategy<Value = u16> {
+    prop_oneof![any::<u16>(), 0xD800u16..=0xDBFF, 0xDC00u16..=0xDFFF,]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(500))]
+
+    #[test]
+    fn unicode_escapes_and_surrogates_match_serde_json(
+        units in prop::collection::vec(code_unit(), 0..6),
+    ) {
+        let body: String = units.iter().map(|u| format!("\\u{u:04x}")).collect();
+        let src = format!("\"{body}\"");
+        let tree = parse(&src).unwrap_or_else(|e| panic!("jsonito rejected {src:?}: {e}"));
+        let ours = Jv::from_tree(&tree);
+        let theirs = serde_json::from_str::<Value>(&src);
+        if valid_utf16(&units) {
+            let ours = ours.unwrap_or_else(|e| panic!("jsonito rejected valid {src:?}: {e}"));
+            let theirs = theirs.unwrap_or_else(|e| panic!("serde_json rejected valid {src:?}: {e}"));
+            prop_assert_eq!(ours.as_str(), theirs.as_str());
+        } else {
+            prop_assert!(matches!(ours, Err(e) if e.kind == crate::ValueErrorKind::LoneSurrogate));
+            prop_assert!(theirs.is_err());
+        }
+    }
+
+    #[test]
+    fn big_exponents_match_serde_json(
+        int in prop::sample::select(vec![
+            "0",
+            "1",
+            "5",
+            "9",
+            "12",
+            "123",
+            "999999999999999999999999999999999999",
+        ]),
+        frac in prop::option::of("[0-9]{1,20}"),
+        include_exp in any::<bool>(),
+        upper in any::<bool>(),
+        exp in 0u32..=400,
+        exp_neg in any::<bool>(),
+        neg in any::<bool>(),
+    ) {
+        let mut src = String::new();
+        if neg {
+            src.push('-');
+        }
+        src.push_str(int);
+        if let Some(frac) = frac {
+            src.push('.');
+            src.push_str(&frac);
+        }
+        if include_exp {
+            src.push(if upper { 'E' } else { 'e' });
+            if exp_neg {
+                src.push('-');
+            }
+            src.push_str(&exp.to_string());
+        }
+        let tree = parse(&src).unwrap_or_else(|e| panic!("jsonito rejected {src:?}: {e}"));
+        let ours = Jv::from_tree(&tree).unwrap_or_else(|e| panic!("jsonito rejected {src:?}: {e}"));
+        match serde_json::from_str::<Value>(&src) {
+            Ok(theirs) => {
+                let ours_as_serde: Value = serde_json::from_str(&ours.to_compact()).unwrap();
+                prop_assert_eq!(ord(&ours_as_serde), ord(&theirs));
+            }
+            Err(e) => {
+                prop_assert!(
+                    e.to_string().contains("number out of range"),
+                    "unexpected serde_json error for {src:?}: {e}"
+                );
+                prop_assert_eq!(ours.to_compact(), src);
+            }
         }
     }
 }

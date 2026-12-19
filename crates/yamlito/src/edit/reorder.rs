@@ -374,7 +374,11 @@ impl Target {
             );
         }
         let end = last.next.unwrap_or(last.end);
-        Ok((vec![Patch::replace(start..end, out)], commented, trimmed))
+        Ok((
+            vec![Patch::replace_range(start..end, out)],
+            commented,
+            trimmed,
+        ))
     }
 
     fn flow_patches(&self, order: &[usize]) -> Result<(Vec<Patch>, Vec<bool>), EditError> {
@@ -405,10 +409,13 @@ impl Target {
                 continue;
             }
             let (place, unit) = (&units[j], &units[from]);
-            patches.push(Patch::replace(place.core.clone(), &src[unit.core.clone()]));
+            patches.push(Patch::replace_range(
+                place.core.clone(),
+                &src[unit.core.clone()],
+            ));
             let lead = text(&unit.lead);
             match &place.lead {
-                Some(range) => patches.push(Patch::replace(range.clone(), lead)),
+                Some(range) => patches.push(Patch::replace_range(range.clone(), lead)),
                 None if lead.is_empty() => {}
                 None => {
                     return Err(no_room(
@@ -421,7 +428,7 @@ impl Target {
             }
             let trail = text(&unit.trail);
             match &place.trail {
-                Some(range) => patches.push(Patch::replace(range.clone(), trail)),
+                Some(range) => patches.push(Patch::replace_range(range.clone(), trail)),
                 None if !trail.contains('#') => {}
                 None => {
                     return Err(no_room(

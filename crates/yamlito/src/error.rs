@@ -55,15 +55,21 @@ impl ParseError {
     }
 
     pub fn text_range(&self, source: &str) -> rowan::TextRange {
-        itocore::word_range(self.offset, source)
+        <Self as itocore::Located>::text_range(self, source)
     }
 
     pub fn line_col(&self, source: &str) -> (u32, u32) {
-        line_col(self.offset, source)
+        <Self as itocore::Located>::line_col(self, source)
     }
 
     pub fn position(&self, source: &str) -> crate::LineCol {
-        crate::LineCol::of(self.offset, source)
+        <Self as itocore::Located>::position(self, source)
+    }
+}
+
+impl itocore::Located for ParseError {
+    fn offset(&self) -> TextSize {
+        self.offset
     }
 }
 

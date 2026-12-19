@@ -67,7 +67,7 @@ pub(crate) fn write_leading(
         if comments.is_empty() {
             return Ok(());
         }
-        let patch = Patch::replace(block_range, "");
+        let patch = Patch::replace_range(block_range, "");
         return commit(tree, anchor, patch, read_leading, None, POSITION, WHAT);
     };
 
@@ -93,7 +93,7 @@ pub(crate) fn write_leading(
         rendered.push_str(&style.line(WHAT, POSITION, l)?);
         rendered.push_str(eol);
     }
-    let patch = Patch::replace(block_range, rendered);
+    let patch = Patch::replace_range(block_range, rendered);
     commit(
         tree,
         anchor,
@@ -231,7 +231,7 @@ fn write_at(
         None => (" ".to_string(), CommentStyle::new(Marker::Hash)),
     };
     let rendered = format!("{pad}{}", style.line(what, kind.which, text)?);
-    let patch = Patch::replace(content_end..line_end, rendered);
+    let patch = Patch::replace_range(content_end..line_end, rendered);
     commit(tree, entry, patch, kind.read, Some(text), kind.which, what)
 }
 
@@ -250,7 +250,7 @@ fn clear_at(
     else {
         return Ok(());
     };
-    let patch = Patch::replace(content_end..line_end, "");
+    let patch = Patch::replace_range(content_end..line_end, "");
     commit(tree, entry, patch, kind.read, None, kind.which, what)
 }
 

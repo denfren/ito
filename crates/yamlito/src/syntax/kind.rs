@@ -144,29 +144,13 @@ impl SyntaxKind {
         matches!(self, LITERAL_SCALAR | FOLDED_SCALAR)
     }
 
-    pub fn is_token(self) -> bool {
-        (self as u16) < (STREAM as u16)
-    }
-
-    pub fn is_node(self) -> bool {
-        !self.is_token() && self != __LAST
-    }
+    itocore::syntax_kind_split!(STREAM);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum YamlLang {}
 
-impl rowan::Language for YamlLang {
-    type Kind = SyntaxKind;
-
-    fn kind_from_raw(raw: rowan::SyntaxKind) -> SyntaxKind {
-        SyntaxKind::try_from(raw.0).expect("invalid SyntaxKind raw value")
-    }
-
-    fn kind_to_raw(kind: SyntaxKind) -> rowan::SyntaxKind {
-        rowan::SyntaxKind(kind as u16)
-    }
-}
+itocore::rowan_language!(YamlLang, SyntaxKind);
 
 pub type SyntaxNode = rowan::SyntaxNode<YamlLang>;
 

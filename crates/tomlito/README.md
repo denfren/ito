@@ -77,7 +77,7 @@ Target: TOML v1.1.0. There is no 1.0 mode; every valid 1.0 document is valid 1.1
 - `remove` / `remove_with(RemoveOptions)` takes the attached comment run and tidies blanks; reordering/insert/move keep comments with items. A BOM is not content; the first line starts after it.
 - Paths are logical (`["a","b","c"]` addresses the same key in `[a.b]`, dotted keys or inline tables); `[[a]]` elements are indexed in source order. Non-string `Key` is `UnsupportedKey`, `Seg::Document` is invalid input, and an index step into a table is `WrongKind` (value layer `Value::get_path` reads a positional table entry, as in siblings).
 - Edit departures: `set` on a table replaces it in place with the old spelling (section/dotted/inline) for `&Value`, or writes text as given; empty-path `set` is `WrongKind`; positions past the end are `IndexOutOfRange`; an `ERROR` line starting `key = ...` is addressable (`set` repairs after `=`, `remove` removes the line, `insert_member` of that key is `KeyExists`); missing tables are created as sections after the nearest existing ancestor (or inline when ancestor is inline); arrays of tables accept new elements only as tables/`[[section]]`. No `move_to` across tables and no `move_*_with`; `restyle` refuses tables without a node, tables with inner comments, or array-of-tables elements.
-- There are no public quoting helpers in tomlito yet, and no `as_u64` on `Value`; see TODO for shared API gaps.
+- There are no public quoting helpers in tomlito yet; see TODO for shared API gaps.
 
 ## Development and tests
 

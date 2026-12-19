@@ -235,7 +235,7 @@ impl Parts {
             }
         };
         let gap = end_of(&self.indicator)..start_of(&self.start);
-        Ok(vec![Patch::replace(
+        Ok(vec![Patch::replace_range(
             gap,
             format!(
                 "{}{}",
@@ -344,7 +344,7 @@ impl Parts {
             } else if let Some((start, end, broken)) = run.take()
                 && broken
             {
-                patches.push(Patch::replace(start..end, " ".repeat(pad)));
+                patches.push(Patch::replace_range(start..end, " ".repeat(pad)));
             }
         }
         Ok(patches)

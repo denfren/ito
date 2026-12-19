@@ -88,6 +88,13 @@ fn segs(p: &[usize]) -> Vec<Seg<'static>> {
     p.iter().map(|&i| Seg::Index(i)).collect()
 }
 
+fn item_signature(item: &Item) -> String {
+    match item {
+        Item::Attribute(a) => format!("attribute {}", a.name()),
+        Item::Block(b) => format!("block {}", b.ident()),
+    }
+}
+
 fn content_hash(src: &str) -> String {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in src.bytes() {
@@ -151,7 +158,10 @@ fn load_verdicts() -> HashMap<String, bool> {
 #[test]
 #[ignore = "input for `just corpus-reference`"]
 fn dump_corpus_cases() {
-    let path = std::env::var("HCLITO_DUMP_CASES").expect("set HCLITO_DUMP_CASES=<file>");
+    let Ok(path) = std::env::var("HCLITO_DUMP_CASES") else {
+        eprintln!("SKIPPED: set HCLITO_DUMP_CASES=<file> to write corpus cases");
+        return;
+    };
     let mut out = String::new();
     for c in load_cases() {
         let id = format!("{}:{}", c.hash, c.rel);
@@ -227,9 +237,17 @@ fn real_world_corpora() {
             let step = (all.len() / 12).max(1);
             for i in (0..all.len()).step_by(step) {
                 let mut e = Document::parse_recover_with(src, &opts);
-                let (ipath, item) = items(&e)[i].clone();
+                let before_items = items(&e);
+                let (ipath, item) = before_items[i].clone();
+                let sig = item_signature(&item);
                 let text = item.syntax().text().to_string();
                 let (idx, parent) = ipath.split_last().unwrap();
+                let top = ipath[0];
+                let before_untouched: Vec<_> = before_items
+                    .iter()
+                    .filter(|(p, _)| p[0] != top)
+                    .map(|(p, it)| (p.clone(), it.syntax().text().to_string()))
+                    .collect();
                 let step1 = e.remove(&segs(&ipath));
                 let ok = step1.is_ok()
                     && e.insert_item(
@@ -241,6 +259,27 @@ fn real_world_corpora() {
                     .is_ok();
                 if !ok || !e.diagnostics().is_empty() {
                     edit_fail.push(format!("{} (item {i}: {step1:?})", path.display()));
+                    break;
+                }
+                let after_items = items(&e);
+                let after_untouched: Vec<_> = after_items
+                    .iter()
+                    .filter(|(p, _)| p[0] != top)
+                    .map(|(p, it)| (p.clone(), it.syntax().text().to_string()))
+                    .collect();
+                let restored = after_items
+                    .iter()
+                    .find(|(p, _)| *p == ipath)
+                    .map(|(_, it)| item_signature(it));
+                if before_untouched != after_untouched
+                    || restored.as_deref() != Some(sig.as_str())
+                    || after_items.len() != before_items.len()
+                {
+                    edit_fail.push(format!(
+                        "{} (item {i}: remove+insert changed items outside {:?} or lost the item)",
+                        path.display(),
+                        ipath
+                    ));
                     break;
                 }
             }
